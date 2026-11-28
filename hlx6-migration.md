@@ -164,10 +164,9 @@ Fixed on main (this repo):
   - CMA can also copy a site's old da-agent skills, read-only
     ([Adobe-AEM-Sites/aem-sites-claudebridge#388](https://github.com/Adobe-AEM-Sites/aem-sites-claudebridge/pull/388)).
 
-  Still to do, but not a Helix 6 issue: demo's six da-agent skills (its `skills` sheet) have to move into
-  CMA before da-agent is removed, on demo and demo-hlx6. The CMA chat itself didn't run on the test site,
-  because the bridge doesn't have Ben's IMS org on its CMA pilot allowlist ("Tenant
-  138A07885EE042D20A495CFA@AdobeOrg is not yet enabled for this preview").
+  **CMA site skills** ([#215](https://github.com/scdemos/demo/issues/215)): CMA reads the old site
+  skills when the first eligible chat starts. The live demo-hlx6 editor config still has six skills.
+  Do not upload personal copies or change the chat setting before the CMA team confirms pilot access.
 
 ---
 
@@ -333,14 +332,15 @@ along the way" below.
   group-only author can submit. A branch push deploys shared CI, which uses production KV and can send
   real email. Helix 6 setup still returns `501`, and new sites need a manual KV entry.
 
-- [ ] **EW chat (da-agent)**: prepared (da-agent `agnthlx6`, not pushed). The agent calls Helix 6 pages
-  "empty", joins the wrong collab room and would write to the legacy store. Pushing any da-agent branch
-  redeploys `da-agent-ci`, and da-agent is to be removed "before Christmas"
-  ([Slack](https://cq-dev.slack.com/archives/C0BAAAFRX5L/p1795444687667769?thread_ts=1795429693.558869)).
+- [ ] **EW chat (da-agent)** ([#184](https://github.com/scdemos/demo/issues/184)): keep `agnthlx6`
+  local. A branch push replaces the shared CI worker, not the worker da.live uses. The DA bridge can
+  forward source reads and saves, but doesn't fix the collab room or the version, copy, move and
+  delete calls. Check CMA pilot access first.
 
-- [ ] **Comments**: commenting doesn't work on Helix 6 sites, probably because Helix 6 doesn't send a
-  document ID. [adobe/da-live#1780](https://github.com/adobe/da-live/issues/1780) (open, Usman Khalid),
-  including mentions and notifications.
+- [ ] **Comments** ([#198](https://github.com/scdemos/demo/issues/198)): the canvas needs a stable
+  document ID. The source bus stores one but does not send it to the browser. A path-based ID would
+  lose comments on rename and could attach old comments to a recreated page. The fix needs a
+  source-bus change; [da-live#1780](https://github.com/adobe/da-live/issues/1780) is open.
 
 ---
 
@@ -434,13 +434,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   leave the post-copy config read separate. The classic preview clone still needs a live test; it writes
   to the shared permissions sheet and demo registry.
 
-- [ ] **Demo Admin** ([#142](https://github.com/scdemos/demo/pull/142), [#143](https://github.com/scdemos/demo/pull/143)):
-  backs up and resets the demo and deletes CloneIt demos. It copies and deletes through `admin.da.live` and
-  previews and publishes through admin.hlx.page
-  ([demo-admin.js#L6](https://github.com/scdemos/demo/blob/8b0b6a69914d07e9e7ab421eb873cfae8396dc1e/tools/demo-admin/demo-admin.js#L6)).
-  Deleting a CloneIt demo only works when its content source is `content.da.live/<org>/<site>/`
-  ([admin.js#L84](https://github.com/scdemos/demo/blob/8b0b6a69914d07e9e7ab421eb873cfae8396dc1e/workers/cloneit_token/admin.js#L84)),
-  so a Helix 6 clone can't be deleted from there.
+- [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): backup and reset still
+  target legacy demo. The worker refuses to delete a source-bus clone before it deletes anything.
+  [#166](https://github.com/scdemos/demo/pull/166) has not merged. Document manual cleanup before
+  relying on Helix 6 clones.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
@@ -448,37 +445,38 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   page, then the page was taken down. DA still handles the app's source and config requests. The phone
   app still points at demo, and Studio still checks DA permissions for reads and saves.
 
-- [ ] **Page insights** ([#153](https://github.com/scdemos/demo/pull/153), [#154](https://github.com/scdemos/demo/pull/154)):
-  the worker checks access with `admin.da.live/list/scdemos/demo` (`SITE` in
-  [wrangler.toml](https://github.com/scdemos/demo/blob/8b0b6a69914d07e9e7ab421eb873cfae8396dc1e/workers/page_insights/wrangler.toml#L15)),
-  so it checks access to demo, not demo-hlx6.
+- [ ] **Page insights** ([#206](https://github.com/scdemos/demo/issues/206)): the worker rejects
+  demo-hlx6 at preflight. Do not simply change `SITE`: the write check treats a missing `X-da-actions`
+  header as write access, and the Helix 6 bridge omits it. GA4 reports also combine both hostnames.
 
-- [ ] **Access app** ([#130](https://github.com/scdemos/demo/pull/130)): records sign-up requests in a sheet
-  on `admin.da.live` and adds people to the GitHub team. Only matters once demo itself moves.
+- [ ] **Access app** ([#207](https://github.com/scdemos/demo/issues/207)): Adobe sign-ups join
+  `da-demosite-authors`, which already has roles on demo-hlx6. Non-Adobe requests stay on demo's sheet
+  until demo itself moves. Move that sheet and check the service account role at cutover.
 
-- [ ] **Worker allowlists**: the access, page insights, content search (AI search,
-  [#135](https://github.com/scdemos/demo/pull/135)) and Clone it workers allow `main--demo--scdemos` and
-  `*--demo--scdemos` origins. `main--demo-hlx6--scdemos` matches none of them. The content search and feed
-  workers also read content from demo's hosts (`CONTENT_ORIGIN`), so demo-hlx6 would need its own config.
-  The Clone it worker gets demo-hlx6's origins in [#166](https://github.com/scdemos/demo/pull/166), for
-  calls with the user's IMS token only.
+- [ ] **Worker allowlists** ([#208](https://github.com/scdemos/demo/issues/208)):
+  [#240](https://github.com/scdemos/demo/pull/240) (draft, `srchcors`) adds demo-hlx6 origins to the
+  content-search worker. Both live preflights lacked the allow-origin header; the updated config
+  passed both locally. Search still uses demo's content. Merge and deploy `workers/content_search`
+  manually. [#166](https://github.com/scdemos/demo/pull/166) covers Clone It and keeps the new origins
+  IMS-only. Page Insights stays separate.
 
-- [ ] **Customer demos** ([#103](https://github.com/scdemos/demo/pull/103), `.github/workflows/provision-demo.yaml`,
-  the `customer-demo` skill): build on Clone it sites with DA content.
+- [ ] **Customer demos** ([#209](https://github.com/scdemos/demo/issues/209)): the provisioning
+  workflow creates code only. The `customer-demo` skill still assumes legacy DA; #166 warns that it
+  has not been tested on Helix 6. Port and test the skill when a customer needs a Helix 6 clone.
 
 ---
 
 ## Pending: Config and content (our side)
 
-- [ ] **Keep the copy current**: demo keeps changing (a how-to was published during the Nov 24 copy).
-  The copy scripts compare demo's DA files and delivery state with demo-hlx6, so a later run only has
-  to pick up the changes.
+- [ ] **Keep the copy current** ([#213](https://github.com/scdemos/demo/issues/213)): demo's public
+  index has 112 rows and demo-hlx6 has 110. Demo has newer showcase metadata and two extra paths.
+  Review the changed-files list before a copy. Keep the demo-hlx6 versions of #191 and #195 and
+  keep the eight #200 paths out of removal.
 
-- [ ] **Walkthrough again**: demo's showcase lists 27 how-tos now. New since Oct 9:
-  `how-to-create-customer-demo`, `how-to-integrate-workfront`, `how-to-publish-rss-feeds`,
-  `how-to-showcase-omnichannel`, `how-to-use-edge-commerce`. Gone from demo: `how-to-use-msm`,
-  `how-to-use-quick-edit`, `how-to-manage-translations-and-rollouts`, `how-to-use-ew-basics`,
-  `how-to-reuse-demo-site`, `how-to-author-ue`.
+- [ ] **Walkthrough again** ([#202](https://github.com/scdemos/demo/issues/202)): 28 how-tos on demo,
+  27 on demo-hlx6. The AJO how-to is missing; Forms and personalization are older. The link audit
+  found 35 DA links on 18 demo-hlx6 how-tos that open demo. Resync and check the authoring links
+  before the signed-in walkthrough.
 
 - [ ] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
   metadata use demo's host. The eight images match today. A relative URL alone resolves against the
@@ -489,23 +487,20 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   can't edit it there (rebuilt on demo-hlx6, see above). demo also still serves 7 pages whose source is
   gone (`/de/fragments/contact-us`, `feedback`, `got-feedback`, `tabs-about-us`, the two
   `/fragments/offers/hero-*` Target offers, `/docs/library/blocks/journey-map`); demo-hlx6 kept their
-  October copies live.
+  October copies live. Keep these eight paths out of removal ([#200](https://github.com/scdemos/demo/issues/200)).
 
-- [ ] **Access roles**: test them with real users. Running helix-api-service's role code against the live
-  config (Nov 25) says an `@adobe.com` user who isn't listed can open demo-hlx6's pages but not save them,
-  someone who is only in the `da-demosite-authors` IMS group can save and publish, and unlisted users get
-  no access to a Helix 6 clone, as with a classic clone. Nobody like that has tried it yet.
+- [ ] **Access roles** ([#190](https://github.com/scdemos/demo/issues/190)): policy checks predict an
+  unlisted Adobe user can read but not save, and an author who only has the IMS group can save and
+  publish. Both need a real-user check. Use the group-only test for Request Publish too.
 
 - [x] **how-to-add-new-users** ([#191](https://github.com/scdemos/demo/issues/191)): the
   [demo-hlx6 guide](https://main--demo-hlx6--scdemos.aem.live/demo-docs/usecases/how-to-add-new-users)
   explains the IMS group roles and links to User Admin. The legacy guide is unchanged. Preserve the
   demo-hlx6 note on each resync; the pages differ on purpose.
 
-- [ ] **Broken images and videos (demo content)**: every image was stored in the media bus during the
-  copy, except in 3 docs whose DA source on demo already has `about:error` images: `/en/membership`,
-  `/experiments/membership-cta/challenger-1` and `/docs/library/templates/event`.
-  `how-to-see-page-analytics` links `experience-workspace-page-insights-ga4.mp4`, which doesn't exist on
-  demo either.
+- [ ] **Broken images and videos** ([#193](https://github.com/scdemos/demo/issues/193)): the two
+  membership pages have a broken `og:image` and the event template has a broken picture. These
+  affect both sites. The GA4 video exists and plays on preview; the demo-hlx6 live link now serves it. The legacy live link still returns 404.
 
 - [x] **xmod reskin prompt** ([#195](https://github.com/scdemos/demo/issues/195)): the
   [demo-hlx6 sample](https://main--demo-hlx6--scdemos.aem.live/demo-docs/media/healthdemo-xmod-prompt)
@@ -519,4 +514,6 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   sections in both auth states. The signed canvas preview read returned 403. Keep the live canvas check
   open. The canvas still lets `metadata.json` override page-level nav and footer on both backends.
 
-- [ ] **Test content**: `/drafts/hlx6-tests/` holds pages and media from the fix tests. Keep or remove.
+- [ ] **Test content** ([#197](https://github.com/scdemos/demo/issues/197)): keep `/drafts/hlx6-tests/`
+  while open PRs link there. #944 still uses the Media Library probe. The drafts are outside the
+  query index and Clone It skips the folder. List it again before removing anything.
