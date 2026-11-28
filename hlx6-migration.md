@@ -468,15 +468,19 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
 ## Pending: Config and content (our side)
 
-- [ ] **Keep the copy current** ([#213](https://github.com/scdemos/demo/issues/213)): demo's public
-  index has 112 rows and demo-hlx6 has 110. Demo has newer showcase metadata and two extra paths.
-  Review the changed-files list before a copy. Keep the demo-hlx6 versions of #191 and #195 and
-  keep the eight #200 paths out of removal.
+- [ ] **Keep the copy current** ([#213](https://github.com/scdemos/demo/issues/213)): the AJO guide,
+  two videos and three audience fragments are live on demo-hlx6. The showcase links to all 28 guides.
+  The live index has the metadata updates for 21 guides and the keywords from the five follow-up
+  updates. Keep the static cards: Dynamic Media has a newer preview that hasn't been published.
+  The booking files, Benefits experiment, other guide changes and shared settings still need review.
+  Keep the demo-hlx6 edits in #191, #193 and #195 and the eight #200 paths.
 
-- [ ] **Walkthrough again** ([#202](https://github.com/scdemos/demo/issues/202)): 28 how-tos on demo,
-  27 on demo-hlx6. The AJO how-to is missing; Forms and personalization are older. The link audit
-  found 35 DA links on 18 demo-hlx6 how-tos that open demo. Resync and check the authoring links
-  before the signed-in walkthrough.
+- [ ] **Walkthrough again** ([#202](https://github.com/scdemos/demo/issues/202)): all 28 how-tos
+  linked from demo-hlx6 return 200. Both AJO videos load. Experience Workspace lists the three new
+  fragments. 30 authoring links across 12 guides still open legacy DA; keep intentional links to
+  active campaigns. [#241](https://github.com/scdemos/demo/pull/241) (draft, `fragpath`) stops the
+  site from treating DA authoring links as fragments. It does not change where the links go.
+  Check the remaining links after #213, then run the signed-in walkthrough with the roles in #190.
 
 - [ ] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
   metadata use demo's host. The eight images match today. A relative URL alone resolves against the
@@ -498,9 +502,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   explains the IMS group roles and links to User Admin. The legacy guide is unchanged. Preserve the
   demo-hlx6 note on each resync; the pages differ on purpose.
 
-- [ ] **Broken images and videos** ([#193](https://github.com/scdemos/demo/issues/193)): the two
-  membership pages have a broken `og:image` and the event template has a broken picture. These
-  affect both sites. The GA4 video exists and plays on preview; the demo-hlx6 live link now serves it. The legacy live link still returns 404.
+- [ ] **Broken images and videos** ([#193](https://github.com/scdemos/demo/issues/193)): on
+  demo-hlx6, both membership pages use their hero as the social image, the event template no
+  longer has the broken picture under Where, and the GA4 video serves its MP4 on live. Legacy demo is
+  unchanged. Fix its images and video before the next content copy.
 
 - [x] **xmod reskin prompt** ([#195](https://github.com/scdemos/demo/issues/195)): the
   [demo-hlx6 sample](https://main--demo-hlx6--scdemos.aem.live/demo-docs/media/healthdemo-xmod-prompt)
