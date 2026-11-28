@@ -472,7 +472,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   two videos and three audience fragments are live on demo-hlx6. The showcase links to all 28 guides.
   The live index has the metadata updates for 21 guides and the keywords from the five follow-up
   updates. Keep the static cards: Dynamic Media has a newer preview that hasn't been published.
-  The booking files, Benefits experiment, other guide changes and shared settings still need review.
+  Booking still shows the retired block's rows. A local fixture rendered the replacement and
+  advanced to Location & time with no submit URL. Decide how to handle test submissions before
+  copying the booking fragment, two sheets and confirmation; legacy posts to the shared Slack
+  worker. The Benefits experiment, other guide changes and shared settings still need review.
   Keep the demo-hlx6 edits in #191, #193 and #195 and the eight #200 paths.
 
 - [ ] **Walkthrough again** ([#202](https://github.com/scdemos/demo/issues/202)): all 28 how-tos
