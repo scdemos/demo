@@ -1,7 +1,7 @@
 // Demo admin app (opened from da.live, demo admins only).
 // Backup and reset run here with the admin's own Adobe token: DA (admin.da.live) copies and deletes,
 // the Admin API (admin.hlx.page) previews and publishes. Deleting a CloneIt demo goes through the
-// CloneIt worker, whose technical account administers every demo site.
+// CloneIt worker (DELETE /clones/<site>), whose technical account administers every demo site.
 const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const DA = 'https://admin.da.live';
 const HELIX = 'https://admin.hlx.page';
@@ -54,6 +54,12 @@ const MESSAGES = {
   content_source_not_the_demo_folder: 'This site shares content with another site, so it can\'t be deleted here.',
   code_not_the_demo_repo: 'This site isn\'t set up like a CloneIt demo, so it can\'t be deleted here.',
   invalid_site_name: 'That isn\'t a valid demo name.',
+  clone_in_progress: 'This demo is still being created. Delete it once CloneIt has finished.',
+  delete_in_progress: 'This demo is already being deleted.',
+  unpublish_failed: 'Some pages didn\'t unpublish, so nothing was deleted for good. Try the delete again.',
+  unpreview_failed: 'Some pages didn\'t unpreview, so nothing was deleted for good. Try the delete again.',
+  content_not_deleted: 'The demo\'s content is taking long to delete. Try the delete again.',
+  repo_changed: 'The demo\'s GitHub repo was replaced while it was being deleted, so the delete stopped. Check the demo before deleting it again.',
 };
 // errors without their own message, by prefix
 const KINDS = [
@@ -889,73 +895,55 @@ async function fullReset(step, notes) {
 
 /* ---------- CloneIt demos ---------- */
 
-async function worker(path, body = {}) {
+async function worker(path, body = {}, method = 'POST') {
   const res = await fetch(`${WORKER}/${path}`, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
+    body: method === 'POST' ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `http_${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { data });
   return data;
 }
 
-async function waitWorkerJob(site, job, update, label) {
-  for (let i = 0; i < 900; i += 1) {
-    await sleep(2000);
-    const st = await worker('admin/job', { site, topic: job.topic, name: job.name });
-    if (st.progress) update(`${label}: ${st.progress.processed} of ${st.progress.total}`);
-    if (st.state === 'stopped') {
-      // stop before anything is deleted for good if pages are still out there
-      if (st.progress?.failed) throw new Error(`${label}: ${st.progress.failed} pages failed. Try the delete again.`);
-      return st;
-    }
-  }
-  throw new Error(`${label} is still running. Try the delete again later.`);
-}
-
+/** The worker deletes the demo (DELETE /clones/<site>); this shows each thing it deleted as it goes. */
 async function deleteClone(site, step, notes) {
-  const call = (name, extra = {}) => worker('admin/delete', { site, step: name, ...extra });
-
-  let s = step('Finding its pages');
-  const scan = await call('scan');
-  if (scan.job) await waitWorkerJob(site, scan.job, s, 'Finding its pages');
-  s('Found its pages', 'done');
-
-  for (const [name, label] of [['unpublish', 'Unpublishing'], ['unpreview', 'Unpreviewing']]) {
-    s = step(label);
-    const r = scan.job ? await call(name, { job: scan.job.name }) : { count: 0, jobs: [] };
-    for (const job of r.jobs || []) {
-      await waitWorkerJob(site, job, s, label);
+  const path = `clones/${encodeURIComponent(site)}`;
+  let job;
+  try {
+    job = await worker(path, {}, 'DELETE');
+  } catch (e) {
+    // already being deleted (e.g. the page was reloaded): follow it from where it is
+    if (e.message !== 'delete_in_progress' || !e.data?.job) throw e;
+    job = e.data.job;
+  }
+  let shown = 0;
+  let current = null;
+  for (let i = 0; i < 1800; i += 1) {
+    const fresh = Math.min(job.lines - shown, job.recent.length);
+    job.recent.slice(job.recent.length - fresh).forEach((line) => {
+      (current || step(line))(line, 'done');
+      current = null;
+      notes.push(`${line}.`);
+    });
+    shown = job.lines;
+    if (job.status === 'failed') throw new Error(job.error);
+    if (job.status === 'done') return;
+    current = current || step(job.message);
+    current(job.count ? `${job.message}: ${job.count}` : job.message);
+    await sleep(2000);
+    // a network blip doesn't stop the delete: look again, a few times
+    for (let tries = 1; ; tries += 1) {
+      try {
+        job = await worker(path, {}, 'GET');
+        break;
+      } catch (e) {
+        if (tries >= 5) throw e;
+        await sleep(2000);
+      }
     }
-    s(`${label}: ${r.count || 0} pages`, 'done');
-    notes.push(`${label}: ${r.count || 0} pages.`);
   }
-
-  s = step('Removing its permissions');
-  const perms = await call('permissions');
-  s(perms.removed?.length ? `Removed permissions for ${perms.removed.join(', ')}` : 'No permissions to remove', 'done');
-  notes.push(perms.removed?.length ? `Removed permissions for ${perms.removed.join(', ')}.` : 'No permissions to remove.');
-
-  s = step('Deleting its content');
-  let more = true;
-  for (let i = 0; i < 20 && more; i += 1) {
-    ({ more } = await call('content'));
-  }
-  if (more) throw new Error(`/${ORG}/${site} still has content. Try the delete again.`);
-  s(`Deleted /${ORG}/${site}`, 'done');
-  notes.push('Deleted its content.');
-
-  s = step('Deleting the site');
-  await call('site');
-  s('Deleted the site', 'done');
-  notes.push('Deleted the site.');
-
-  s = step('Deleting the GitHub repo');
-  await call('repo');
-  s(`Deleted ${ORG}/${site}`, 'done');
-  notes.push('Deleted the GitHub repo.');
-  step(`${site} is deleted`)(`${site} is deleted`, 'done');
+  throw new Error('The delete is still running. Reload the page later to see the demo gone.');
 }
 
 function cell(content) {

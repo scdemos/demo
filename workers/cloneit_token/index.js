@@ -1,13 +1,12 @@
 // CloneIt / Demo Creator worker.
 //   POST /whoami        → verified caller { email, standalone }
 //   POST /clones        → start a clone { site, githubUser, customerSite, publish } (runs in CloneJob, clone.js); 202 + status
-//   GET  /clones/<site> → status of the caller's clone: phase, percent, recent lines, then result or error
+//   GET  /clones/<site> → status of the caller's clone or delete: phase, percent, recent lines, then result or error
+//   DELETE /clones/<site> → the demo's requester or a demo admin deletes a CloneIt demo (CloneJob, admin.js); 202 + status
 //   POST /cloneprocess  → allow-listed Admin API (admin.hlx.page) / DA (admin.da.live) proxy, technical account
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
 //   POST /permissions   → give the requester write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet
 //   POST /admin/clones  → demo admins: the CloneIt demos (see admin.js)
-//   POST /admin/delete  → demo admins: one step of deleting a CloneIt demo { site, step, job }
-//   POST /admin/job     → demo admins: state of a bulk job a delete step started { site, topic, name }
 //   GET  /products/<org>/<site>/…/index.json → public: a site's Edge Commerce product index, with CORS
 //   POST /              → readiness ping (never returns a token)
 // Every route but /products requires the caller's own Adobe IMS access token (Authorization: Bearer …, as
@@ -16,7 +15,7 @@
 // are let through. The technical account's token never leaves the worker.
 
 import {
-  assertDemoAdmin, listClones, deleteCloneStep, jobState, outsidePrefix,
+  assertDemoAdmin, listClones, assertClone, assertMayDelete, outsidePrefix,
 } from './admin.js';
 import { productIndex } from './commerce.js';
 import { checkNameFree, normalizeCustomerUrl, siteNameError } from './clone.js';
@@ -58,7 +57,7 @@ function getCorsHeaders(request, env) {
   const match = originMatches(origin, env) ? origin : '';
   return {
     'Access-Control-Allow-Origin': match,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Expose-Headers': 'x-error',
     Vary: 'Origin',
@@ -347,6 +346,7 @@ export async function provisionStandalone({ site, githubUser, email, resume }, e
   }
   return {
     repoUrl: repo.html_url || `https://github.com/${org}/${site}`,
+    repoId: repo.id || null,
     owner: org,
     repo: site,
     codeSync,
@@ -486,7 +486,8 @@ async function startClone(request, env, user, cors) {
   const previous = await stub.status();
   const own = previous?.requester === user.email;
   // only the requester sees their job (and can follow it from here)
-  const inProgress = (job) => workerErr(cors, 'clone_in_progress', 409, own ? { job } : {});
+  // only those who may see a job get it back (decided on the job returned, which may be someone else's)
+  const inProgress = (job) => workerErr(cors, `${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409, maySee(job, user.email) ? { job } : {});
   if (previous?.status === 'running') return inProgress(previous);
   const gh = githubClient(env);
   await assertMember(githubUser, env, gh);
@@ -500,25 +501,49 @@ async function startClone(request, env, user, cors) {
     });
   } catch (e) {
     // the requester's finished demo: show it again (e.g. they closed CloneIt while it ran)
-    if (own && previous.status === 'done' && e.status === 409) return jsonResponse(cors, previous);
+    if (own && previous.action !== 'delete' && previous.status === 'done' && e.status === 409) return jsonResponse(cors, previous);
     throw e;
   }
 
   const { conflict, job } = await stub.start({
     site, githubUser, customerSite, email: user.email, publish,
   });
-  if (conflict) return workerErr(cors, 'clone_in_progress', 409, job.requester === user.email ? { job } : {});
+  if (conflict) return inProgress(job);
   console.log(JSON.stringify({ clone: site, requester: user.email, started: true }));
   return jsonResponse(cors, job, 202);
 }
 
-/** GET /clones/<site>: only the requester sees their clone. */
+/** Who may see a job: whoever started it, and for a delete also the person whose demo it was. */
+const maySee = (job, email) => job.requester === email || (job.action === 'delete' && job.demoRequester === email);
+
+/** GET /clones/<site>: the latest clone or delete of that name, to those who may see it. */
 async function cloneStatus(site, env, user, cors) {
   if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
   if (siteNameError(site, '')) return workerErr(cors, 'not_found', 404);
   const job = await env.CLONE_JOB.getByName(site).status();
-  if (!job || job.requester !== user.email) return workerErr(cors, 'not_found', 404);
+  if (!job || !maySee(job, user.email)) return workerErr(cors, 'not_found', 404);
   return jsonResponse(cors, job);
+}
+
+/** DELETE /clones/<site>: the demo's requester or a demo admin deletes a CloneIt demo; 202 with its status. */
+async function startDelete(site, request, env, user, cors) {
+  if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
+  if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
+  const gh = githubClient(env);
+  const { repoId } = await assertClone(site, 'scan', env, { gh, adminFetch: techFetch(env) });
+  const stub = env.CLONE_JOB.getByName(site);
+  // the recorded owner counts only for the very repo they created (not a later demo of the same name)
+  const owner = await stub.owner();
+  const demoRequester = owner && repoId && owner.repoId === repoId ? owner.email : '';
+  await assertMayDelete(demoRequester, user.email, request.headers.get('Authorization').slice(7).trim(), env);
+  const { conflict, job } = await stub.startDelete({
+    site, email: user.email, demoRequester, repoId,
+  });
+  if (conflict) {
+    return workerErr(cors, `${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409, maySee(job, user.email) ? { job } : {});
+  }
+  console.log(JSON.stringify({ delete: site, by: user.email, demoRequester, started: true }));
+  return jsonResponse(cors, job, 202);
 }
 
 /* ---------- router ---------- */
@@ -533,7 +558,8 @@ export default {
     if (request.method === 'GET' && pathname.startsWith('/products/')) return productIndex(pathname, env);
     const cloneMatch = /^\/clones\/([^/]+)$/.exec(pathname);
     const isStatus = request.method === 'GET' && !!cloneMatch;
-    if (request.method !== 'POST' && !isStatus) return new Response('Method not allowed', { status: 405, headers: cors });
+    const isDelete = request.method === 'DELETE' && !!cloneMatch;
+    if (request.method !== 'POST' && !isStatus && !isDelete) return new Response('Method not allowed', { status: 405, headers: cors });
     if (!isOriginAllowed(request, env)) return workerErr(cors, 'origin_not_allowed', 403);
     if (!env.ADOBE_CLIENT_ID || !env.ADOBE_CLIENT_SECRET) return workerErr(cors, 'Worker not configured', 500);
 
@@ -549,6 +575,7 @@ export default {
         return jsonResponse(cors, { email: user.email, standalone: !!env.GITHUB_PROVISION_TOKEN, team: env.GITHUB_TEAM || null });
       }
       if (isStatus) return await cloneStatus(decodeURIComponent(cloneMatch[1]).toLowerCase(), env, user, cors);
+      if (isDelete) return await startDelete(decodeURIComponent(cloneMatch[1]).toLowerCase(), request, env, user, cors);
       if (pathname === '/clones') return await startClone(request, env, user, cors);
       if (pathname === '/cloneprocess') return await proxyToAdmin(request, env, cors);
       if (pathname === '/standalone') {
@@ -576,19 +603,7 @@ export default {
       if (pathname.startsWith('/admin/')) {
         if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
         await assertDemoAdmin(request.headers.get('Authorization').slice(7).trim(), env);
-        const deps = { gh: githubClient(env), adminFetch: techFetch(env) };
-        const body = await request.json().catch(() => ({}));
-        const site = String(body.site || '').toLowerCase();
-        if (pathname === '/admin/clones') return jsonResponse(cors, { clones: await listClones(env, deps.gh) });
-        if (pathname === '/admin/job') {
-          return jsonResponse(cors, await jobState({ site, topic: String(body.topic || ''), name: String(body.name || '') }, env, deps));
-        }
-        if (pathname === '/admin/delete') {
-          const step = String(body.step || '');
-          const result = await deleteCloneStep({ site, step, job: body.job ? String(body.job) : '' }, env, deps);
-          console.log(JSON.stringify({ admin: user.email, site, step, result }));
-          return jsonResponse(cors, result);
-        }
+        if (pathname === '/admin/clones') return jsonResponse(cors, { clones: await listClones(env, githubClient(env)) });
         return workerErr(cors, 'not_found', 404);
       }
       if (pathname === '/') {

@@ -2,7 +2,7 @@ import {
   describe, it, expect, vi, afterEach,
 } from 'vitest';
 import {
-  advance, newJob, publicView, failJob, checkNameFree, siteNameError, normalizeCustomerUrl,
+  advance, newJob, publicView, failJob, ownerToRecord, checkNameFree, siteNameError, normalizeCustomerUrl,
   buildNewSiteConfig, rewriteDaConfig, rewriteContentRefs, daPathsToApiPaths,
 } from '../clone.js';
 import worker, { provisionStandalone } from '../index.js';
@@ -136,7 +136,9 @@ function deps(admin, over = {}) {
     org: ORG,
     template: 'demo',
     platform: helix5({ org: ORG, adminFetch: admin.adminFetch }),
-    provision: vi.fn(async () => ({ repoUrl: 'https://github.com/scdemos/acme', codeSync: { added: true }, steps: ['repository created from template'] })),
+    provision: vi.fn(async () => ({
+      repoUrl: 'https://github.com/scdemos/acme', repoId: 7, codeSync: { added: true }, steps: ['repository created from template'],
+    })),
     grantPermissions: vi.fn(async ({ email }) => ({
       site: 'acme', email, rows: [], added: [], joined: [],
     })),
@@ -382,6 +384,39 @@ describe('clone job', () => {
     expect(job.status).toBe('done');
   });
 
+  it('records who may delete the demo only once this clone created its repo', async () => {
+    const admin = fakeAdmin({ tree: TREE, aemSites: { demo: BASE_CONFIG } });
+    const job = start();
+    expect(ownerToRecord(job)).toBe(null);
+    await advance(job, deps(admin));
+    expect(ownerToRecord(job)).toEqual({ email: 'sc@adobe.com', repoId: 7 });
+    expect(publicView(job)).not.toHaveProperty('repoCreated');
+  });
+
+  it('records the owner even when Code Sync then fails', async () => {
+    const admin = fakeAdmin({ tree: TREE, aemSites: { demo: BASE_CONFIG } });
+    const job = start();
+    const provision = async () => ({ repoId: 7, codeSync: { added: false, reason: 'x' }, steps: [] });
+    await advance(job, deps(admin, { provision })).catch((e) => failJob(job, e));
+    expect(job.status).toBe('failed');
+    expect(ownerToRecord(job)).toEqual({ email: 'sc@adobe.com', repoId: 7 });
+  });
+
+  it("doesn't make a caller the owner of a repo it was refused or only resumed", async () => {
+    const admin = fakeAdmin({ tree: TREE, aemSites: { demo: BASE_CONFIG } });
+    const refused = start();
+    const owned = async () => { throw Object.assign(new Error('repo_owned_by_someone_else'), { status: 409 }); };
+    await advance(refused, deps(admin, { provision: owned })).catch((e) => failJob(refused, e));
+    expect(ownerToRecord(refused)).toBe(null);
+    // resuming trusts the repo description, which repo maintainers can edit
+    const resumed = start();
+    const provision = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('repo_exists'), { status: 409 }))
+      .mockResolvedValueOnce({ repoId: 7, codeSync: { added: true }, steps: [] });
+    await advance(resumed, deps(admin, { provision }));
+    expect(ownerToRecord(resumed)).toBe(null);
+  });
+
   it('stops for good when Code Sync was not added', async () => {
     const admin = fakeAdmin({ tree: TREE, aemSites: { demo: BASE_CONFIG } });
     const provision = async () => ({ codeSync: { added: false, reason: 'code_sync_add_failed_403' }, steps: [] });
@@ -604,6 +639,20 @@ describe('clone routes', () => {
     expect(theirs).toEqual({ error: 'clone_in_progress', source: 'cloneit-worker' });
     const mine = await (await call(env, '/clones', { body: good })).json();
     expect(mine.job.requester).toBe('sc@adobe.com');
+  });
+
+  it("doesn't show someone else's job that started between the checks", async () => {
+    stubNetwork();
+    const env = routeEnv();
+    // the caller's own earlier delete is done; someone else starts a clone just before the caller's start
+    env.CLONE_JOB.jobs.acme = { status: 'done', action: 'delete', requester: 'sc@adobe.com' };
+    const { getByName } = env.CLONE_JOB;
+    env.CLONE_JOB.getByName = (name) => ({
+      ...getByName(name),
+      start: async () => ({ conflict: true, job: { status: 'running', action: 'clone', requester: 'other@adobe.com' } }),
+    });
+    const res = await call(env, '/clones', { body: good });
+    expect(await res.json()).toEqual({ error: 'clone_in_progress', source: 'cloneit-worker' });
   });
 
   it('shows a clone only to its requester', async () => {

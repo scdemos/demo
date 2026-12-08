@@ -470,6 +470,7 @@ function cloneError(code, siteName, githubUser, details = {}) {
     repo_exists_not_a_demo: `Repository ${ORG}/${siteName} already exists and wasn't created by CloneIt. ${rename}`,
     repo_owned_by_someone_else: `Repository ${ORG}/${siteName} is someone else's demo. ${rename}`,
     clone_in_progress: `A demo named "${siteName}" is being created by someone else right now. ${rename}`,
+    delete_in_progress: `A demo named "${siteName}" is being deleted right now. Try again once it's gone, or ${rename.charAt(0).toLowerCase()}${rename.slice(1)}`,
     code_sync_not_added: `Repository created, but it couldn't be added to AEM Code Sync (${details.reason || 'unknown'}). Ask an scdemos admin to add ${ORG}/${siteName} to AEM Code Sync, then run CloneIt again with the same name.`,
     no_content: `No content could be copied from ${ORG}/${BASELINE_SITE}.`,
     standalone_not_configured: 'Demo creation isn\'t enabled yet: an admin has to set GITHUB_PROVISION_TOKEN on the worker.',
