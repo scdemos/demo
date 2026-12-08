@@ -332,10 +332,11 @@ along the way" below.
   with [#1076](https://github.com/adobe/da-nx/pull/1076), have its failing-read test match `translate.json`,
   not the ping. Keep the response checks from [#1077](https://github.com/adobe/da-nx/pull/1077) and
   [#1079](https://github.com/adobe/da-nx/pull/1079). It has main merged in, so legacy sites keep the
-  retry layer from [#877](https://github.com/adobe/da-nx/pull/877). On Helix 6 it waits out the source
-  bus rate limit (one pacer per site at 2 calls/s, 60 s pause after a 429 or a network error, gives up
-  after 3 retries) and names the pages or projects that got no answer. A rollout on a Helix 6 test site
-  with the limit tripped on purpose paused once for 60 s and then finished.
+  retry layer from [#877](https://github.com/adobe/da-nx/pull/877). On Helix 6 it uses the shared site
+  limiter from [#1106](https://github.com/adobe/da-nx/pull/1106), so merge that first: 2.5 calls/s, at
+  least 1 s before the next call once `x-ratelimit-rate` reaches 70% of the limit, a 60 s pause after a
+  429 or a network error, 3 retries, and it names the pages or projects that got no answer. A rollout on
+  a Helix 6 test site with the limit tripped on purpose paused once for 60 s and then finished.
 
 - [ ] **Media library**: [adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, in review).
   The app lists pages and saves its index on the source bus. It releases the lock by writing
