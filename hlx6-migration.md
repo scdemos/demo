@@ -336,7 +336,9 @@ along the way" below.
   limiter from [#1106](https://github.com/adobe/da-nx/pull/1106), so merge that first: 2.5 calls/s, at
   least 1 s before the next call once `x-ratelimit-rate` reaches 70% of the limit, a 60 s pause after a
   429 or a network error, 3 retries, and it names the pages or projects that got no answer. A rollout on
-  a Helix 6 test site with the limit tripped on purpose paused once for 60 s and then finished.
+  a Helix 6 test site with the limit tripped on purpose paused once for 60 s and then finished. With 4
+  extra requests/s on the site, a rollout waited at least 1 s after each reading of 7 or more and got
+  no 429.
 
 - [ ] **Media library**: [adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, in review).
   The app lists pages and saves its index on the source bus. It releases the lock by writing
