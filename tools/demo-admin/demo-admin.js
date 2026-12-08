@@ -23,7 +23,7 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
 const PREVIEW_RE = /^[a-z][a-z0-9-]{0,43}$/;
 
 /**
- * ?worker=<branch> uses that branch's Preview of the worker (tools/cloneit/README.md, "Branch Previews").
+ * ?worker=<branch> uses that branch's Preview of the worker (workers/cloneit_token/README.md, "Branch Previews").
  * ?worker=<url> is honored only for local testing: a page served locally talking to a local worker.
  */
 function workerUrl() {
