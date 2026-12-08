@@ -15,11 +15,11 @@ the same thing again for test templates and for deleting someone else's demo.
 
 ## Tabs
 
-- **Template sites**: pick a template, then **Backup** (an incremental copy of its DA content, including the `.da` folder) or
-  **Reset** (puts the template's content back to its last backup). Backups are kept in
+- **Template sites**: pick a template, then **Backup** (an incremental copy of its DA content, including the `.da` folder but not the
+  top-level `drafts` folder) or **Reset** (puts that content back to its last backup; `drafts` is left as it is). Backups are kept in
   `scdemos/demo-registry/backup/<template>`.
-- **CloneIt demos**: every demo in the registry (`demo-registry/demos.json`), with a filter by name or
-  requester. **Delete** unpublishes and unpreviews the demo's pages, removes its DA permission rows and content,
+- **CloneIt demos**: every CloneIt demo, found as the scdemos GitHub repos tagged `customer-demo` (template
+  sites are never listed), with a filter by name or requester. **Delete** unpublishes and unpreviews the demo's pages, removes its DA permission rows and content,
   then deletes its site config and GitHub repo. You type the demo's name to confirm.
 
 Every backup, reset and delete is recorded in the

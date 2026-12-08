@@ -25,7 +25,7 @@ in [Demo Admin](../demo-admin/README.md). Without the parameter, or for anyone w
 shows only the live templates. Other apps calling the API use `GET /cloneit/templates?include=test` and
 `POST /cloneit/clones` with `"template": "<site>"` (see [`workers/API.md`](../../workers/API.md)).
 
-When it works, set its `status` to `live` (or leave it blank). CloneIt lists it for everyone within a minute.
+When it works, set its `status` to `live` (or leave it blank). CloneIt lists it for everyone within a minute (reopen CloneIt if it's already open).
 
 ## What It Does
 
