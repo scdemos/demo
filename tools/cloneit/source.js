@@ -140,12 +140,16 @@ export function bulkPaths(files) {
     .map((f) => (f.endsWith('.html') ? `/${f.slice(0, -5)}`.replace(/(^|\/)index$/, '$1') : `/${f}`));
 }
 
-// The Helix 6 API (source bus included) allows 10 requests per second per project
-// (https://www.aem.live/docs/limits). Stay below that.
+// The Helix 6 API allows 10 requests per second per org, site and topic (averaged over 10 s),
+// then answers 429 for 60 s. The browser's preflight for a new URL counts too, so 4 starts per
+// second can be 8 counted requests.
 export const CONCURRENCY = 4;
-export const MIN_INTERVAL_MS = 125; // at most 8 request starts per second
-// Used when the response doesn't say how long to wait. Bursts were answered
-// with `x-retry-after: 60`, hence the long tail.
+export const MIN_INTERVAL_MS = 250; // at most 4 request starts per second
+// After a retry, the rest of the run goes at half speed, down to one start per second.
+const MAX_INTERVAL_MS = 1000;
+// The 429 penalty. A preflight that gets the 429 shows up as a network error, which waits as long.
+const PENALTY_MS = 60000;
+// Backoff for a 503 without `retry-after`; its length is the retry count.
 const RETRY_DELAYS_MS = [2000, 5000, 10000, 30000, 60000];
 const MAX_RETRY_AFTER_MS = 60000;
 
@@ -153,12 +157,14 @@ const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms);
 
 /**
  * Runs tasks with at most `max` in flight and at least `minIntervalMs` between starts.
- * `limit.coolDown(ms)` holds back new starts, e.g. after a 429 (the project's
- * budget is used up, not only this request's), also for tasks already waiting to start.
+ * `limit.coolDown(ms)` holds back new starts, e.g. after a 429 (the site's budget is used up,
+ * not only this request's), also for tasks already waiting to start. `limit.slowDown()`
+ * doubles the time between starts.
  */
 export function createLimiter(max = CONCURRENCY, minIntervalMs = MIN_INTERVAL_MS, sleep = defaultSleep) {
   let active = 0;
   let nextStart = 0;
+  let interval = minIntervalMs;
   const waiting = [];
   const limit = async (task) => {
     if (active < max) active += 1;
@@ -166,7 +172,7 @@ export function createLimiter(max = CONCURRENCY, minIntervalMs = MIN_INTERVAL_MS
     try {
       // check the clock again after each wait: a cool-down may have moved the next start
       while (Date.now() < nextStart) await sleep(nextStart - Date.now());
-      nextStart = Date.now() + minIntervalMs;
+      nextStart = Date.now() + interval;
       return await task();
     } finally {
       // hand the slot to the next waiting task, so nothing slips in between
@@ -177,6 +183,9 @@ export function createLimiter(max = CONCURRENCY, minIntervalMs = MIN_INTERVAL_MS
   };
   limit.coolDown = (ms) => {
     nextStart = Math.max(nextStart, Date.now() + ms);
+  };
+  limit.slowDown = () => {
+    interval = Math.min(interval * 2, MAX_INTERVAL_MS);
   };
   return limit;
 }
@@ -190,14 +199,14 @@ function retryAfterMs(resp) {
 }
 
 /**
- * Retries a request on 429, 503 and network errors. The rate-limit 429 has no CORS
- * headers, so the browser sees a network error (TypeError) instead; `x-retry-after` /
- * `retry-after` are honored when readable. Source writes overwrite, so retrying is safe.
+ * Retries a request on 429, 503 and network errors. A 429 waits for `retry-after` (60 s when it
+ * says nothing). A network error waits 60 s too, unless `rateLimited()` says it wasn't the rate
+ * limit; then it backs off like a 503. Source writes overwrite, so retrying is safe.
  * @param {() => Promise<Response>} doFetch
  * @returns {Promise<Response>} the last response; throws if the last try had a network error
  */
 export async function fetchWithRetry(doFetch, {
-  retries = RETRY_DELAYS_MS.length, sleep = defaultSleep, onRetry,
+  retries = RETRY_DELAYS_MS.length, sleep = defaultSleep, onRetry, rateLimited = async () => true,
 } = {}) {
   for (let attempt = 0; ; attempt += 1) {
     let resp;
@@ -213,7 +222,10 @@ export async function fetchWithRetry(doFetch, {
       if (error) throw error;
       return resp;
     }
-    const wait = (resp && retryAfterMs(resp)) ?? RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+    const backoff = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+    let wait;
+    if (resp) wait = retryAfterMs(resp) || (resp.status === 429 ? PENALTY_MS : backoff);
+    else wait = (await rateLimited()) ? PENALTY_MS : backoff;
     if (onRetry) onRetry(wait);
     await sleep(wait);
   }
@@ -222,20 +234,40 @@ export async function fetchWithRetry(doFetch, {
 /**
  * Helix 6 API client for one site (source bus and bulk jobs), with the user's IMS token.
  * Sends only `Authorization`: with `x-content-source-authorization`, an html write would pass
- * the token on to every image host it fetches from. Requests are paced per site (project).
+ * the token on to every image host it fetches from. Requests are paced per site.
+ * `onWait(ms)` is told about every pause before a retry.
  */
 export function createSourceBusClient({
   org, site, token, fetchFn = (...args) => fetch(...args), concurrency = CONCURRENCY,
-  minIntervalMs = MIN_INTERVAL_MS, sleep = defaultSleep,
+  minIntervalMs = MIN_INTERVAL_MS, sleep = defaultSleep, onWait,
 }) {
   const limit = createLimiter(concurrency, minIntervalMs, sleep);
+  // A network error is most likely a preflight that got the 429. A GET without a token needs no
+  // preflight, so its status shows whether the site is in the penalty.
+  const rateLimited = () => fetchFn(`${AEM_API}/${org}/sites/${site}/source/`)
+    .then((resp) => resp.status === 429, () => true);
   // every attempt, retries included, goes through the limiter
-  const request = (path, init = {}, retries) => {
+  const request = async (path, init = {}, retries) => {
     const url = `${AEM_API}/${org}/sites/${site}/${path}`;
     const opts = { ...init, headers: { Authorization: `Bearer ${token}`, ...init.headers } };
-    return fetchWithRetry(() => limit(() => fetchFn(url, opts)), {
-      retries, sleep, onRetry: (ms) => limit.coolDown(ms),
+    const send = () => fetchFn(url, opts).catch((error) => {
+      throw error instanceof TypeError ? Object.assign(error, { noAnswer: true }) : error;
     });
+    try {
+      return await fetchWithRetry(() => limit(send), {
+        retries,
+        sleep,
+        rateLimited,
+        onRetry: (ms) => {
+          limit.coolDown(ms);
+          limit.slowDown();
+          if (onWait) onWait(ms);
+        },
+      });
+    } catch (error) {
+      if (!error.noAnswer) throw error;
+      throw Object.assign(new Error(`No answer from the Helix 6 API for /${path} (rate limit or network)`), { noAnswer: true });
+    }
   };
   const source = (path, folder = false, init = {}, retries) => {
     let rel = path.replace(/^\/+/, '');
@@ -269,7 +301,7 @@ export function createSourceBusClient({
     /**
      * Waits until the source bus knows a new site: it answers 404 until the site config is
      * there. The root folder of an existing site always answers a HEAD. One deadline for
-     * everything: this loop, not the copy's retries, waits out 429, 503 and network errors.
+     * everything: this loop, not the copy's retries, polls through 404, 503 and network errors.
      */
     async waitUntilReady({ timeoutMs = 60000, intervalMs = 2000 } = {}) {
       const until = Date.now() + timeoutMs;
@@ -277,7 +309,7 @@ export function createSourceBusClient({
       for (;;) {
         const resp = await source('', true, { method: 'HEAD', signal }, 0).catch((error) => {
           if (signal.aborted) throw new Error(`Source bus for ${org}/${site} not ready after ${timeoutMs / 1000} s`);
-          if (!(error instanceof TypeError)) throw error;
+          if (!error.noAnswer) throw error;
           return null;
         });
         if (resp?.ok) return;
@@ -319,7 +351,9 @@ export function createSourceBusClient({
 
 /**
  * Copies files from the template to the new site, file by file (read, then write). Text files
- * go through `transform`. Failures are collected, the run goes on.
+ * go through `transform`. Failures are collected and the run goes on, unless the API keeps
+ * refusing: when 3 files in a row fail with a 429, a 5xx or no answer after their retries, it
+ * stops, and the files it didn't try count as failed too (`stopped`).
  * @param {object} opts
  * @param {string[]} opts.files site-relative paths
  * @param {(path: string) => Promise<{ok: boolean, text?: string, bytes?: Uint8Array,
@@ -329,7 +363,8 @@ export function createSourceBusClient({
  * @param {(text: string, path: string) => string} [opts.transform]
  * @param {number} [opts.concurrency] files in flight
  * @param {(done: number, total: number, path: string) => void} [opts.onProgress]
- * @returns {Promise<{copied: string[], failed: {path: string, status?: number, error: string}[]}>}
+ * @returns {Promise<{copied: string[], failed: {path: string, status?: number, error: string}[],
+ *   stopped: boolean}>}
  */
 export async function copyFiles({
   files, read, write, transform = (text) => text, concurrency = CONCURRENCY, onProgress,
@@ -337,19 +372,28 @@ export async function copyFiles({
   const copied = [];
   const failed = [];
   let done = 0;
+  let stopped = false;
+  let refusedInARow = 0;
+  const fail = (entry, refused = entry.status === 429 || entry.status >= 500) => {
+    failed.push(entry);
+    refusedInARow = refused ? refusedInARow + 1 : 0;
+    stopped ||= refusedInARow >= 3;
+  };
   const copyOne = async (path) => {
     try {
       const src = await read(path);
       if (!src?.ok) {
-        failed.push({ path, status: src?.status, error: src?.error || `read failed: ${src?.status}` });
+        fail({ path, status: src?.status, error: src?.error || `read failed: ${src?.status}` });
         return;
       }
       const body = src.text !== undefined ? transform(src.text, path) : src.bytes;
       const res = await write(path, body, contentTypeOf(path));
-      if (res?.ok) copied.push(path);
-      else failed.push({ path, status: res?.status, error: res?.error || `write failed: ${res?.status}` });
+      if (res?.ok) {
+        copied.push(path);
+        refusedInARow = 0;
+      } else fail({ path, status: res?.status, error: res?.error || `write failed: ${res?.status}` });
     } catch (e) {
-      failed.push({ path, error: e?.message || String(e) });
+      fail({ path, error: e?.message || String(e) }, !!e?.noAnswer);
     } finally {
       done += 1;
       if (onProgress) onProgress(done, files.length, path);
@@ -357,7 +401,8 @@ export async function copyFiles({
   };
   const queue = [...files];
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-    while (queue.length) await copyOne(queue.shift());
+    while (queue.length && !stopped) await copyOne(queue.shift());
   }));
-  return { copied, failed };
+  queue.forEach((path) => failed.push({ path, error: 'not tried: the Helix 6 API kept refusing requests' }));
+  return { copied, failed, stopped };
 }

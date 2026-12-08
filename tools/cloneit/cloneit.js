@@ -50,6 +50,7 @@ const UI = {
   toastReady: 'CloneIt is ready. Enter a site name and your GitHub username to start.',
   resultReady: 'Your repository, site and DA folder are ready. Demo it as is, or make it look like the customer with the customer-demo AI skill.',
   resultReadyHlx6: 'Your repository and Helix 6 site are ready. Demo it as is, or make it look like the customer with the customer-demo AI skill.',
+  resultIncompleteHlx6: 'Your repository and Helix 6 site were created, but not all of the content was copied (see the list below). Try again in a few minutes with a new site name.',
 };
 
 // Paths must stay aligned with workers/cloneit_token isAllowedProxyPath().
@@ -234,6 +235,12 @@ function setProgress(visible, percent, text, fileName, phase, count) {
   if (filesEl && !visible) filesEl.innerHTML = '';
 }
 
+/** Replaces the progress text only, e.g. while a request waits before its retry. */
+function setProgressNote(text) {
+  const textEl = document.getElementById('progress-text');
+  if (textEl) textEl.textContent = text;
+}
+
 function setButtonLoading(loading) {
   const btn = document.getElementById('clone-btn');
   if (!btn) return;
@@ -256,6 +263,7 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
     codeSynced = true,
     publish = null,
     copyFailed = [],
+    copyStopped = false,
     permissions = null,
     hlx6 = false,
     overlaySkipped = false,
@@ -299,7 +307,8 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
 
   const extra = [];
   if (copyFailed.length) {
-    extra.push([`<strong>${copyFailed.length} file${copyFailed.length === 1 ? '' : 's'} couldn't be copied</strong>: ${copyFailed.map((f) => `<code>${escapeHtml(f)}</code>`).join(', ')}`, `Not copied: ${copyFailed.join(', ')}`]);
+    const why = copyStopped ? ' (the Helix 6 API kept refusing requests, because of its rate limit or a network problem, so the copy stopped and the demo is incomplete)' : '';
+    extra.push([`<strong>${copyFailed.length} file${copyFailed.length === 1 ? '' : 's'} couldn't be copied</strong>${why}: ${copyFailed.map((f) => `<code>${escapeHtml(f)}</code>`).join(', ')}`, `Not copied${why}: ${copyFailed.join(', ')}`]);
   }
   extra.push([`Own repository <code>${ORG}/${escapeHtml(siteName)}</code>, added to AEM Code Sync`, `Own repository ${ORG}/${siteName}, added to AEM Code Sync`]);
   if (!codeSynced) extra.push(['<strong>Code sync still running</strong>: the site may show unstyled for a minute', 'Code sync still running']);
@@ -409,7 +418,8 @@ function showResult(success, siteName, errorMessage, options = {}) {
 
     const sub = document.getElementById('result-sub');
     if (sub) {
-      sub.textContent = options.hlx6 ? UI.resultReadyHlx6 : UI.resultReady;
+      if (options.copyStopped) sub.textContent = UI.resultIncompleteHlx6;
+      else sub.textContent = options.hlx6 ? UI.resultReadyHlx6 : UI.resultReady;
     }
     const handoff = document.getElementById('ai-handoff');
     if (handoff) {
@@ -1103,15 +1113,19 @@ async function cloneToSourceBus(siteName, baselineSite, baselineConfig) {
   setProgress(true, 15, 'Creating site config…', null, 'Configuring', '');
   const newConfig = buildNewSiteConfig(baselineConfig, siteName, { userEmail: app.userEmail, baselineSite });
   await createAemSiteConfig(siteName, newConfig, { createOnly: true });
-  const template = createSourceBusClient({ org: ORG, site: baselineSite, token: app.imsToken });
-  const sourceBus = createSourceBusClient({ org: ORG, site: siteName, token: app.imsToken });
+  const onWait = (ms) => setProgressNote(`The Helix 6 API is busy, waiting ${Math.ceil(ms / 1000)} s…`);
+  const client = (site) => createSourceBusClient({
+    org: ORG, site, token: app.imsToken, onWait,
+  });
+  const template = client(baselineSite);
+  const sourceBus = client(siteName);
   setProgress(true, 17, 'Waiting for the new site…', null, 'Configuring', '');
   await sourceBus.waitUntilReady();
 
   setProgress(true, 18, 'Discovering files…', null, 'Discovering', '');
   const files = await collectSourceBusFiles((folder) => template.list(folder), SKIPPED_FOLDERS);
   if (!files.length) throw new Error(`No files found in ${ORG}/${baselineSite}.`);
-  const { copied, failed } = await copyFiles({
+  const { copied, failed, stopped } = await copyFiles({
     files,
     read: (path) => template.read(path),
     write: (path, body, contentType) => sourceBus.write(path, body, contentType),
@@ -1124,7 +1138,7 @@ async function cloneToSourceBus(siteName, baselineSite, baselineConfig) {
     },
   });
   failed.forEach((f) => console.warn(`Not copied: ${f.path} (${f.status ?? ''} ${f.error})`));
-  if (!copied.length) throw new Error(`No content could be copied from ${ORG}/${baselineSite}.`);
+  if (!copied.length) throw new Error(`No content could be copied from ${ORG}/${baselineSite}${stopped ? ': the Helix 6 API kept refusing requests (rate limit or network problem)' : ''}.`);
   // Code Sync's default may have replaced our config after the PUT. Write ours again before the
   // query index and preview, which go to the content bus of the config in place.
   if (isCodeSyncDefault(await findSiteInAem(siteName), siteName)) {
@@ -1132,7 +1146,7 @@ async function cloneToSourceBus(siteName, baselineSite, baselineConfig) {
     await createAemSiteConfig(siteName, newConfig);
   }
   return {
-    newConfig, sourceBus, copied, failed: failed.map((f) => f.path),
+    newConfig, sourceBus, copied, failed: failed.map((f) => f.path), stopped,
   };
 }
 
@@ -1175,12 +1189,13 @@ async function cloneSite(siteName, opts = {}) {
 
     let copiedFiles;
     let copyFailed;
+    let copyStopped;
     let daConfigCopied = false;
     let newConfig;
     let sourceBus = null;
     if (hlx6) {
       ({
-        newConfig, sourceBus, copied: copiedFiles, failed: copyFailed,
+        newConfig, sourceBus, copied: copiedFiles, failed: copyFailed, stopped: copyStopped,
       } = await cloneToSourceBus(siteName, baselineSite, baselineConfig));
       daConfigCopied = !!newConfig.editor?.da;
     } else {
@@ -1292,12 +1307,14 @@ async function cloneSite(siteName, opts = {}) {
       publish,
       customerSite,
       copyFailed,
+      copyStopped,
       permissions,
       hlx6,
       // only stored source files are copied; the clone gets no content overlay
       overlaySkipped: hlx6 && !!baselineConfig.content?.overlay,
     });
-    showToast(`Site ${siteName} created successfully!`, 'success');
+    if (copyStopped) showToast(`Site ${siteName} created, but not all of its content was copied`, 'info');
+    else showToast(`Site ${siteName} created successfully!`, 'success');
   } catch (error) {
     console.error('Clone failed:', error);
     showResult(false, siteName, error.message, { signUp: !!error.signUp });
