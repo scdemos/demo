@@ -240,9 +240,13 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   `cache: 'no-store'` (Chrome then skips its preflight cache). Calls without `Authorization` and repeated
   calls to a URL whose preflight Chrome cached (up to 2 h) see the 429. Preflights count against the
   10/s. Since later on Dec 8 every response exposes `x-ratelimit-limit` and `x-ratelimit-rate`. Tested Dec 3 and Dec 8.
-  [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open). The fragment picker and the
-  prepared fixes for the media library, translations, EW chat, clone it, the request publish inbox and MSM
-  pace their requests (about 8 starts/s per tab); none of them waits for `retry-after` yet. The schema
+  [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open). The prepared fixes for the
+  media library, translations, EW chat, clone it, the request publish inbox and MSM pace their requests
+  (about 8 starts/s per tab); none of them waits for `retry-after` yet. The fragment picker fix
+  ([adobe-rnd/aem-apps#79](https://github.com/adobe-rnd/aem-apps/pull/79), open) paces its listings to 6
+  counted requests/s, waits 2 s per listing while `x-ratelimit-rate` is at 70% of the limit or more,
+  waits out `retry-after` on a readable 429 and 60 s on `Failed to fetch`, gives up after two pauses and
+  names the folders it couldn't load. The schema
   editor (merged in #936) doesn't pace its requests. Proposed: Fastly answers OPTIONS with a synthetic 204
   during the penalty, apps wait for `retry-after` on a 429. Branches without PRs:
   [da-nx/pace429](https://github.com/adobe/da-nx/tree/pace429) (one limiter per site in
