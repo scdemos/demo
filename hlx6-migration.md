@@ -242,9 +242,17 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   10/s, and `x-ratelimit-*` on 200s isn't exposed. Tested Dec 3 and Dec 8.
   [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open). The fragment picker and the
   prepared fixes for the media library, translations, EW chat, clone it, the request publish inbox and MSM
-  pace their requests (about 8 starts/s per tab); none waits for `retry-after` yet. The schema editor
-  (merged in #936) doesn't pace its requests. Proposed: Fastly answers OPTIONS with a synthetic 204
-  during the penalty, apps wait for `retry-after` on a 429.
+  pace their requests (about 8 starts/s per tab); none of them waits for `retry-after` yet. The schema
+  editor (merged in #936) doesn't pace its requests. Proposed: Fastly answers OPTIONS with a synthetic 204
+  during the penalty, apps wait for `retry-after` on a 429. Branches without PRs:
+  [da-nx/pace429](https://github.com/adobe/da-nx/tree/pace429) (one limiter per site in
+  `nx2/utils/rate-limit.js`, 5 counted requests/s, a paced `crawl` in `nx2/public/utils/tree.js`; snapshot
+  admin lists the pages it couldn't read and asks before review and publish) and
+  [da-live/srch429](https://github.com/adobe/da-live/tree/srch429) (content search, replace, browse list
+  and delete count wait out the 429 and say the site is busy; for adobe/da-live#1397). Both read files
+  through admin.da.live, which forwards them for Helix 6 sites: one counted request per read and a
+  readable 429. Calls through admin.da.live count in a different bucket than direct browser calls (the
+  POP da-admin reaches). Tested Dec 8.
 
 - [ ] **Medialog**: nothing writes the medialog for Helix 6 sites. [adobe/helix-api-service#177](https://github.com/adobe/helix-api-service/issues/177)
   ported the endpoint, but no source write, `/media` upload or preview logs an entry. The media library's
