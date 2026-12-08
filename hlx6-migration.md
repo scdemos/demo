@@ -331,8 +331,11 @@ along the way" below.
   Rollout panel is unchanged. Checked the site ping, active folder and config on demo-hlx6. When combining
   with [#1076](https://github.com/adobe/da-nx/pull/1076), have its failing-read test match `translate.json`,
   not the ping. Keep the response checks from [#1077](https://github.com/adobe/da-nx/pull/1077) and
-  [#1079](https://github.com/adobe/da-nx/pull/1079), and only one retry layer when combining with
-  [#877](https://github.com/adobe/da-nx/pull/877).
+  [#1079](https://github.com/adobe/da-nx/pull/1079). It has main merged in, so legacy sites keep the
+  retry layer from [#877](https://github.com/adobe/da-nx/pull/877). On Helix 6 it waits out the source
+  bus rate limit (one pacer per site at 2 calls/s, 60 s pause after a 429 or a network error, gives up
+  after 3 retries) and names the pages or projects that got no answer. A rollout on a Helix 6 test site
+  with the limit tripped on purpose paused once for 60 s and then finished.
 
 - [ ] **Media library**: [adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, in review).
   The app lists pages and saves its index on the source bus. It releases the lock by writing
