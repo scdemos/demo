@@ -328,6 +328,8 @@ along the way" below.
   the unlocked value and was removed. The trash still holds 45 older lock files. Merge the heartbeat
   fix [#1074](https://github.com/adobe/da-nx/pull/1074) first. Images still need the media log (above);
   [#866](https://github.com/adobe/da-nx/pull/866) has no merge order with this change.
+  It waits out the source bus rate limit (60 s pause after a 429 or a network error, one pacer per site)
+  and says the site is busy after 3 minutes instead of "Site not found".
 
 - [ ] **Request publish**: [worker #42](https://github.com/cloudadoption/publish-requests-worker/pull/42)
   and [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75) (drafts). The worker reads rules
