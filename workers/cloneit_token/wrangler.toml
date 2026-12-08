@@ -14,12 +14,11 @@ ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scde
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
 # IMS client ids whose user tokens are accepted (DA = darkalley, livedemos.adobe.com = live-demo-system).
 IMS_CLIENT_IDS = "darkalley,live-demo-system"
-# Standalone lane: template repo; the requesting SC (GitHub username) becomes repo admin.
-TEMPLATE_REPO = "scdemos/demo"
+# Templates: the DA sheet scdemos/demo-registry/templates (see README). The requesting SC (GitHub username) becomes repo admin.
 # The demo's GitHub group (team slug): the requester must be in it (people join through the access app,
 # da.live/app/scdemos/demo/tools/access/access), and it gets push on new repos. When unset, scdemos org membership is enough.
 GITHUB_TEAM = "sc-team"
-# Demo Admin (tools/demo-admin) never lists or deletes these sites (the template repo's site is always protected).
+# Demo Admin (tools/demo-admin) never lists or deletes these sites (template sites are always protected).
 PROTECTED_SITES = ""
 CODE_SYNC_INSTALLATION_ID = "180300339"   # AEM Code Sync on scdemos (org settings → GitHub Apps); auto-discovered when unset
 # Secrets (wrangler secret put …): ADOBE_CLIENT_ID, ADOBE_CLIENT_SECRET, GITHUB_PROVISION_TOKEN
@@ -45,7 +44,6 @@ PATH_PREFIX = "cloneit"
 ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com"
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
 IMS_CLIENT_IDS = "darkalley,live-demo-system"
-TEMPLATE_REPO = "scdemos/demo"
 GITHUB_TEAM = "sc-team"
 PROTECTED_SITES = ""
 CODE_SYNC_INSTALLATION_ID = "180300339"

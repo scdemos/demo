@@ -6,12 +6,14 @@ const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const DA = 'https://admin.da.live';
 const HELIX = 'https://admin.hlx.page';
 const ORG = 'scdemos';
-const SITE = 'demo';
-const ROOT = `/${ORG}/${SITE}`;
-const BACKUP = `${ROOT}/.backup`;
-const INFO = `${BACKUP}/backup-info.json`;
-// one row per backup, reset or demo delete; it stays put when the backup is replaced or restored
-const OPS = `${BACKUP}/demo-admin-operations.json`;
+// Backup and reset work on one template site at a time (useTemplate). Org-wide admin files live in
+// demo-registry (admins only), each template's backup in its own folder there.
+let SITE = '';
+let ROOT = '';
+let BACKUP = '';
+let INFO = '';
+// one row per backup, reset or demo delete, org-wide: in demo-registry next to the demo and template sheets
+const OPS = `/${ORG}/demo-registry/demo-admin-operations.json`;
 const OPS_MAX = 200;
 // top-level folders the backup leaves out (and reset leaves alone)
 const SKIP = new Set(['drafts']);
@@ -49,6 +51,7 @@ const MESSAGES = {
   user_not_allowed: 'Only demo admins can use this page.',
   demo_admins_only: 'Only demo admins can use this page.',
   no_backup: 'There\'s no backup yet. Back up the demo first.',
+  templates_not_configured: 'No template sites are set up yet (demo-registry/templates).',
   site_is_protected: 'This site is protected and can\'t be deleted.',
   not_a_cloneit_demo: 'This site wasn\'t created with CloneIt, so it can\'t be deleted here.',
   content_source_not_the_demo_folder: 'This site shares content with another site, so it can\'t be deleted here.',
@@ -146,7 +149,27 @@ function confirmAction({
 
 function lock(on) {
   busy = on;
-  document.querySelectorAll('#tools button').forEach((b) => { b.disabled = on; });
+  document.querySelectorAll('#tools button, #tools select').forEach((b) => { b.disabled = on; });
+}
+
+/** Points backup and reset at a template site. */
+function useTemplate(site) {
+  SITE = site;
+  ROOT = `/${ORG}/${SITE}`;
+  BACKUP = `/${ORG}/demo-registry/backup/${SITE}`;
+  INFO = `${BACKUP}/backup-info.json`;
+  $('backup-folder').textContent = `/demo-registry/backup/${SITE}`;
+}
+
+/** The template sites (the worker's list); a choice only when there's more than one. */
+async function loadTemplates() {
+  // ?templates=test also lists the templates still in test (the worker shows them to demo admins only)
+  const withTest = new URLSearchParams(window.location.search).get('templates') === 'test';
+  const { templates } = await worker(`templates${withTest ? '?include=test' : ''}`, {}, 'GET');
+  const select = $('template');
+  select.replaceChildren(...templates.map((t) => new Option(`${t.title} (${t.site}${t.status === 'test' ? ', test' : ''})`, t.site)));
+  $('template-field').hidden = templates.length < 2;
+  useTemplate(templates[0].site);
 }
 
 /**
@@ -243,8 +266,8 @@ async function daDelete(path) {
  * What to copy at the top of `path`: its folders and files (minus SKIP), plus the contents of the hidden
  * folders: `.da` (product settings such as comments and translation) and the `.<page>` folders where DA
  * keeps the images of top-level pages. DA hides those folders from listings and treats a dotted name as a
- * single file, so their contents are copied item by item. The backup's own files (its details and the
- * operations log) are never removed or restored.
+ * single file, so their contents are copied item by item. The backup's details file is never removed or
+ * restored.
  */
 async function topItems(path) {
   const items = (await daList(path)).filter((i) => i.ext || !SKIP.has(i.name));
@@ -252,7 +275,7 @@ async function topItems(path) {
   for (const page of items.filter((i) => i.ext === 'html')) {
     hidden.push(...await daList(`${path}/.${page.name}`));
   }
-  return [...items, ...hidden].filter((i) => i.path !== OPS);
+  return [...items, ...hidden];
 }
 const rel = (path, root) => path.slice(root.length) || '/';
 const isHidden = (path, root) => rel(path, root).split('/').some((part) => part.startsWith('.'));
@@ -272,7 +295,7 @@ async function allFiles(root, folders = []) {
       .map((folder) => daWalk(folder, false)));
     files.push(...found.flat());
   }
-  return files.filter((f) => f.path !== INFO && f.path !== OPS);
+  return files.filter((f) => f.path !== INFO);
 }
 
 async function readBackupInfo() {
@@ -1018,6 +1041,7 @@ async function init() {
     if (!token) throw new Error('sign_in_required');
     if (!await isDemoAdmin()) throw new Error('demo_admins_only');
     ({ email } = await worker('whoami'));
+    await loadTemplates();
     showBackupInfo(await readBackupInfo());
     setStatus('');
     $('tools').hidden = false;
@@ -1027,25 +1051,47 @@ async function init() {
   }
 }
 
-$('backup').addEventListener('click', async () => {
+/**
+ * Locks every control (the template choice too) from a click until its operation ends or is cancelled, so
+ * nothing else starts and the template can't change while the operation reads, confirms and runs.
+ */
+const pinned = (fn) => async () => {
+  document.querySelectorAll('#tools button, #tools select').forEach((b) => { b.disabled = true; });
+  try {
+    await fn();
+  } finally {
+    // run() keeps them locked while it works and unlocks them when done
+    if (!busy) lock(false);
+  }
+};
+
+$('template').addEventListener('change', async (e) => {
+  const site = e.target.value;
+  useTemplate(site);
+  const info = await readBackupInfo();
+  // a slower answer for a template picked before must not show over this one
+  if (SITE === site) showBackupInfo(info);
+});
+
+$('backup').addEventListener('click', pinned(async () => {
   const yes = await confirmAction({
     title: 'Back up the demo?',
     text: 'The backup is updated to match the demo as it is now.',
     action: 'Back up',
   });
   if (yes) run('backup-log', backup, { action: 'backup', target: SITE });
-});
+}));
 
-$('backup-full').addEventListener('click', async () => {
+$('backup-full').addEventListener('click', pinned(async () => {
   const yes = await confirmAction({
     title: 'Make a full backup?',
     text: 'The previous backup is removed and every folder of the demo is copied again, so this takes longer than a regular backup. It also picks up files DA doesn\'t list, such as images with more than one dot in their name (except on top-level pages).',
     action: 'Back up everything',
   });
   if (yes) run('backup-log', (step, notes) => backup(step, notes, { full: true }), { action: 'full backup', target: SITE });
-});
+}));
 
-$('reset').addEventListener('click', async () => {
+$('reset').addEventListener('click', pinned(async () => {
   const info = await readBackupInfo();
   if (!info) { progress('reset-log')(say('no_backup'))(say('no_backup'), 'fail'); return; }
   const yes = await confirmAction({
@@ -1055,9 +1101,9 @@ $('reset').addEventListener('click', async () => {
     action: 'Reset demo',
   });
   if (yes) run('reset-log', reset, { action: 'reset', target: SITE });
-});
+}));
 
-$('reset-full').addEventListener('click', async () => {
+$('reset-full').addEventListener('click', pinned(async () => {
   const info = await readBackupInfo();
   if (!info) { progress('reset-log')(say('no_backup'))(say('no_backup'), 'fail'); return; }
   const yes = await confirmAction({
@@ -1067,15 +1113,15 @@ $('reset-full').addEventListener('click', async () => {
     action: 'Full reset',
   });
   if (yes) run('reset-log', fullReset, { action: 'full reset', target: SITE });
-});
+}));
 
-$('republish').addEventListener('click', async () => {
+$('republish').addEventListener('click', pinned(async () => {
   const yes = await confirmAction({
     title: 'Republish every page?',
     text: 'Every page and sheet of the demo (except drafts) is previewed and published again as it is in DA now. This takes a few minutes.',
     action: 'Republish',
   });
   if (yes) run('reset-log', republishAll, { action: 'republish all', target: SITE });
-});
+}));
 
 init();

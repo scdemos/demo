@@ -16,10 +16,14 @@
       <p class="admin-status" id="status" role="status">Checking your Adobe sign-in…</p>
 
       <div id="tools" hidden>
-        <p class="admin-meta">Every backup, reset and delete is recorded in the <a href="https://da.live/sheet#/scdemos/demo/.backup/demo-admin-operations" target="_blank" rel="noopener">operations log</a>.</p>
+        <p class="admin-meta">Every backup, reset and delete is recorded in the <a href="https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations" target="_blank" rel="noopener">operations log</a>.</p>
+        <p class="admin-template" id="template-field" hidden>
+          <label for="template">Template site</label>
+          <select id="template"></select>
+        </p>
         <section class="admin-card" aria-labelledby="backup-title">
           <h2 id="backup-title">Backup</h2>
-          <p>Updates the backup in <code>/demo/.backup</code> to match the demo: copies what's new or changed since the last backup and removes what's gone. Drafts aren't included.</p>
+          <p>Updates the backup in <code id="backup-folder"></code> to match the demo: copies what's new or changed since the last backup and removes what's gone. Drafts aren't included.</p>
           <p>Full backup removes the previous backup and copies every folder again. It takes longer, and it's the only way to pick up files DA doesn't list, such as images with more than one dot in their name (except on top-level pages).</p>
           <p class="admin-meta" id="backup-info"></p>
           <button type="button" id="backup">Back up now</button>

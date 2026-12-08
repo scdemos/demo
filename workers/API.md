@@ -10,6 +10,7 @@ Base URL: `https://demo.bbird.live`
 | `POST /access/request` | Give the signed-in person demo access | Any Adobe account |
 | `POST /access/whoami` | The signed-in person's email and name | Any Adobe account |
 | `POST /access/status` | Whether a GitHub user is in the demo's team yet (read only) | Any Adobe account |
+| `GET /cloneit/templates` | The sites a demo can be made from | Any Adobe account |
 | `POST /cloneit/clones` | Create a demo | Members of the demo's GitHub team |
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
@@ -57,6 +58,22 @@ yet) or `"none"` (not invited: use the request above). Errors: `400` `invalid_gi
 
 ## 2. Create a demo
 
+The sites a demo can be made from:
+
+```bash
+curl https://demo.bbird.live/cloneit/templates -H "Authorization: Bearer $IMS_TOKEN"
+```
+
+```json
+{ "templates": [{ "site": "demo", "title": "Demo site", "description": "Frescopa coffee: …", "status": "live" }] }
+```
+
+The first live one is the default. Show a choice only when there's more than one. Demo admins edit the list
+in DA, in the sheet `scdemos/demo-registry/templates` (columns `site`, `title`, `description`, `status`).
+A template with `status` `test` is for trying a new one before everyone gets it: it's listed only with
+`?include=test` and only for demo admins (`GET /cloneit/templates?include=test`), and only demo admins can clone
+from it (`"template": "<site>"`); for anyone else it doesn't exist (`unknown_template`).
+
 ```bash
 curl -X POST https://demo.bbird.live/cloneit/clones \
   -H "Authorization: Bearer $IMS_TOKEN" -H "Content-Type: application/json" \
@@ -66,15 +83,18 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
 - `site`: the demo's name (lowercase letters, numbers and dashes).
 - `githubUser`: the person's GitHub username. It must be in the demo's GitHub team; they become admin of the
   new repo `scdemos/<site>`.
+- `template` (optional): the `site` of a template from the list above. Leave it out for the first one.
 - `customerSite` (optional): the customer's website, shown in CloneIt's AI prompt.
 - `publish` (optional, default `true`): `false` skips the bulk preview and publish, the slowest step. The demo
   then ends with `result.publish` `{ "skipped": true }`, and the app previews and publishes `result.contentPaths`
   itself when it needs to (the demo's pages, plus the redirects sheet's source paths, so redirects work on preview).
 
-Answers `202` with the job's status (below). Errors: `400` `invalid_site_name`, `site_name_is_template`,
+Answers `202` with the job's status (below), which names its `template`. Errors: `400` `invalid_site_name`,
+`site_name_is_template` (any template's name), `unknown_template`,
 `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_publish`; `403`
 `github_user_not_in_team_<team>` with `signUpUrl`, the access page where they join (or use step 1); `409`
-`site_exists`, `da_folder_exists`, `clone_in_progress` or `delete_in_progress` (with `job` when it's yours).
+`site_exists`, `da_folder_exists`, `clone_in_progress` or `delete_in_progress` (with `job` when it's yours);
+`503` `templates_not_configured` (no template sheet, or no rows in it).
 Calling again after your own failed run picks it up under the same name.
 
 ## 3. Follow it
@@ -133,6 +153,6 @@ started.
 A delete also stops (`repo_changed`) if the demo's GitHub repo is replaced by another one while it runs.
 
 Errors: `400` `invalid_site_name`; `403` `demo_admins_only` (neither the requester nor a demo admin),
-`site_is_protected` (the template), `not_a_cloneit_demo`; `409` `clone_in_progress`, `delete_in_progress`,
+`site_is_protected` (a template), `not_a_cloneit_demo`; `409` `clone_in_progress`, `delete_in_progress`,
 `content_source_not_the_demo_folder`, `code_not_the_demo_repo` (sites not set up like a CloneIt demo are
 never deleted).

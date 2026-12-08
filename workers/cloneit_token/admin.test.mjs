@@ -11,7 +11,8 @@ const ok = (name, cond, extra = '') => { (cond ? pass++ : fail++); console.log(`
 const rejects = async (name, fn, msg) => {
   try { await fn(); ok(name, false, 'did not throw'); } catch (e) { ok(name, String(e.message).startsWith(msg), e.message); }
 };
-const env = { ORG: 'scdemos', TEMPLATE_REPO: 'scdemos/demo', PROTECTED_SITES: 'keepme' };
+const env = { ORG: 'scdemos', PROTECTED_SITES: 'keepme' };
+const templates = [{ site: 'demo' }];
 const daList = (actions, status = 200) => async () => new Response('[]', { status, headers: actions ? { 'x-da-actions': actions } : {} });
 
 // who is an admin: DA decides from the org listing
@@ -20,9 +21,9 @@ await rejects('org reader is not admin', () => assertDemoAdmin('t', env, daList(
 await rejects('site writer is not admin', () => assertDemoAdmin('t', env, daList('/demo=read,write')), 'demo_admins_only');
 await rejects('failed listing is not admin', () => assertDemoAdmin('t', env, daList('/=read,write', 401)), 'demo_admins_only');
 
-ok('template is protected', isProtected('demo', env));
-ok('listed site is protected', isProtected('keepme', env));
-ok('clone is not protected', !isProtected('acme', env));
+ok('template is protected', isProtected('demo', env, templates));
+ok('listed site is protected', isProtected('keepme', env, templates));
+ok('clone is not protected', !isProtected('acme', env, templates));
 
 // fake GitHub + Admin API
 const repo = (name, extra = {}) => ({
@@ -41,6 +42,7 @@ function fakes({
   };
   const statuses = [...deleteStatuses];
   const adminFetch = async (kind, path, init = {}) => {
+    if (path === '/source/scdemos/demo-registry/templates.json') return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
     calls.push([kind, init.method || 'GET', path, init.body, init.headers]);
     if (path.startsWith('/config/scdemos/sites/')) {
       const site = path.split('/').pop().replace('.json', '');
@@ -58,8 +60,8 @@ function fakes({
 const goodConfig = (site) => ({ code: { owner: 'scdemos', repo: site }, content: { source: { url: `https://content.da.live/scdemos/${site}/` } } });
 
 // list: protected sites left out, requester parsed, newest first
-{ const { gh } = fakes();
-  const clones = await listClones(env, gh);
+{ const { gh, adminFetch } = fakes();
+  const clones = await listClones(env, gh, adminFetch);
   ok('list skips template and protected', clones.map((c) => c.site).join() === 'newer,acme', JSON.stringify(clones));
   ok('list has requester', clones[1].requester === 'acme@adobe.com'); }
 
@@ -177,6 +179,7 @@ const routeFetch = (actions) => async (u) => {
   if (url.includes('/ims/profile')) return Response.json({ email: 'sc@adobe.com' });
   if (url.includes('/ims/token/v3')) return Response.json({ access_token: 'tech', expires_in: 3600 });
   if (url === 'https://admin.da.live/list/scdemos') return new Response('[]', { headers: { 'x-da-actions': actions } });
+  if (url.endsWith('/source/scdemos/demo-registry/templates.json')) return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
   if (url.includes('/search/repositories')) return Response.json({ items: [repo('acme')] });
   return new Response('', { status: 404 });
 };

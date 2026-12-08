@@ -3,8 +3,10 @@
 // is safe to run again. The demo's requester (as the worker recorded it) or a demo admin may start it: DA
 // decides, with the caller's own token, whether they are an admin (they can write the whole org). Work is done with the technical account
 // and GitHub token. A site is deleted only when it is a CloneIt demo: its own scdemos repo tagged
-// customer-demo, code from that repo, content in content.da.live/<org>/<site>/. Other sites (the template,
+// customer-demo, code from that repo, content in content.da.live/<org>/<site>/. Other sites (the templates,
 // repoless clones, MSM sites, sites sharing another site's content) are refused.
+
+import { loadTemplates } from './templates.js';
 
 const DA_ORIGIN = 'https://admin.da.live';
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -17,17 +19,22 @@ export const DELETE_STEPS = ['scan', 'unpublish', 'unpreview', 'permissions', 'c
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const list = (v) => String(v || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 const orgOf = (env) => env.ORG || 'scdemos';
-const templateOf = (env) => (env.TEMPLATE_REPO || `${orgOf(env)}/demo`).split('/')[1];
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /** Branch Previews set SITE_PREFIX (ci-): they only create, grant and delete sites with that prefix. */
 export const outsidePrefix = (site, env) => Boolean(env.SITE_PREFIX) && !String(site).startsWith(env.SITE_PREFIX);
 
-export function isProtected(site, env) {
-  return site === templateOf(env) || list(env.PROTECTED_SITES).includes(site) || outsidePrefix(site, env);
+/** Template sites (every row of the template sheet), PROTECTED_SITES and, on Previews, names outside the prefix. */
+export function isProtected(site, env, templates) {
+  return site === 'demo-registry' || templates.some((t) => t.site === site) || list(env.PROTECTED_SITES).includes(site) || outsidePrefix(site, env);
 }
 
 /** Throws unless DA says the caller can write the whole org (x-da-actions: /=read,write on the org listing). */
+/** True when DA says the caller can write the whole org. */
+export async function isDemoAdmin(userToken, env, fetchImpl = fetch) {
+  return assertDemoAdmin(userToken, env, fetchImpl).then(() => true, () => false);
+}
+
 export async function assertDemoAdmin(userToken, env, fetchImpl = fetch) {
   const res = await fetchImpl(`${DA_ORIGIN}/list/${orgOf(env)}`, { headers: { Authorization: `Bearer ${userToken}` } });
   const [path, actions = ''] = String(res.headers.get('x-da-actions') || '').split('=');
@@ -37,8 +44,9 @@ export async function assertDemoAdmin(userToken, env, fetchImpl = fetch) {
 const requesterOf = (description) => /\(requested by ([^()\s]+)\)$/.exec(String(description || '').trim())?.[1] || '';
 
 /** CloneIt demos: scdemos repos tagged customer-demo, newest first, protected sites left out. */
-export async function listClones(env, gh) {
+export async function listClones(env, gh, adminFetch) {
   const org = orgOf(env);
+  const templates = await loadTemplates(env, adminFetch);
   const clones = [];
   for (let page = 1; page <= 10; page += 1) {
     const res = await gh(`/search/repositories?q=${encodeURIComponent(`org:${org} topic:${DEMO_TOPIC}`)}&per_page=100&page=${page}`);
@@ -46,7 +54,7 @@ export async function listClones(env, gh) {
     const items = res.json?.items || [];
     items.forEach((r) => {
       const site = String(r.name || '').toLowerCase();
-      if (!SITE_RE.test(site) || isProtected(site, env)) return;
+      if (!SITE_RE.test(site) || isProtected(site, env, templates)) return;
       clones.push({
         site,
         requester: requesterOf(r.description),
@@ -68,7 +76,7 @@ export async function listClones(env, gh) {
 export async function assertClone(site, step, env, { gh, adminFetch }) {
   const org = orgOf(env);
   if (!SITE_RE.test(site || '') || site.length > 50) throw fail('invalid_site_name');
-  if (isProtected(site, env)) throw fail('site_is_protected', 403);
+  if (isProtected(site, env, await loadTemplates(env, adminFetch))) throw fail('site_is_protected', 403);
   const repo = await gh(`/repos/${org}/${site}`);
   if (repo.status === 404) {
     if (step === 'repo') return { config: null, repoGone: true, repoId: null };

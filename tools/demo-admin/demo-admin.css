@@ -211,3 +211,13 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+.admin-template {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.admin-template[hidden] {
+  display: none;
+}

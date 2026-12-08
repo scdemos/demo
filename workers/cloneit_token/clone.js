@@ -17,7 +17,8 @@ const RECENT = 60; // progress lines kept for the status (more than a copy slice
 const SKIPPED_FOLDERS = new Set(['drafts', 'demo-docs']); // the template's working folders
 const REGISTRY = { site: 'demo-registry', path: 'demos.json' };
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job'];
+// demo-registry holds the admin-only sheets (templates, demos, backups): never a demo
+const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job', 'demo-registry'];
 
 const codeError = (code, status = 400, extra = {}) => Object.assign(new Error(code), { code, status, ...extra });
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -53,10 +54,10 @@ export function normalizeCustomerUrl(raw) {
 }
 
 /** Error code for a site name that can't be a demo, or '' when it can. */
-export function siteNameError(site, template) {
+export function siteNameError(site, templates) {
   if (!site) return 'site_required';
   if (site.length > 50 || !SITE_RE.test(site)) return 'invalid_site_name';
-  if (site === template) return 'site_name_is_template';
+  if ([].concat(templates).includes(site)) return 'site_name_is_template';
   if (RESERVED_NAMES.includes(site)) return 'site_name_reserved';
   return '';
 }
@@ -206,10 +207,11 @@ export function redirectSources(text) {
 /* ---------- job ---------- */
 
 export function newJob({
-  site, githubUser, customerSite = '', email, publish = true,
+  site, githubUser, customerSite = '', email, publish = true, template,
 }, now = Date.now()) {
   return {
     site,
+    template,
     githubUser,
     customerSite,
     email,
@@ -246,7 +248,7 @@ export function publicView(job) {
   };
   // a delete names whose demo it was (they may follow it too); a clone, what it was made from
   if (job.action === 'delete') view.demoRequester = job.demoRequester || '';
-  else Object.assign(view, { customerSite: job.customerSite, publish: job.publish !== false });
+  else Object.assign(view, { template: job.template, customerSite: job.customerSite, publish: job.publish !== false });
   if (job.status === 'done') view.result = job.result;
   if (job.status === 'failed') Object.assign(view, { error: job.error, details: job.details || {} });
   return view;
