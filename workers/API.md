@@ -9,6 +9,7 @@ Base URL: `https://demo.bbird.live`
 |---|---|---|
 | `POST /access/request` | Give the signed-in person demo access | Any Adobe account |
 | `POST /access/whoami` | The signed-in person's email and name | Any Adobe account |
+| `POST /access/status` | Whether a GitHub user is in the demo's team yet (read only) | Any Adobe account |
 | `POST /cloneit/clones` | Create a demo | Members of the demo's GitHub team |
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
@@ -40,7 +41,19 @@ curl -X POST https://demo.bbird.live/access/request \
 ```
 
 Answers `{ email, steps: [{ step, ok, … }] }`: each step (GitHub team, Admin Console group) and whether it
-worked. People not yet in the scdemos GitHub org get an invitation email first. Safe to call again.
+worked. People not yet in the scdemos GitHub org get an invitation email first (`"state": "pending"`), and
+can create demos once they accept it. Safe to call again.
+
+To know when they have accepted, ask for the GitHub user's state. It only reads, so it can be polled:
+
+```bash
+curl -X POST https://demo.bbird.live/access/status \
+  -H "Authorization: Bearer $IMS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"githubUser":"octocat"}'
+```
+
+Answers `{ "github": "active" }` (in the team: ready to create demos), `"pending"` (invitation not accepted
+yet) or `"none"` (not invited: use the request above). Errors: `400` `invalid_github_user`.
 
 ## 2. Create a demo
 

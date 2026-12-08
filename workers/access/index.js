@@ -1,6 +1,7 @@
 // Demo access worker: replaces the n8n "BBirrd Demo Access Request" workflow.
 //   POST /access/whoami  → the signed-in user { email, name }
 //   POST /access/request → { githubUser }: give the signed-in user access to the demo
+//   POST /access/status  → { githubUser }: read only, { github: active | pending | none } in the demo's GitHub team
 // The caller's identity comes from their own Adobe IMS token (the DA SDK session of the access app),
 // never from the request body. Only emails on ALLOWED_EMAIL_DOMAINS (adobe.com) may call; they get:
 //   1. GitHub: added to the scdemos team (GITHUB_TEAM), so CloneIt can create demo repos for them
@@ -142,6 +143,17 @@ export async function addToTeam(githubUser, env, gh) {
   return { login: user.json.login, state: res.json?.state || 'active' };
 }
 
+/** Read only: the GitHub user's state in the team, 'active', 'pending' (invitation not accepted yet) or 'none'. */
+export async function teamState(githubUser, env, gh) {
+  if (!GH_USER_RE.test(githubUser || '')) throw fail('invalid_github_user');
+  const org = env.GITHUB_ORG || 'scdemos';
+  const team = env.GITHUB_TEAM || 'sc-team';
+  const res = await gh(`/orgs/${org}/teams/${team}/memberships/${encodeURIComponent(githubUser)}`);
+  if (res.status === 404) return 'none';
+  if (!res.ok) throw fail(`github_lookup_failed_${res.status}`, 502);
+  return res.json?.state === 'active' ? 'active' : 'pending';
+}
+
 /** Creates the user in the Admin Console org (Federated ID; kept if it exists) and adds them to the group. */
 export async function addToAdminConsole(user, env, fetchImpl) {
   const token = await getTechToken(env, fetchImpl);
@@ -213,8 +225,13 @@ export default {
       }
       if (path === '/request') {
         if (!env.UMAPI_CLIENT_ID || !env.UMAPI_CLIENT_SECRET || !env.GITHUB_TEAM_TOKEN) return json(headers, { error: 'not_configured' }, 501);
-        const body = await request.json().catch(() => ({}));
+        const body = (await request.json().catch(() => null)) || {};
         return json(headers, await grantAccess(user, String(body.githubUser || '').trim(), env));
+      }
+      if (path === '/status') {
+        if (!env.GITHUB_TEAM_TOKEN) return json(headers, { error: 'not_configured' }, 501);
+        const body = (await request.json().catch(() => null)) || {};
+        return json(headers, { github: await teamState(String(body.githubUser || '').trim(), env, github(env, fetch)) });
       }
       return json(headers, { error: 'not_found' }, 404);
     } catch (e) {

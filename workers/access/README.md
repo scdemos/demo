@@ -12,6 +12,7 @@ The person signs in with their Adobe account and enters their GitHub username.
 |---|---|---|
 | `POST /access/whoami` | | `{ email, name }` of the signed-in user |
 | `POST /access/request` | `{ githubUser }` | `{ email, steps: [{ step, ok, … }] }` |
+| `POST /access/status` | `{ githubUser }` | `{ github: "active" \| "pending" \| "none" }`, read only: has the GitHub user accepted the invitation |
 
 Every call needs the caller's own Adobe IMS token (`Authorization: Bearer …`, the DA SDK session).
 The worker validates it with IMS and takes the email and name from the profile, never from the request.
