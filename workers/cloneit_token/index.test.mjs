@@ -19,31 +19,21 @@ try { await verifyUser(req(tok('darkalley', 2)), env, ims('a@adobe.com', false))
 try { await verifyUser(req(tok('darkalley', 3)), env, ims('x@gmail.com')); ok('non-adobe rejected', false); } catch (e) { ok('non-adobe rejected', e.status === 403); }
 ok('adobe user accepted', (await verifyUser(req(tok('darkalley', 4)), env, ims('SC@Adobe.com'))).email === 'sc@adobe.com');
 
-// router, strict mode (LEGACY_COMPAT=false): no token → 401 even with a spoofed allowed origin
-const strict = { ...env, LEGACY_COMPAT: 'false' };
-ok('strict: ping requires user', (await worker.fetch(req(null, '/'), strict)).status === 401);
-ok('strict: proxy requires user', (await worker.fetch(req(null, '/cloneprocess'), strict)).status === 401);
-// legacy mode (default): old CloneIt page keeps working, but only with the old allowlist
 const realFetch = globalThis.fetch;
-globalThis.fetch = async () => new Response(JSON.stringify({ access_token: 'tech', expires_in: 3600 }), { status: 200 });
-const legacyPing = await worker.fetch(req(null, '/'), env);
-ok('legacy: ping returns token like before', legacyPing.status === 200 && (await legacyPing.json()).access_token === 'tech');
-const lp = (body) => new Request('https://w.test/cloneprocess', { method: 'POST', headers: { Origin: 'https://x.test' }, body: JSON.stringify(body) });
-ok('legacy: new bulk paths denied', (await worker.fetch(lp({ kind: 'helix', path: '/preview/scdemos/acme/main/*', method: 'POST' }), env)).status === 400);
-ok('legacy: new routes still need a user', (await worker.fetch(req(null, '/standalone'), env)).status === 401);
-globalThis.fetch = realFetch;
+// router: no token → 401 even with an allowed origin; the technical token is never handed out
+ok('ping requires user', (await worker.fetch(req(null, '/'), env)).status === 401);
+ok('proxy requires user', (await worker.fetch(req(null, '/cloneprocess'), env)).status === 401);
+ok('new routes need a user', (await worker.fetch(req(null, '/standalone'), env)).status === 401);
 
 // allowlist
 ok('allow site config', isAllowedProxyPath('helix', '/config/scdemos/sites/acme.json', 'scdemos'));
 ok('allow bulk preview', isAllowedProxyPath('helix', '/preview/scdemos/acme/main/*', 'scdemos'));
-ok('legacy allowlist excludes bulk', !isAllowedProxyPath('helix', '/preview/scdemos/acme/main/*', 'scdemos', true));
 ok('deny org config', !isAllowedProxyPath('helix', '/config/scdemos.json', 'scdemos'));
 ok('deny other org', !isAllowedProxyPath('helix', '/preview/other/acme/main/*', 'scdemos'));
 ok('deny traversal', !isAllowedProxyPath('da', '/source/scdemos/../x', 'scdemos'));
 ok('allow site DA config', isAllowedProxyPath('da', '/config/scdemos/acme', 'scdemos') && isAllowedProxyPath('da', '/config/scdemos/acme/', 'scdemos'));
 ok('deny org DA config (permissions sheet)', !isAllowedProxyPath('da', '/config/scdemos/', 'scdemos') && !isAllowedProxyPath('da', '/config/scdemos', 'scdemos'));
 ok('deny DA config below a site', !isAllowedProxyPath('da', '/config/scdemos/acme/x', 'scdemos'));
-ok('legacy also denies org DA config', !isAllowedProxyPath('da', '/config/scdemos/', 'scdemos', true));
 
 // provisionStandalone with a fake GitHub
 function fakeGh({ member = true, exists = false, readyAfter = 1, installs = [{ id: 77, app_slug: 'aem-code-sync', account: { login: 'scdemos' } }], addStatus = 204, topics = ['customer-demo'] } = {}) {
@@ -53,7 +43,7 @@ function fakeGh({ member = true, exists = false, readyAfter = 1, installs = [{ i
     if (path.includes('/teams/') && path.includes('/memberships/')) return { ok: member, status: member ? 200 : 404, json: { state: 'active' } };
     if (path.startsWith('/orgs/scdemos/members/')) return { ok: member, status: member ? 204 : 404, json: null };
     if (m === 'GET' && path === '/repos/scdemos/acme/topics') return { ok: true, status: 200, json: { names: topics } };
-    if (m === 'GET' && path === '/repos/scdemos/acme') return exists ? { ok: true, status: 200, json: { id: 5, html_url: 'https://github.com/scdemos/acme' } } : { ok: false, status: 404, json: {} };
+    if (m === 'GET' && path === '/repos/scdemos/acme') return exists ? { ok: true, status: 200, json: { id: 5, html_url: 'https://github.com/scdemos/acme', description: 'Customer demo: acme (requested by a@adobe.com)' } } : { ok: false, status: 404, json: {} };
     if (path === '/repos/scdemos/demo/generate') return { ok: true, status: 201, json: { id: 9, html_url: 'https://github.com/scdemos/acme' } };
     if (path.endsWith('/git/ref/heads/main')) { refChecks += 1; return { ok: refChecks >= readyAfter, status: refChecks >= readyAfter ? 200 : 404 }; }
     if (path.startsWith('/user/installations?')) return { ok: true, status: 200, json: { installations: installs } };
@@ -170,7 +160,7 @@ ok('existing row with several emails counts', addPermissionRows({ permissions: {
   [{ path: '/acme/**', groups: 'sc@adobe.com', actions: 'write' }]).config === null);
 
 // router: /permissions needs a user, and uses the token's email even if the body names someone else
-ok('permissions requires user', (await worker.fetch(req(null, '/permissions'), strict)).status === 401);
+ok('permissions requires user', (await worker.fetch(req(null, '/permissions'), env)).status === 401);
 const routeFetch = (requester) => async (u, init = {}) => {
   const url = String(u);
   if (url.includes('/ims/token/v3')) return Response.json({ access_token: 'tech', expires_in: 3600 });
@@ -185,7 +175,7 @@ const routeFetch = (requester) => async (u, init = {}) => {
   return new Response('', { status: 404 });
 };
 const permReq = (n, body) => new Request('https://w.test/permissions', { method: 'POST', headers: { Origin: 'https://x.test', Authorization: `Bearer ${tok('darkalley', n)}` }, body: JSON.stringify(body) });
-const genv = { ...strict, GITHUB_PROVISION_TOKEN: 'gh' };
+const genv = { ...env, GITHUB_PROVISION_TOKEN: 'gh' };
 // the 500 ms wait after a write is real here: skip it by stubbing setTimeout
 const realTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn) => realTimeout(fn, 0);
@@ -197,7 +187,7 @@ globalThis.setTimeout = (fn) => realTimeout(fn, 0);
   const r = await worker.fetch(permReq(10, { site: 'acme' }), genv);
   ok('forged site config does not grant someone else\'s demo', r.status === 403 && globalThis.lastOrg === null); }
 { globalThis.fetch = routeFetch('sc@adobe.com');
-  ok('route needs the GitHub token', (await worker.fetch(permReq(11, { site: 'acme' }), strict)).status === 501); }
+  ok('route needs the GitHub token', (await worker.fetch(permReq(11, { site: 'acme' }), env)).status === 501); }
 globalThis.setTimeout = realTimeout;
 globalThis.fetch = realFetch;
 console.log(`\n${pass} pass, ${fail} fail`); process.exit(fail ? 1 : 0);
