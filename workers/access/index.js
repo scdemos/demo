@@ -1,17 +1,17 @@
 // Demo access worker: replaces the n8n "BBirrd Demo Access Request" workflow.
-//   POST /access/whoami  → the signed-in user { email, name, automatic }
+//   POST /access/whoami  → the signed-in user { email, name }
 //   POST /access/request → { githubUser }: give the signed-in user access to the demo
 // The caller's identity comes from their own Adobe IMS token (the DA SDK session of the access app),
-// never from the request body. Emails on AUTO_DOMAINS (adobe.com) get access right away:
+// never from the request body. Only emails on ALLOWED_EMAIL_DOMAINS (adobe.com) may call; they get:
 //   1. GitHub: added to the scdemos team (GITHUB_TEAM), so CloneIt can create demo repos for them
 //   2. Admin Console (User Management API): user created in the CAS Hub org and added to
 //      ADMIN_GROUP (da-demosite-authors), which has write on /demo in the DA permissions sheet
-// Anyone else is added to the access requests sheet for an admin to review.
+// Anyone else gets 403 user_not_allowed. Other apps can call it the same way (see README): Origin is only a
+// browser check, the IMS token is what authenticates.
 
 const IMS = 'https://ims-na1.adobelogin.com';
 const UMAPI = 'https://usermanagement.adobe.io/v2/usermanagement';
 const GITHUB_API = 'https://api.github.com';
-const DA_ADMIN = 'https://admin.da.live';
 const GH_USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 
 let techToken = null;
@@ -85,12 +85,13 @@ export async function verifyUser(request, env, fetchImpl = fetch) {
   const p = await prof.json().catch(() => ({}));
   const email = String(p.email || '').trim().toLowerCase();
   if (!email || !email.includes('@')) throw fail('no_email_on_account', 403);
+  if (!isAllowedEmail(email, env)) throw fail('user_not_allowed', 403);
   const user = { email, firstName: String(p.first_name || '').trim(), lastName: String(p.last_name || '').trim() };
   userCache.set(key, { user, exp: Date.now() + 5 * 60 * 1000 });
   return user;
 }
 
-export const isAutomatic = (email, env) => list(env.AUTO_DOMAINS, 'adobe.com')
+export const isAllowedEmail = (email, env) => list(env.ALLOWED_EMAIL_DOMAINS, 'adobe.com')
   .some((d) => email.endsWith(`@${d.toLowerCase()}`));
 
 /** Technical account token (client credentials) for the User Management API and DA. */
@@ -179,48 +180,9 @@ export async function addToAdminConsole(user, env, fetchImpl) {
   return { group };
 }
 
-/** Adds a row to the access requests sheet (for an admin to review); one row per email. */
-export async function recordRequest(user, githubUser, env, fetchImpl, wait = (ms) => new Promise((r) => { setTimeout(r, ms); })) {
-  const token = await getTechToken(env, fetchImpl);
-  const url = `${DA_ADMIN}/source${env.REQUESTS_SHEET}`;
-  const listed = (rows) => rows.some((u) => String(u.Email || '').toLowerCase() === user.email);
-  let wrote = false;
-  // up to 3 writes, each checked by the next read: two requests at once can overwrite each other
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const res = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) throw fail(`requests_read_failed_${res.status}`, 502);
-    const sheet = await res.json();
-    const users = sheet.users || { total: 0, limit: 0, offset: 0, data: [] };
-    const rows = (users.data || []).filter((u) => Object.values(u).some((v) => String(v ?? '').trim()));
-    if (listed(rows)) return { alreadyRequested: !wrote };
-    if (attempt === 3) break;
-    rows.push({
-      Email: user.email,
-      'First Name': user.firstName,
-      'Last Name': user.lastName,
-      'Country Code': env.USER_COUNTRY || 'US',
-      Id: user.email,
-      'Role Request': 'config_admin, publish',
-      Notes: `SC Demos gh: ${githubUser}; requested ${new Date().toISOString().slice(0, 10)}`,
-    });
-    const next = { ...sheet, users: { ...users, data: rows, total: rows.length, limit: rows.length } };
-    const form = new FormData();
-    form.append('data', new Blob([JSON.stringify(next)], { type: 'application/json' }), 'blob');
-    const put = await fetchImpl(url, { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: form });
-    if (!put.ok) throw fail(`requests_write_failed_${put.status}`, 502);
-    wrote = true;
-    await wait(500);
-  }
-  throw fail('requests_write_not_confirmed', 502);
-}
-
 /** Gives the signed-in user access; each step is reported, a failing step doesn't hide the others. */
-export async function grantAccess(user, githubUser, env, fetchImpl = fetch, wait = undefined) {
+export async function grantAccess(user, githubUser, env, fetchImpl = fetch) {
   if (!GH_USER_RE.test(githubUser || '')) throw fail('invalid_github_user');
-  if (!isAutomatic(user.email, env)) {
-    const r = await recordRequest(user, githubUser, env, fetchImpl, wait);
-    return { email: user.email, automatic: false, steps: [{ step: 'request', ok: true, ...r }] };
-  }
   const steps = [];
   const run = async (step, fn) => {
     try {
@@ -231,7 +193,7 @@ export async function grantAccess(user, githubUser, env, fetchImpl = fetch, wait
   };
   await run('github', () => addToTeam(githubUser, env, github(env, fetchImpl)));
   await run('adminConsole', () => addToAdminConsole(user, env, fetchImpl));
-  return { email: user.email, automatic: true, steps };
+  return { email: user.email, steps };
 }
 
 export default {
@@ -239,12 +201,15 @@ export default {
     const headers = cors(request, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return json(headers, { error: 'method_not_allowed' }, 405);
-    if (!originAllowed(request.headers.get('Origin') || '', env)) return json(headers, { error: 'origin_not_allowed' }, 403);
+    // Browsers must come from an allowed origin; a server (another app's backend) sends no Origin and needs a token.
+    const origin = request.headers.get('Origin');
+    const callerOk = origin ? originAllowed(origin, env) : !!request.headers.get('Authorization');
+    if (!callerOk) return json(headers, { error: 'origin_not_allowed' }, 403);
     const path = stripPrefix(new URL(request.url).pathname.replace(/\/$/, '') || '/', env);
     try {
       const user = await verifyUser(request, env);
       if (path === '/whoami') {
-        return json(headers, { email: user.email, name: `${user.firstName} ${user.lastName}`.trim(), automatic: isAutomatic(user.email, env) });
+        return json(headers, { email: user.email, name: `${user.firstName} ${user.lastName}`.trim() });
       }
       if (path === '/request') {
         if (!env.UMAPI_CLIENT_ID || !env.UMAPI_CLIENT_SECRET || !env.GITHUB_TEAM_TOKEN) return json(headers, { error: 'not_configured' }, 501);
