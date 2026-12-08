@@ -341,10 +341,12 @@ along the way" below.
   forward source reads and saves, but doesn't fix the collab room or the version, copy, move and
   delete calls. Check CMA pilot access first.
 
-- [ ] **Comments** ([#198](https://github.com/scdemos/demo/issues/198)): the canvas needs a stable
-  document ID. The source bus stores one but does not send it to the browser. A path-based ID would
-  lose comments on rename and could attach old comments to a recreated page. The fix needs a
-  source-bus change; [da-live#1780](https://github.com/adobe/da-live/issues/1780) is open.
+- [ ] **Comments** ([#198](https://github.com/scdemos/demo/issues/198)): the canvas offers comments,
+  but saving one shows "Could not save comment" and sends no request. The comments store needs a
+  document ID; the source bus stores one (`doc-id`) but does not send it to the browser. A fix also
+  needs a comments store for Helix 6 and an ID that survives renames: nx2 renames by copy + delete,
+  which assigns a new `doc-id`. A path-based ID would lose comments on rename and could attach old
+  comments to a recreated page. [da-live#1780](https://github.com/adobe/da-live/issues/1780) is open.
 
 ---
 
