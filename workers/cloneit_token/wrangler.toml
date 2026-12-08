@@ -8,12 +8,12 @@ account_id = "ac7ee4615628005dc5ba0a22f0aae2a6"
 PATH_PREFIX = "cloneit"
 # Origins of the pages that call the worker from a browser (CloneIt, Demo Admin, other apps). Every call also
 # needs the user's IMS token; servers send no Origin.
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live"
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com"
 
 # New routes: callers must present their own Adobe IMS token (DA session); only these email domains are allowed.
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
-# IMS client ids whose user tokens are accepted (DA = darkalley).
-IMS_CLIENT_IDS = "darkalley"
+# IMS client ids whose user tokens are accepted (DA = darkalley, livedemos.adobe.com = live-demo-system).
+IMS_CLIENT_IDS = "darkalley,live-demo-system"
 # Standalone lane: template repo; the requesting SC (GitHub username) becomes repo admin.
 TEMPLATE_REPO = "scdemos/demo"
 # The demo's GitHub group (team slug): the requester must be in it (people join through the access app,
@@ -44,7 +44,6 @@ new_sqlite_classes = ["CloneJob"]
 PATH_PREFIX = "cloneit"
 ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com"
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
-# livedemos.adobe.com (IMS client live-demo-system) on Previews only, to try the API as another app
 IMS_CLIENT_IDS = "darkalley,live-demo-system"
 TEMPLATE_REPO = "scdemos/demo"
 GITHUB_TEAM = "sc-team"

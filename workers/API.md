@@ -21,8 +21,9 @@ as the person who is signed in. Only `adobe.com` accounts are accepted.
 
 To let a new app in, an admin adds its IMS client id to `IMS_CLIENT_IDS` in both
 [`access/wrangler.toml`](access/wrangler.toml) and [`cloneit_token/wrangler.toml`](cloneit_token/wrangler.toml)
-(today only DA's `darkalley`). An app that calls from a browser also needs its origin in `ALLOWED_ORIGINS`
-there. A server sends no `Origin` and needs only the token.
+(today DA's `darkalley` and livedemos.adobe.com's `live-demo-system`). An app that calls from a browser also
+needs its origin in `ALLOWED_ORIGINS` there (today the demo site and `https://livedemos.adobe.com`). A server
+sends no `Origin` and needs only the token.
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
 `token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`
