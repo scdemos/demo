@@ -6,7 +6,8 @@
 //   1. GitHub: added to the scdemos team (GITHUB_TEAM), so CloneIt can create demo repos for them
 //   2. Admin Console (User Management API): user created in the CAS Hub org and added to
 //      ADMIN_GROUP (da-demosite-authors), which has write on /demo in the DA permissions sheet
-// Anyone else gets 403 user_not_allowed.
+// Anyone else gets 403 user_not_allowed. Other apps can call it the same way (see README): Origin is only a
+// browser check, the IMS token is what authenticates.
 
 const IMS = 'https://ims-na1.adobelogin.com';
 const UMAPI = 'https://usermanagement.adobe.io/v2/usermanagement';
@@ -200,7 +201,10 @@ export default {
     const headers = cors(request, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return json(headers, { error: 'method_not_allowed' }, 405);
-    if (!originAllowed(request.headers.get('Origin') || '', env)) return json(headers, { error: 'origin_not_allowed' }, 403);
+    // Browsers must come from an allowed origin; a server (another app's backend) sends no Origin and needs a token.
+    const origin = request.headers.get('Origin');
+    const callerOk = origin ? originAllowed(origin, env) : !!request.headers.get('Authorization');
+    if (!callerOk) return json(headers, { error: 'origin_not_allowed' }, 403);
     const path = stripPrefix(new URL(request.url).pathname.replace(/\/$/, '') || '/', env);
     try {
       const user = await verifyUser(request, env);

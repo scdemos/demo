@@ -44,7 +44,7 @@ function fakeServices({
 
 const req = (path, { auth = token(), body = {}, origin = 'https://main--demo--scdemos.aem.live' } = {}) => new Request(`https://demo.bbird.live${path}`, {
   method: 'POST',
-  headers: { Origin: origin, 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
+  headers: { ...(origin ? { Origin: origin } : {}), 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
   body: JSON.stringify(body),
 });
 
@@ -70,6 +70,17 @@ describe('router', () => {
   });
   it('rejects other origins', async () => {
     expect((await worker.fetch(req('/access/whoami', { origin: 'https://evil.example' }), env)).status).toBe(403);
+  });
+  it('lets a server (no Origin) call with a token', async () => {
+    const r = await worker.fetch(req('/access/whoami', { origin: null }), env);
+    expect(await r.json()).toEqual({ email: 'sc@adobe.com', name: 'Sam Chen' });
+  });
+  it('rejects a call with neither Origin nor token', async () => {
+    expect((await worker.fetch(req('/access/whoami', { origin: null, auth: null }), env)).status).toBe(403);
+  });
+  it('accepts tokens from another app listed in IMS_CLIENT_IDS', async () => {
+    const r = await worker.fetch(req('/access/whoami', { auth: token('other') }), { ...env, IMS_CLIENT_IDS: 'darkalley,other' });
+    expect(r.status).toBe(200);
   });
   it('whoami returns the token user', async () => {
     const r = await worker.fetch(req('/access/whoami'), env);

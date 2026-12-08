@@ -17,6 +17,26 @@ Every call needs the caller's own Adobe IMS token (`Authorization: Bearer …`, 
 The worker validates it with IMS and takes the email and name from the profile, never from the request.
 Only emails on `ALLOWED_EMAIL_DOMAINS` (`adobe.com`, as in CloneIt) may call; anyone else gets `403 user_not_allowed`.
 
+## Use it from another app
+
+Another app (a Glass, a script) can sign people up the same way the access page does. It calls the routes
+with **the person's own** IMS token; the worker signs up whoever the token belongs to. It can't add someone else.
+
+```bash
+curl -X POST https://demo.bbird.live/access/request \
+  -H "Authorization: Bearer $IMS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"githubUser":"octocat"}'
+```
+
+To let a new app in:
+
+- add its IMS client id to `IMS_CLIENT_IDS` in `wrangler.toml` (today only DA's `darkalley`);
+- if it calls from a browser, add its origin to `ALLOWED_ORIGINS`. A server sends no `Origin` and needs only the token.
+
+Errors come back as `{ error }`: `401 sign_in_required` (no token), `401 token_not_accepted` (client id not listed),
+`401 token_invalid` (expired),
+`403 user_not_allowed` (not an Adobe account), `403 origin_not_allowed` (browser origin not listed).
+
 ## What `/request` does
 
 1. **GitHub:** checks the user exists and adds them to `GITHUB_TEAM` (`sc-team`, the demo's GitHub group) in `GITHUB_ORG` (`scdemos`).
