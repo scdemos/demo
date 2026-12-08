@@ -14,10 +14,17 @@ const BULK_CHUNK = 400; // paths per bulk preview/publish job
 const BULK_POLLS = 180; // job polls, 2s apart
 const CODE_SYNC_TRIES = 40; // code checks, 3s apart
 const RECENT = 60; // progress lines kept for the status (more than a copy slice)
-const SKIPPED_FOLDERS = new Set(['drafts', 'demo-docs']); // the template's working folders
+// the template's working folders, never copied; a template's sheet row can skip more (its skip column)
+export const ALWAYS_SKIPPED = ['drafts', 'demo-docs'];
+
+/** Whether a template path ("en/internal", "de/index" for de/index.html) is one the clone leaves out. */
+export function isSkipped(path, skip = []) {
+  return [...ALWAYS_SKIPPED, ...skip].some((s) => path === s || path.startsWith(`${s}/`));
+}
 const REGISTRY = { site: 'demo-registry', path: 'demos.json' };
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job'];
+// demo-registry holds the admin-only sheets (templates, demos, backups): never a demo
+const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job', 'demo-registry'];
 
 const codeError = (code, status = 400, extra = {}) => Object.assign(new Error(code), { code, status, ...extra });
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -53,10 +60,10 @@ export function normalizeCustomerUrl(raw) {
 }
 
 /** Error code for a site name that can't be a demo, or '' when it can. */
-export function siteNameError(site, template) {
+export function siteNameError(site, templates) {
   if (!site) return 'site_required';
   if (site.length > 50 || !SITE_RE.test(site)) return 'invalid_site_name';
-  if (site === template) return 'site_name_is_template';
+  if ([].concat(templates).includes(site)) return 'site_name_is_template';
   if (RESERVED_NAMES.includes(site)) return 'site_name_reserved';
   return '';
 }
@@ -206,10 +213,12 @@ export function redirectSources(text) {
 /* ---------- job ---------- */
 
 export function newJob({
-  site, githubUser, customerSite = '', email, publish = true,
+  site, githubUser, customerSite = '', email, publish = true, template, skip = [],
 }, now = Date.now()) {
   return {
     site,
+    template,
+    skip,
     githubUser,
     customerSite,
     email,
@@ -246,7 +255,7 @@ export function publicView(job) {
   };
   // a delete names whose demo it was (they may follow it too); a clone, what it was made from
   if (job.action === 'delete') view.demoRequester = job.demoRequester || '';
-  else Object.assign(view, { customerSite: job.customerSite, publish: job.publish !== false });
+  else Object.assign(view, { template: job.template, skip: job.skip || [], customerSite: job.customerSite, publish: job.publish !== false });
   if (job.status === 'done') view.result = job.result;
   if (job.status === 'failed') Object.assign(view, { error: job.error, details: job.details || {} });
   return view;
@@ -314,13 +323,15 @@ async function phaseList(job, deps) {
     listings[n].forEach((item) => {
       const isFile = item.lastModified != null && (item.ext || /\.(html|json|png|jpg|jpeg|gif|svg|webp|pdf)$/i.test(item.name || ''));
       const isFolder = !item.ext && !item.lastModified && item.name && item.name !== '.DS_Store';
-      // only the template's top-level working folders are skipped, not e.g. /en/drafts
-      if (!bp && SKIPPED_FOLDERS.has(isFolder ? item.name : (item.name || '').replace(/\.html$/, ''))) return;
+      const itemPath = (item.path || '').replace(/^\/+/, '');
+      const rel = itemPath.startsWith(prefix)
+        ? itemPath.slice(prefix.length).replace(/^\/+/, '')
+        : (bp ? `${bp}/${item.name}` : (item.name || itemPath));
+      // skipped paths are from the template's root (/drafts is skipped, /en/drafts isn't); a page by its
+      // path without .html, any other file with its extension
+      const skipPath = (isFolder ? (bp ? `${bp}/${item.name}` : item.name) : rel.replace(/\.html$/, '')) || '';
+      if (skipPath && isSkipped(skipPath.toLowerCase(), deps.skip)) return;
       if (isFile) {
-        const itemPath = (item.path || '').replace(/^\/+/, '');
-        const rel = itemPath.startsWith(prefix)
-          ? itemPath.slice(prefix.length).replace(/^\/+/, '')
-          : (bp ? `${bp}/${item.name}` : (item.name || itemPath));
         list.files.push(rel || item.name);
         // the page's attachments live in a hidden folder next to it
         if (item.ext === 'html') list.queue.push({ path: bp ? `${bp}/.${item.name}` : `.${item.name}`, optional: true });

@@ -6,7 +6,7 @@ import { newDeleteJob, advanceDelete } from '../admin.js';
 import { publicView, failJob, newJob } from '../clone.js';
 import worker from '../index.js';
 
-const env = { ORG: 'scdemos', TEMPLATE_REPO: 'scdemos/demo' };
+const env = { ORG: 'scdemos' };
 const demoConfig = { code: { owner: 'scdemos', repo: 'acme' }, content: { source: { url: 'https://content.da.live/scdemos/acme/' } } };
 const orgConfig = {
   permissions: {
@@ -36,6 +36,7 @@ function fakes({ failed = 0, contentRounds = 1 } = {}) {
     return { ok: false, status: 404, json: null };
   };
   const adminFetch = async (kind, path, init = {}) => {
+    if (path === '/source/scdemos/demo-registry/templates.json') return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
     const method = init.method || 'GET';
     if (path === '/config/scdemos/sites/acme.json') {
       if (method === 'DELETE') { siteGone = true; deleted.push('site'); return new Response(null, { status: 204 }); }
@@ -181,6 +182,7 @@ function stubNetwork({ emails = {}, admins = [], topics = ['customer-demo'] } = 
     if (u.includes('/ims/validate_token')) return Response.json({ valid: true });
     if (u.includes('/ims/profile')) return Response.json({ email: emails[auth] || 'sc@adobe.com' });
     if (u.includes('/ims/token')) return Response.json({ access_token: 'tech', expires_in: 3600 });
+    if (u.endsWith('/source/scdemos/demo-registry/templates.json')) return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
     if (u === 'https://api.github.com/repos/scdemos/acme') return Response.json({ id: 1, description: 'Customer demo: acme (requested by sc@adobe.com)' });
     if (u === 'https://api.github.com/repos/scdemos/acme/topics') return Response.json({ names: topics });
     if (u === 'https://admin.hlx.page/config/scdemos/sites/acme.json') return Response.json(demoConfig);

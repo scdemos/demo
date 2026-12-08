@@ -8,24 +8,33 @@ import {
 } from './clone.js';
 import { platformFor } from './platform.js';
 import { newDeleteJob, advanceDelete } from './admin.js';
+import { orgConfigQueue } from './org-config.js';
+import { fromResult } from './queue-result.js';
 import {
-  techFetch, githubClient, provisionStandalone, grantDemoPermissions, templateSite,
+  techFetch, githubClient, provisionStandalone, grantDemoPermissions,
 } from './index.js';
 
 const RETRIES = 2; // a failed slice runs again 5s, then 15s later before the job fails
 
 export class CloneJob extends DurableObject {
-  deps() {
+  /** What a clone slice works with; the template is the one the job was started from. */
+  deps(job) {
     const { env } = this;
     const gh = githubClient(env);
     const adminFetch = techFetch(env);
     const org = env.ORG || 'scdemos';
+    // jobs started before templates came from the sheet were all clones of demo
+    const template = job.template || 'demo';
     return {
       org,
-      template: templateSite(env),
+      template,
+      skip: job.skip || [],
       platform: platformFor({ org, adminFetch }),
-      provision: (args) => provisionStandalone(args, env, gh),
-      grantPermissions: (args) => grantDemoPermissions(args, env, { adminFetch, gh }),
+      provision: (args) => provisionStandalone({ ...args, template }, env, gh),
+      // through the org's queue, so a delete removing other rows at the same time can't undo this (or vice versa)
+      grantPermissions: (args) => (env.ORG_CONFIG
+        ? orgConfigQueue(env).grant({ ...args, template }).then(fromResult)
+        : grantDemoPermissions({ ...args, template }, env, { adminFetch, gh })),
       sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }),
       now: () => Date.now(),
       log: (msg) => console.log(JSON.stringify({ clone: this.ctx.id.name, msg })),
@@ -71,7 +80,7 @@ export class CloneJob extends DurableObject {
     if (!job || job.status !== 'running') return;
     let delay = null;
     try {
-      delay = job.action === 'delete' ? await advanceDelete(job, this.deleteDeps()) : await advance(job, this.deps());
+      delay = job.action === 'delete' ? await advanceDelete(job, this.deleteDeps()) : await advance(job, this.deps(job));
       job.attempts = 0;
     } catch (err) {
       console.log(JSON.stringify({

@@ -1,7 +1,7 @@
 /* eslint-disable no-console */
 
 // CloneIt: create a demo. The worker does the whole clone (POST /clones, see workers/cloneit_token/clone.js):
-// its own repo scdemos/<site> (created from scdemos/demo and added to AEM Code Sync) and its own DA folder
+// its own repo scdemos/<site> (created from the template's repo, e.g. scdemos/demo, and added to AEM Code Sync) and its own DA folder
 // with the demo content, config and index, previewed and published. This page starts it and shows its
 // progress (GET /clones/<site>). Customizing it with the customer-demo AI skill is an optional next step.
 
@@ -19,8 +19,6 @@ function resolveWorkerUrl() {
   return DEFAULT_WORKER_URL;
 }
 const CLONEIT_WORKER_URL = resolveWorkerUrl();
-// every demo starts from the base demo site (content + code); the customer-demo skill replaces the content
-const BASELINE_SITE = 'demo';
 const GH_USER_KEY = 'cloneit.githubUser';
 const GH_USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 
@@ -31,12 +29,32 @@ const UI = {
   toastSdkFailed:
     'Sign in to Document Authoring and open CloneIt from DA, then refresh.',
   toastReady: 'CloneIt is ready. Enter a site name and your GitHub username to start.',
+  toastNoTemplates: 'No template sites are set up for CloneIt yet. Ask a demo admin.',
 };
 
 /** The worker requires the caller's own IMS token (from the DA SDK) on every request. */
 function authHeaders(extra = {}) {
   return app.imsToken ? { ...extra, Authorization: `Bearer ${app.imsToken}` } : extra;
 }
+
+/** The sites demos can be made from (GET /templates); the first is the default. One: nothing to choose. */
+async function loadTemplates() {
+  // ?templates=test also lists the templates still in test (the worker shows them to demo admins only)
+  const withTest = new URLSearchParams(window.location.search).get('templates') === 'test';
+  const response = await fetch(`${CLONEIT_WORKER_URL}templates${withTest ? '?include=test' : ''}`, { headers: authHeaders() });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `templates: ${response.status}`);
+  app.templates = data.templates;
+  const select = document.getElementById('template-select');
+  // templates in test are listed only for demo admins, so they can try them before everyone gets them
+  select.replaceChildren(...app.templates.map((t) => Object.assign(new Option(t.status === 'test' ? `${t.title} (test)` : t.title, t.site), { title: t.description })));
+  // the default is the first live template, as in the worker (a test one may come first for demo admins)
+  select.value = (app.templates.find((t) => t.status !== 'test') || app.templates[0]).site;
+  document.getElementById('template-field').hidden = app.templates.length < 2;
+}
+
+const selectedTemplate = () => document.getElementById('template-select')?.value || '';
+const templateNames = () => app.templates.map((t) => t.site);
 
 async function ensureWorkerReady() {
   const response = await fetch(`${CLONEIT_WORKER_URL}whoami`, { method: 'POST', headers: authHeaders() });
@@ -62,6 +80,7 @@ const app = {
   imsToken: '',
   userEmail: '',
   standaloneAvailable: false,
+  templates: [],
 };
 
 const SITE_NAME_MAX_LENGTH = 50;
@@ -95,7 +114,7 @@ async function initDaSdk() {
   }
 }
 
-function validateSiteName(name, baselineSite) {
+function validateSiteName(name, templates) {
   const trimmed = (name || '').trim().toLowerCase();
   if (!trimmed) return { valid: false, error: 'Site name is required' };
   if (trimmed.length > SITE_NAME_MAX_LENGTH) {
@@ -105,8 +124,7 @@ function validateSiteName(name, baselineSite) {
   if (!pattern.test(trimmed)) {
     return { valid: false, error: 'Use lowercase letters, numbers, and hyphens only' };
   }
-  const base = (baselineSite || '').trim().toLowerCase();
-  if (base && trimmed === base) {
+  if (templates.includes(trimmed)) {
     return { valid: false, error: 'Cannot use the same name as the template site' };
   }
   if (RESERVED_NAMES.includes(trimmed)) {
@@ -472,7 +490,8 @@ function cloneError(code, siteName, githubUser, details = {}) {
     clone_in_progress: `A demo named "${siteName}" is being created by someone else right now. ${rename}`,
     delete_in_progress: `A demo named "${siteName}" is being deleted right now. Try again once it's gone, or ${rename.charAt(0).toLowerCase()}${rename.slice(1)}`,
     code_sync_not_added: `Repository created, but it couldn't be added to AEM Code Sync (${details.reason || 'unknown'}). Ask an scdemos admin to add ${ORG}/${siteName} to AEM Code Sync, then run CloneIt again with the same name.`,
-    no_content: `No content could be copied from ${ORG}/${BASELINE_SITE}.`,
+    no_content: `No content could be copied from ${ORG}/${selectedTemplate()}.`,
+    unknown_template: `"${selectedTemplate()}" can't be cloned anymore. Refresh CloneIt and pick a template again.`,
     standalone_not_configured: 'Demo creation isn\'t enabled yet: an admin has to set GITHUB_PROVISION_TOKEN on the worker.',
   };
   if (/^github_user_not_in/.test(code)) {
@@ -530,11 +549,30 @@ async function followClone(siteName) {
   }
 }
 
+/** Starts the clone from a given template (a retry of the requester's own failed run). */
+async function startCloneWith(siteName, githubUser, customerSite, template) {
+  try {
+    return await workerPost('clones', {
+      site: siteName, githubUser, customerSite, template,
+    });
+  } catch (e) {
+    throw cloneError(e.message, siteName, githubUser, e.data?.details);
+  }
+}
+
 /** Starts the clone in the worker, or follows the one this SC already has running for this name. */
 async function startClone(siteName, githubUser, customerSite) {
   try {
-    return await workerPost('clones', { site: siteName, githubUser, customerSite });
+    return await workerPost('clones', {
+      site: siteName, githubUser, customerSite, template: selectedTemplate(),
+    });
   } catch (e) {
+    // the requester's own failed clone of this name goes on with the template it was started from
+    if (e.message === 'template_differs_from_failed_run' && e.data?.template) {
+      const select = document.getElementById('template-select');
+      if ([...select.options].some((o) => o.value === e.data.template)) select.value = e.data.template;
+      return startCloneWith(siteName, githubUser, customerSite, e.data.template);
+    }
     const job = e.data?.job;
     if (e.message === 'clone_in_progress' && job?.requester === app.userEmail) return job;
     throw cloneError(e.message, siteName, githubUser, e.data?.details);
@@ -566,7 +604,8 @@ async function cloneSite(siteName, opts = {}) {
       contentPaths: r.contentPaths || [],
       daConfigCopied: r.daConfigCopied,
       queryIndex: r.queryIndex || {},
-      baselineSite: BASELINE_SITE,
+      // jobs from before templates were all clones of demo
+      baselineSite: job.template || 'demo',
       codeSynced: r.codeSynced,
       publish: r.publish,
       customerSite: r.customerSite || customerSite,
@@ -604,7 +643,7 @@ function applyAvailability() {
 function updateCloneButtonState() {
   const cloneBtn = document.getElementById('clone-btn');
   const siteInput = document.getElementById('site-name-input');
-  const { value } = validateSiteName(siteInput?.value || '', BASELINE_SITE);
+  const { value } = validateSiteName(siteInput?.value || '', templateNames());
   // the requester's GitHub username is required: they become admin of the new repo
   const ghOk = GH_USER_RE.test(getGithubUser());
   const urlOk = getCustomerSite() !== null;
@@ -624,7 +663,7 @@ function setupEventListeners() {
 
   if (siteInput) {
     siteInput.addEventListener('input', () => {
-      const { value } = validateSiteName(siteInput.value, BASELINE_SITE);
+      const { value } = validateSiteName(siteInput.value, templateNames());
       if (previewEl) previewEl.textContent = value || 'acme-investments';
       updateCloneButtonState();
     });
@@ -638,7 +677,7 @@ function setupEventListeners() {
 
   if (cloneBtn) {
     cloneBtn.addEventListener('click', () => {
-      const { valid, value, error } = validateSiteName(siteInput?.value, BASELINE_SITE);
+      const { valid, value, error } = validateSiteName(siteInput?.value, templateNames());
       if (!valid) {
         showToast(error, 'error');
         return;
@@ -785,10 +824,12 @@ async function init() {
   await initDaSdk();
   try {
     await ensureWorkerReady();
+    await loadTemplates();
     app.workerReady = true;
   } catch (error) {
     console.error('Init failed:', error);
-    showToast(/sign_in|token|user_not_allowed/.test(error.message)
+    if (error.message === 'templates_not_configured') showToast(UI.toastNoTemplates, 'error');
+    else showToast(/sign_in|token|user_not_allowed/.test(error.message)
       ? 'Sign in to da.live with your Adobe account and open CloneIt from DA.'
       : 'CloneIt worker unavailable. Check ALLOWED_ORIGINS and deployment.', 'error');
   }

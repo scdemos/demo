@@ -295,6 +295,16 @@ describe('clone job', () => {
     expect(job.result.contentPaths).toContain('/en/');
   });
 
+  it("leaves out the paths in the template's skip column, from the template's root", async () => {
+    const admin = fakeAdmin({ tree: TREE, aemSites: { demo: BASE_CONFIG } });
+    const { job } = await runJob(start(), deps(admin, { skip: ['en/drafts', 'nav', 'drafts/none', 'en/products.json', 'media/logo.png'] }));
+    expect(job.status).toBe('done');
+    const copied = admin.calls.filter((c) => c.includes('/copy/')).map((c) => c.split('/copy/scdemos/demo/')[1]);
+    // drafts and demo-docs are always skipped; the rest by this template's list: a folder, a page (no .html),
+    // a sheet and an asset (with their extension)
+    expect(copied.sort()).toEqual(['.index/a.png', 'en/index.html', 'index.html']);
+  });
+
   it("previews the redirects sheet's sources too, so its redirects work on preview", async () => {
     const tree = { '': [file('redirects.json', 'redirects.json'), folder('en')], en: [file('index.html', 'en/index.html')] };
     const sheet = { total: 2, data: [{ source: '/', destination: '/en/' }, { source: '/access', destination: 'https://da.live/x' }] };
@@ -513,6 +523,7 @@ function stubNetwork({
     if (u.includes('/ims/validate_token')) return json({ valid: true });
     if (u.includes('/ims/profile')) return json({ email: emails[auth.slice(7)] || 'sc@adobe.com' });
     if (u.includes('/ims/token')) return json({ access_token: 'tech', expires_in: 3600 });
+    if (u.endsWith('/source/scdemos/demo-registry/templates.json')) return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
     if (u.includes('/teams/sc-team/memberships/')) return member ? json({ state: 'active' }) : json({}, 404);
     if (u.startsWith('https://admin.hlx.page/config/')) return aem === 404 ? text('', 404) : json({ code: { repo: 'other' } });
     if (u.startsWith('https://admin.da.live/list/')) return json(daItems);
@@ -702,7 +713,7 @@ describe('clone routes', () => {
 
 describe('provisionStandalone', () => {
   const env = {
-    ORG, TEMPLATE_REPO: 'scdemos/demo', GITHUB_TEAM: 'sc-team', CODE_SYNC_INSTALLATION_ID: '1',
+    ORG, GITHUB_TEAM: 'sc-team', CODE_SYNC_INSTALLATION_ID: '1',
   };
   /** GitHub with one repo (or none); `readyAfter` ref checks fail before main exists. */
   function fakeGh({ repo = null, topics = [], readyAfter = 0 } = {}) {
@@ -733,7 +744,7 @@ describe('provisionStandalone', () => {
     return { gh, calls };
   }
   const args = {
-    site: 'acme', githubUser: 'octo', email: 'sc@adobe.com', resume: true,
+    site: 'acme', githubUser: 'octo', email: 'sc@adobe.com', resume: true, template: 'demo',
   };
 
   it("refuses to resume someone else's demo", async () => {

@@ -11,6 +11,8 @@ and deletes demos; other apps can call the same API ([`workers/API.md`](../API.m
 | `platform.js` | Every call to AEM and DA: the one place to change for Helix 6 |
 | `admin.js` | The delete steps, and the Demo Admin list of demos |
 | `clone-job.js` | `CloneJob` Durable Object that runs a clone or delete to the end |
+| `org-config.js` | `OrgConfig` Durable Object: every change the worker makes to the org's DA permissions sheet, one at a time |
+| `templates.js` | The template sites, from the DA sheet `scdemos/demo-registry/templates` |
 | `wrangler.toml` | Settings: `IMS_CLIENT_IDS`, `ALLOWED_ORIGINS`, `GITHUB_TEAM`, … |
 
 ## API
@@ -18,7 +20,36 @@ and deletes demos; other apps can call the same API ([`workers/API.md`](../API.m
 The calls other apps use (create, follow and delete a demo) are documented with Access's in
 [`workers/API.md`](../API.md).
 
+## Templates
+
+A demo is made from a template site: its repo `scdemos/<template>`, its DA content and config, and its AEM site
+config. The templates are the rows of the DA sheet `scdemos/demo-registry/templates` (`site`, `title`,
+`description`, `status`, `skip`); only demo admins can edit it, since it decides what may be copied. The first live row
+is the default. `status` `test` keeps a template to demo admins (listed and cloneable only for them); blank or
+`live` is for everyone. `skip` lists the template's paths a clone leaves out, comma-separated and from the
+template's root (`/de, /en/internal, /en/old-page, /en/products.json`): a folder with everything in it, a
+page (without `.html`), or another file (with its extension). `/drafts` and
+`/demo-docs` are always left out. A clone keeps the list it started with, also when it's run again.
+Every row is protected: no demo can take its name, and it is never deleted. The worker reads the sheet with the
+technical account and keeps it for a minute.
+
+To add a template site `<t>`:
+
+1. Make `scdemos/<t>` a GitHub template repository and add it to AEM Code Sync.
+2. Give its AEM site config the technical account's roles (as `demo` has), so the worker can read it.
+3. Put its content and DA config in `scdemos/<t>/`, and add a DA permissions row `/<t>/+**` (`write`) for the
+   people who should edit it; requesters are added to it like to `/demo/+**`.
+4. Add the row to the sheet with `status` `test`, and try it as a demo admin: open CloneIt (and Demo Admin) with
+   `?templates=test` to see it in the template choice, or call `POST /cloneit/clones` with `"template": "<t>"`;
+   then delete the test demo. Without that parameter, and for everyone else, nothing changes.
+5. Clear `status` (or set it to `live`). CloneIt shows everyone a template choice once two or more are live.
+
 ## How a job runs
+
+Changes to the org's DA permissions sheet (a clone adding its requester, a delete removing a demo's rows) go
+through one `OrgConfig` Durable Object, one after another. DA has no conditional write for config, so two jobs
+writing at once could each write back the other's old copy. Hand edits in DA can still overlap with a job,
+and so can a branch Preview's jobs: each Preview has its own Durable Objects but writes the same sheet.
 
 A clone or a delete runs in a Durable Object per site name (`CloneJob`, `workers/cloneit_token/clone-job.js`), one slice per
 alarm, with retries, so the two can't overlap. A delete runs the steps in `admin.js`, one per slice. The site config and DA config are created right after the repo, so code sync runs while the
@@ -31,13 +62,14 @@ The worker makes these calls during a clone, with the technical account:
 
 | API | Endpoint | Purpose |
 |-----|----------|---------|
-| DA Admin | `GET /config/scdemos/demo/` | Fetch baseline repo config |
+| DA Admin | `GET /source/scdemos/demo-registry/templates.json` | The template sites (cached a minute) |
+| DA Admin | `GET /config/scdemos/{template}/` | Fetch baseline repo config |
 | DA Admin | `POST /config/scdemos/{site}/` | Create config for new site |
-| DA Admin | `GET /list/scdemos/demo/{path}` | Discover all files recursively |
-| DA Admin | `POST /copy/scdemos/demo/{path}` | Copy each file to new site folder |
-| AEM Admin | `GET /config/scdemos/sites/demo.json` | Fetch baseline site config |
+| DA Admin | `GET /list/scdemos/{template}/{path}` | Discover all files recursively |
+| DA Admin | `POST /copy/scdemos/{template}/{path}` | Copy each file to new site folder |
+| AEM Admin | `GET /config/scdemos/sites/{template}.json` | Fetch baseline site config |
 | AEM Admin | `PUT /config/scdemos/sites/{site}.json` | Create the site config (code = own repo, content = DA folder) |
-| AEM Admin | `GET /config/scdemos/sites/demo/content/query.yaml` | Fetch baseline index config |
+| AEM Admin | `GET /config/scdemos/sites/{template}/content/query.yaml` | Fetch baseline index config |
 | AEM Admin | `PUT /config/scdemos/sites/{site}/content/query.yaml` | Create index config (or `POST` if 409 = update) |
 | AEM Admin | `POST /code/scdemos/{site}/main/*`, `GET …/scripts/aem.js` | Own repo: full code sync, then wait until code is served |
 | AEM Admin | `POST /preview|live/scdemos/{site}/main/*`, `GET /job/…/details` | Bulk preview + publish of every copied path |
@@ -45,10 +77,9 @@ The worker makes these calls during a clone, with the technical account:
 | CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
 | CloneIt worker | `POST …/clones`, `GET …/clones/<site>`, `DELETE …/clones/<site>` | Starts a clone or delete and reports its progress (see [`workers/API.md`](../API.md)) |
 | CloneIt worker | `POST …/admin/clones` | Demo admins: the CloneIt demos, for Demo Admin |
-| CloneIt worker | `POST …/standalone` | Own repo: create `scdemos/<site>` from `TEMPLATE_REPO`, add it to the AEM Code Sync installation (auto-discovered), make the requester's GitHub user admin, grant `GITHUB_TEAM` push (if set) |
-| CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the existing `write` rows for `CONFIG` and `/<template>/+**` (skipped when those rows don't exist). Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
+| CloneIt worker | `POST …/standalone` | Own repo: create `scdemos/<site>` from the default template's repo, add it to the AEM Code Sync installation (auto-discovered), make the requester's GitHub user admin, grant `GITHUB_TEAM` push (if set) |
+| CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the existing `write` row for `/<template>/+**` (skipped when it doesn't exist). Never to the org's `CONFIG` row: whoever can write that can rewrite every permission. Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
 | CloneIt worker | `POST …/` | Readiness ping (the technical account's token never leaves the worker) |
-| CloneIt worker | `POST …/cloneprocess` | No longer used by CloneIt (kept for older pages). **Helix + DA Admin** calls — worker adds the technical account's token and forwards to allowlisted paths only (`/config/{org}/sites/…` and `/code|preview|live|job|status/{org}/{site}/…` on Helix; `/list|copy|source/{org}/…` and site configs `/config/{org}/{site}` on DA; never the org config `/config/{org}/`, which holds the permissions sheet). The browser never stores an API token for those requests. |
 
 ## Authentication
 
@@ -72,7 +103,7 @@ wrangler secret put GITHUB_PROVISION_TOKEN --config workers/cloneit_token/wrangl
 ```
 `GITHUB_TEAM` in `wrangler.toml` (`sc-team`) is the demo's GitHub group: the requester must be in it (people join through the access app) and it gets push on every new demo repo
 (without it, `scdemos` org membership is checked and only the requester gets access, as admin). The technical account must keep a role on new sites:
-CloneIt copies `scdemos/demo`'s `@techacct.adobe.com` role entries into each new site config.
+CloneIt copies the template's (e.g. `scdemos/demo`'s) `@techacct.adobe.com` role entries into each new site config.
 
 ## Local testing
 
