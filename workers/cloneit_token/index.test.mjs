@@ -53,7 +53,7 @@ function fakeGh({ member = true, exists = false, readyAfter = 1, installs = [{ i
     if (path.includes('/teams/') && path.includes('/memberships/')) return { ok: member, status: member ? 200 : 404, json: { state: 'active' } };
     if (path.startsWith('/orgs/scdemos/members/')) return { ok: member, status: member ? 204 : 404, json: null };
     if (m === 'GET' && path === '/repos/scdemos/acme/topics') return { ok: true, status: 200, json: { names: topics } };
-    if (m === 'GET' && path === '/repos/scdemos/acme') return exists ? { ok: true, status: 200, json: { id: 5, html_url: 'https://github.com/scdemos/acme' } } : { ok: false, status: 404, json: {} };
+    if (m === 'GET' && path === '/repos/scdemos/acme') return exists ? { ok: true, status: 200, json: { id: 5, html_url: 'https://github.com/scdemos/acme', description: 'Customer demo: acme (requested by a@adobe.com)' } } : { ok: false, status: 404, json: {} };
     if (path === '/repos/scdemos/demo/generate') return { ok: true, status: 201, json: { id: 9, html_url: 'https://github.com/scdemos/acme' } };
     if (path.endsWith('/git/ref/heads/main')) { refChecks += 1; return { ok: refChecks >= readyAfter, status: refChecks >= readyAfter ? 200 : 404 }; }
     if (path.startsWith('/user/installations?')) return { ok: true, status: 200, json: { installations: installs } };

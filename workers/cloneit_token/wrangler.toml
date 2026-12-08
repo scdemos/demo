@@ -1,5 +1,5 @@
 name = "demo-cloneit-token"
-main = "index.js"
+main = "worker.js"
 compatibility_date = "2026-02-16"
 account_id = "ac7ee4615628005dc5ba0a22f0aae2a6"
 
@@ -29,6 +29,16 @@ CODE_SYNC_INSTALLATION_ID = "180300339"   # AEM Code Sync on scdemos (org settin
 #   authorize for SSO if enforced; + delete_repo for Demo Admin's clone delete). Without it the
 #   standalone lane is disabled and only repoless clones are offered.
 
+# Clone jobs (POST /clones): one CloneJob Durable Object per site name runs the clone and keeps its status.
+# Branch Previews get their own namespace automatically (the binding is repeated under [previews]).
+[[durable_objects.bindings]]
+name = "CLONE_JOB"
+class_name = "CloneJob"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CloneJob"]
+
 # Branch Previews (`wrangler preview`, run by .github/workflows/preview-cloneit-token.yaml) don't inherit [vars]:
 # keep these in sync with [vars]. SITE_PREFIX limits a Preview to ci-* sites. Previews get production's secrets
 # from the Preview base config (wrangler preview base-config secret put …).
@@ -43,6 +53,10 @@ GITHUB_TEAM = "sc-team"
 PROTECTED_SITES = ""
 CODE_SYNC_INSTALLATION_ID = "180300339"
 SITE_PREFIX = "ci-"
+
+[[previews.durable_objects.bindings]]
+name = "CLONE_JOB"
+class_name = "CloneJob"
 
 [observability.logs]
 enabled = true

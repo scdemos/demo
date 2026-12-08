@@ -12,7 +12,8 @@ registry (`da.live/#/scdemos/demo-registry`, sheet `demos.json`).
 
 ## What It Does
 
-CloneIt creates the new demo by (code sync runs before publishing):
+The worker does the whole clone (`POST /clones`, see [Clone API](#clone-api)); this page starts it and shows its
+progress, so a clone keeps going if you close the tab. The steps (code sync runs before publishing):
 
 0. **Repository** – the worker creates `scdemos/{site}` from the template repo, adds it to AEM Code Sync and grants access; CloneIt then runs a full code sync and waits until code is served.
 2. **Copying DA config** – Fetches every sheet of the template's DA config (library, apps, skills, mcp-servers, prompts, flags, …) via [DA Config GET](https://opensource.adobe.com/da-admin/#tag/Config/operation/getConfig), rewrites template references to the new site, sets `publish-workflow-config` to one `/*` rule with **you** as approver, and creates it via [DA Config POST](https://opensource.adobe.com/da-admin/#tag/Config/operation/createConfig). Skipped if baseline has no config.
@@ -51,7 +52,7 @@ All CloneIt files live under the project’s `tools/cloneit/` folder:
 | File | Role |
 |------|------|
 | `cloneit.html` | Single-page UI: header, config card (optional customer site, site name, GitHub user), progress, result (with AI handoff), bulk modal, help modal, toast |
-| `cloneit.js` | Constants, DA_SDK org-config fetch, validation, worker proxy calls, clone flow, event wiring, init |
+| `cloneit.js` | Constants, DA_SDK token, validation, starting the clone in the worker and showing its status, result, event wiring, init |
 | `cloneit.css` | Styles (no preprocessor). Scoped by section/component class names. |
 | `README.md` | This documentation |
 
@@ -67,7 +68,39 @@ All CloneIt files live under the project’s `tools/cloneit/` folder:
 
 ---
 
+## Clone API
+
+Any app whose users sign in with Adobe IMS can create a demo the way CloneIt does (CloneIt uses exactly this).
+Base URL: `https://demo.bbird.live/cloneit/`. Every call sends the user's IMS access token
+(`Authorization: Bearer …`); the token's client id must be in the worker's `IMS_CLIENT_IDS` (DA's `darkalley`
+today: add another app's client id there) and the user's email in `ALLOWED_EMAIL_DOMAINS`. Browsers need their
+origin in `ALLOWED_ORIGINS`; server-side callers send no `Origin`.
+
+- `POST /clones` with `{ "site": "acme", "githubUser": "octocat", "customerSite": "https://www.acme.com" }`
+  (`customerSite` optional) checks the name, the GitHub user's team membership and starts the clone:
+  `202` with its status. Errors are `{ "error": "<code>" }`: `400` `invalid_site_name`, `site_name_is_template`,
+  `site_name_reserved`, `github_user_required`, `invalid_customer_site`; `403` `github_user_not_in_team_<team>`
+  (sign up with the Access App); `409` `site_exists`, `da_folder_exists`, `clone_in_progress` (with `job`).
+  Starting again after a failed run of yours resumes it with the same name.
+- `GET /clones/<site>` returns the status of your clone (`404` for anyone else's). Poll it every few seconds:
+
+```json
+{ "site": "acme", "status": "running", "phase": "copy", "percent": 31, "message": "en/index.html",
+  "count": "112 / 310", "recent": ["…last 20 progress lines…"], "lines": 140, "requester": "sc@adobe.com" }
+```
+
+`status` ends as `done` with `result` (`previewUrl`, `liveUrl`, `daUrl`, `repoUrl`, `codeSynced`,
+`daConfigCopied`, `queryIndex`, `publish` `{ previewed, published, failed }` or `{ error }`, `copyFailed`,
+`permissions`, `contentPaths`), or `failed` with `error` (`code_sync_not_added`, `no_content`,
+`repo_exists_not_a_demo`, `repo_owned_by_someone_else`, …) and `details`.
+
+The clone runs in a Durable Object per site name (`CloneJob`, `workers/cloneit_token/clone-job.js`), one slice per
+alarm, with retries. The steps are in `clone.js`; every call to AEM goes through `platform.js` (Admin API and DA
+today), so Helix 6 (`api.aem.live`, Source Bus) can be added there without changing the steps.
+
 ## APIs Used
+
+The worker makes these calls during a clone, with the technical account:
 
 | API | Endpoint | Purpose |
 |-----|----------|---------|
@@ -83,10 +116,11 @@ All CloneIt files live under the project’s `tools/cloneit/` folder:
 | AEM Admin | `POST /preview|live/scdemos/{site}/main/*`, `GET /job/…/details` | Bulk preview + publish of every copied path |
 | DA Admin | `GET/POST /source/scdemos/demo-registry/demos.json` | Registry row (best effort) |
 | CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
+| CloneIt worker | `POST …/clones`, `GET …/clones/<site>` | Starts a clone and reports its progress (see [Clone API](#clone-api)) |
 | CloneIt worker | `POST …/standalone` | Own repo: create `scdemos/<site>` from `TEMPLATE_REPO`, add it to the AEM Code Sync installation (auto-discovered), make the requester's GitHub user admin, grant `GITHUB_TEAM` push (if set) |
 | CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the existing `write` rows for `CONFIG` and `/<template>/+**` (skipped when those rows don't exist). Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
 | CloneIt worker | `POST …/` | Readiness ping (the technical account's token never leaves the worker) |
-| CloneIt worker | `POST …/cloneprocess` | **Helix + DA Admin** clone calls — worker adds the technical account's token and forwards to allowlisted paths only (`/config/{org}/sites/…` and `/code|preview|live|job|status/{org}/{site}/…` on Helix; `/list|copy|source/{org}/…` and site configs `/config/{org}/{site}` on DA; never the org config `/config/{org}/`, which holds the permissions sheet). The browser never stores an API token for those requests. |
+| CloneIt worker | `POST …/cloneprocess` | No longer used by CloneIt (kept for older pages). **Helix + DA Admin** calls — worker adds the technical account's token and forwards to allowlisted paths only (`/config/{org}/sites/…` and `/code|preview|live|job|status/{org}/{site}/…` on Helix; `/list|copy|source/{org}/…` and site configs `/config/{org}/{site}` on DA; never the org config `/config/{org}/`, which holds the permissions sheet). The browser never stores an API token for those requests. |
 
 ## Authentication
 

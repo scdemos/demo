@@ -1,9 +1,9 @@
 /* eslint-disable no-console */
 
-// CloneIt: create a demo (init → cloneSite → worker). Every demo gets its own repo scdemos/<site>
-// (created by the worker from scdemos/demo and added to AEM Code Sync) and its own DA folder with the
-// demo content, config and index, previewed and published. Customizing it with the customer-demo AI
-// skill is an optional next step.
+// CloneIt: create a demo. The worker does the whole clone (POST /clones, see workers/cloneit_token/clone.js):
+// its own repo scdemos/<site> (created from scdemos/demo and added to AEM Code Sync) and its own DA folder
+// with the demo content, config and index, previewed and published. This page starts it and shows its
+// progress (GET /clones/<site>). Customizing it with the customer-demo AI skill is an optional next step.
 
 const ORG = 'scdemos';
 const CODE_OWNER = 'scdemos';
@@ -23,8 +23,6 @@ const CLONEIT_WORKER_URL = resolveWorkerUrl();
 const BASELINE_SITE = 'demo';
 const GH_USER_KEY = 'cloneit.githubUser';
 const GH_USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
-const REGISTRY = { site: 'demo-registry', path: 'demos.json' };
-const CLONEIT_WORKER_ERROR_SOURCE = 'cloneit-worker';
 
 const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 
@@ -33,22 +31,6 @@ const UI = {
   toastSdkFailed:
     'Sign in to Document Authoring and open CloneIt from DA, then refresh.',
   toastReady: 'CloneIt is ready. Enter a site name and your GitHub username to start.',
-};
-
-// Paths must stay aligned with workers/cloneit_token isAllowedProxyPath().
-const Paths = {
-  helixSiteJson: (site) => `/config/${ORG}/sites/${site}.json`,
-  helixQueryYaml: (site) => `/config/${ORG}/sites/${site}/content/query.yaml`,
-  daList: (repo, basePath = '') => {
-    const part = basePath ? (basePath.startsWith('/') ? basePath : `/${basePath}`) : '';
-    return `/list/${ORG}/${repo}${part}`;
-  },
-  daConfig: (org, repo) => `/config/${org}/${repo}`,
-  daCopyFromBaseline: (baselineSite, sourcePath) => `/copy/${ORG}/${baselineSite}/${sourcePath}`,
-  daSource: (site, cleanPath) => `/source/${ORG}/${site}/${cleanPath}`,
-  helixCode: (site, path = '*') => `/code/${ORG}/${site}/main/${path}`,
-  helixBulk: (topic, site) => `/${topic}/${ORG}/${site}/main/*`,
-  helixJob: (site, topic, job) => `/job/${ORG}/${site}/main/${topic}/${job}/details`,
 };
 
 /** The worker requires the caller's own IMS token (from the DA SDK) on every request. */
@@ -64,37 +46,6 @@ async function ensureWorkerReady() {
   }
   app.userEmail = data.email || '';
   app.standaloneAvailable = !!data.standalone;
-}
-
-function utf8ToBase64(str) {
-  const bytes = new TextEncoder().encode(str);
-  let binary = '';
-  bytes.forEach((b) => { binary += String.fromCharCode(b); });
-  return btoa(binary);
-}
-
-async function cloneitProcessFetch(kind, path, opts = {}) {
-  const response = await fetch(`${CLONEIT_WORKER_URL}cloneprocess`, {
-    method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      kind,
-      path,
-      method: opts.method || 'GET',
-      body: opts.body,
-      contentType: opts.contentType,
-      form: opts.form,
-      file: opts.file,
-    }),
-  });
-  const ct = response.headers.get('Content-Type') || '';
-  if (!response.ok && ct.includes('application/json')) {
-    const err = await response.clone().json().catch(() => ({}));
-    if (err?.source === CLONEIT_WORKER_ERROR_SOURCE && typeof err.error === 'string') {
-      throw new Error(err.error);
-    }
-  }
-  return response;
 }
 
 function wait(ms) {
@@ -115,9 +66,8 @@ const app = {
 
 const SITE_NAME_MAX_LENGTH = 50;
 const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job'];
-
-// the base demo's working folders; everything else (/en, /de, /media, …) is copied
-const SKIPPED_FOLDERS = new Set(['drafts', 'demo-docs']);
+const POLL_MS = 2000;
+const POLL_FAILURES = 10; // status calls in a row that may fail (e.g. a network blip) before giving up
 
 function showToast(message, type = 'info') {
   const toast = document.getElementById('toast');
@@ -460,179 +410,6 @@ function handleBulkAction() {
   openBulkAppWithUrls(app.lastClonedSite, app.contentPaths);
 }
 
-async function siteExistsInAem(siteName) {
-  const response = await cloneitProcessFetch('helix', Paths.helixSiteJson(siteName));
-  return response.ok;
-}
-
-async function folderExistsInDa(siteName) {
-  const response = await cloneitProcessFetch('da', Paths.daList(siteName));
-  if (!response.ok) return false;
-  const data = await response.json();
-  const items = Array.isArray(data) ? data : (data.sources || data.children || []);
-  return items.length > 0;
-}
-
-async function fetchBaselineConfig(baselineSite) {
-  const response = await cloneitProcessFetch('helix', Paths.helixSiteJson(baselineSite));
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to fetch baseline config: ${response.status} ${response.statusText} - ${text}`);
-  }
-  const text = await response.text();
-  if (!text.trim()) {
-    throw new Error('Baseline config returned empty response');
-  }
-  return JSON.parse(text);
-}
-
-/**
- * Final pass on the cloned site config before PUT. Strip baseline-only fields, fixups for new site, etc.
- * @param {Record<string, unknown>} config
- */
-function cleanupSiteConfig(config) {
-  if (config.sidekick && typeof config.sidekick === 'object') {
-    delete config.sidekick.previewHost;
-    delete config.sidekick.liveHost;
-  }
-}
-
-/** Rewrites strings in a JSON-able value that point at the baseline site. */
-function rewriteBaselineRefs(value, baselineSite, newSiteName) {
-  const json = JSON.stringify(value)
-    .split(`${ORG}/${baselineSite}/`).join(`${ORG}/${newSiteName}/`)
-    .split(`main--${baselineSite}--${ORG}`).join(`main--${newSiteName}--${ORG}`);
-  return JSON.parse(json);
-}
-
-/**
- * Site config for the new site: content from its DA folder, code from its own repo.
- * Roles: the requester as admin, *@adobe.com author/publish,
- * plus the template's technical accounts so automation (bulk preview/publish) keeps working.
- */
-function buildNewSiteConfig(baselineConfig, newSiteName, opts = {}) {
-  const { userEmail = '', baselineSite = '' } = opts;
-  const now = new Date().toISOString();
-  const codeRepo = newSiteName;
-  const config = {
-    version: baselineConfig.version ?? 1,
-    name: newSiteName,
-    created: now,
-    lastModified: now,
-    content: {
-      source: { type: 'markup', url: `https://content.da.live/${ORG}/${newSiteName}/` },
-    },
-    code: {
-      ...(baselineConfig.code || {}),
-      owner: CODE_OWNER,
-      repo: codeRepo,
-      source: { type: 'github', url: `https://github.com/${CODE_OWNER}/${codeRepo}` },
-    },
-  };
-
-  if (baselineConfig.sidekick && Object.keys(baselineConfig.sidekick).length > 0) {
-    config.sidekick = rewriteBaselineRefs(baselineConfig.sidekick, baselineSite, newSiteName);
-  }
-  if (baselineConfig.headers && Object.keys(baselineConfig.headers).length > 0) {
-    config.headers = { ...baselineConfig.headers };
-  }
-  if (baselineConfig.robots?.txt) {
-    // never point a demo's robots.txt at the template's sitemap host
-    config.robots = { txt: `${baselineConfig.robots.txt.replace(/^Sitemap:.*$/gim, '').trim()}\n` };
-  }
-  if (baselineConfig.public && Object.keys(baselineConfig.public).length > 0) {
-    const pub = rewriteBaselineRefs(baselineConfig.public, baselineSite, newSiteName);
-    // products come from the template's Edge Commerce catalog: keep the new site's product routing on it
-    const bus = baselineConfig.public.mixerConfig?.backends?.adobe_productbus;
-    if (bus && pub.mixerConfig?.backends?.adobe_productbus) pub.mixerConfig.backends.adobe_productbus = { ...bus };
-    // content mappings into another program's DAM are template-specific
-    delete pub.paths;
-    delete pub.xwalk;
-    config.public = pub;
-  }
-
-  const admins = new Set([userEmail].filter(Boolean));
-  const role = { admin: [...admins], author: ['*@adobe.com'], publish: ['*@adobe.com'] };
-  const baseRoles = baselineConfig.access?.admin?.role || {};
-  Object.entries(baseRoles).forEach(([name, members]) => {
-    (members || []).filter((m) => /@techacct\.adobe\.com$/i.test(m)).forEach((m) => {
-      role[name] = [...new Set([...(role[name] || []), m])];
-    });
-  });
-  if (role.admin.length) config.access = { admin: { role } };
-
-  cleanupSiteConfig(config);
-  return config;
-}
-
-async function createAemSiteConfig(newSiteName, config) {
-  let response = await cloneitProcessFetch('helix', Paths.helixSiteJson(newSiteName), {
-    method: 'PUT',
-    body: JSON.stringify(config),
-    contentType: 'application/json',
-  });
-  if (response.status === 409) {
-    // AEM Code Sync may have created a default config for the new repo already; replace it with ours
-    response = await cloneitProcessFetch('helix', Paths.helixSiteJson(newSiteName), {
-      method: 'POST',
-      body: JSON.stringify(config),
-      contentType: 'application/json',
-    });
-  }
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to create AEM site config: ${response.status} ${response.statusText} - ${text}`);
-  }
-  const text = await response.text();
-  return text.trim() ? JSON.parse(text) : {};
-}
-
-async function fetchBaselineQueryIndex(baselineSite) {
-  const response = await cloneitProcessFetch('helix', Paths.helixQueryYaml(baselineSite));
-  if (!response.ok) return null;
-  return response.text();
-}
-
-async function fetchSiteQueryIndex(siteName) {
-  const response = await cloneitProcessFetch('helix', Paths.helixQueryYaml(siteName));
-  if (!response.ok) return null;
-  const text = await response.text();
-  return text?.trim() ? text : null;
-}
-
-async function verifyQueryIndexAfterCreate(siteName, maxAttempts = 6, delayMs = 700) {
-  for (let i = 0; i < maxAttempts; i += 1) {
-    const body = await fetchSiteQueryIndex(siteName);
-    if (body != null && body.trim().length > 0) return true;
-    if (i < maxAttempts - 1) {
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
-  }
-  return false;
-}
-
-async function createQueryIndex(newSiteName, yamlContent) {
-  const path = Paths.helixQueryYaml(newSiteName);
-  let response = await cloneitProcessFetch('helix', path, {
-    method: 'PUT',
-    body: yamlContent,
-    contentType: 'text/yaml',
-  });
-  if (response.status === 409) {
-    response = await cloneitProcessFetch('helix', path, {
-      method: 'POST',
-      body: yamlContent,
-      contentType: 'text/yaml',
-    });
-  }
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    const xError = response.headers.get('x-error') || '';
-    const detail = [text, xError].filter(Boolean).join(' — ') || response.statusText;
-    throw new Error(`Failed to create query index config: ${response.status} — ${detail}`);
-  }
-}
-
 function escapeHtml(s) {
   return String(s || '')
     .replace(/&/g, '&amp;')
@@ -640,183 +417,6 @@ function escapeHtml(s) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
-
-async function fetchDaConfig(org, repo) {
-  const response = await cloneitProcessFetch('da', Paths.daConfig(org, repo));
-  if (!response.ok) return null;
-  return response.text();
-}
-
-/**
- * Rewrites every DA config sheet for the new site (same rules as the customer-demo skill's
- * da-config.mjs): baseline references → new site, and publish approvers → the requester only, so the
- * template's approvers never get emails about this demo.
- */
-function rewriteDaConfigForNewSite(configJson, newSiteName, baselineSite, userEmail = '') {
-  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const rewritten = configJson
-    .replace(new RegExp(`${esc(`${ORG}/${baselineSite}`)}(?![a-z0-9-])`, 'g'), `${ORG}/${newSiteName}`)
-    .replace(new RegExp(esc(`main--${baselineSite}--${ORG}`), 'g'), `main--${newSiteName}--${ORG}`);
-  let cfg;
-  try { cfg = JSON.parse(rewritten); } catch { return rewritten; }
-  const sheet = cfg['publish-workflow-config'];
-  if (sheet && Array.isArray(sheet.data)) {
-    sheet.data = userEmail ? [{ pattern: '/*', approvers: userEmail, cc: '', notifyonreject: 'true' }] : [];
-    sheet.total = sheet.data.length;
-    sheet.limit = sheet.data.length;
-  }
-  return JSON.stringify(cfg);
-}
-
-async function createDaConfig(org, repo, content) {
-  const response = await cloneitProcessFetch('da', Paths.daConfig(org, repo), {
-    method: 'POST',
-    form: { config: content },
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to create DA config: ${response.status} ${response.statusText} - ${text}`);
-  }
-}
-
-async function listDaFolder(basePath, baselineSite) {
-  const response = await cloneitProcessFetch('da', Paths.daList(baselineSite, basePath));
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to list DA folder: ${response.status} ${response.statusText} - ${text}`);
-  }
-  const data = await response.json();
-  return Array.isArray(data) ? data : (data.sources || []);
-}
-
-async function collectAllFilePaths(basePath, files, baselineSite) {
-  const bp = basePath === undefined || basePath === null ? '' : basePath;
-  const fileList = files || [];
-  const items = await listDaFolder(bp, baselineSite);
-  const prefix = `${ORG}/${baselineSite}`;
-
-  for (const item of items) {
-    const isFile = item.lastModified != null && (item.ext || /\.(html|json|png|jpg|jpeg|gif|svg|webp|pdf)$/i.test(item.name || ''));
-    const isFolder = !item.ext && !item.lastModified && item.name && item.name !== '.DS_Store';
-    // only top-level working folders are skipped, not e.g. /en/drafts
-    if (!bp && SKIPPED_FOLDERS.has(isFolder ? item.name : (item.name || '').replace(/\.html$/, ''))) continue;
-
-    if (isFile) {
-      const itemPath = (item.path || '').replace(/^\/+/, '');
-      const relPath = itemPath.startsWith(prefix)
-        ? itemPath.slice(prefix.length).replace(/^\/+/, '')
-        : (bp ? `${bp}/${item.name}` : (item.name || itemPath));
-      fileList.push(relPath || item.name);
-
-      if (item.ext === 'html') {
-        const hiddenFolder = `.${item.name}`;
-        const hiddenPath = bp ? `${bp}/${hiddenFolder}` : hiddenFolder;
-        let hiddenItems = [];
-        try {
-          hiddenItems = await listDaFolder(hiddenPath, baselineSite);
-        } catch {
-          hiddenItems = [];
-        }
-        if (hiddenItems.length > 0) {
-          await collectAllFilePaths(hiddenPath, fileList, baselineSite);
-        }
-      }
-    } else if (isFolder) {
-      const subPath = bp ? `${bp}/${item.name}` : item.name;
-      await collectAllFilePaths(subPath, fileList, baselineSite);
-    }
-  }
-  return fileList;
-}
-
-/**
- * Copied pages and sheets keep absolute links to the template's DA content (images in /media/, hidden
- * per-page asset folders, …). That content needs a sign-in, so the new site's preview can't load it:
- * point every such link at the new site's copy instead. Absolute links to the template's aem.page and
- * aem.live hosts are pointed at the new site's too.
- */
-async function rewriteBaselineContentRefs(sourcePath, newSiteName, baselineSite) {
-  const response = await cloneitProcessFetch('da', Paths.daSource(newSiteName, sourcePath));
-  if (!response.ok) return;
-  const original = await response.text();
-  // DA content links, and absolute links to the template's aem.page and aem.live hosts. aem.network links
-  // stay: that's where the products every demo shows live (the template's Edge Commerce catalog).
-  const rewritten = original
-    .split(`https://content.da.live/${ORG}/${baselineSite}/`).join(`https://content.da.live/${ORG}/${newSiteName}/`)
-    .replace(new RegExp(`(//[a-z0-9-]+--)${baselineSite}(--${ORG}\\.aem\\.(?:page|live)\\b)`, 'g'), `$1${newSiteName}$2`);
-  if (rewritten === original) return;
-  await createDaSource(newSiteName, sourcePath, rewritten);
-}
-
-async function copyDaFile(sourcePath, newSiteName, baselineSite) {
-  const response = await cloneitProcessFetch('da', Paths.daCopyFromBaseline(baselineSite, sourcePath), {
-    method: 'POST',
-    form: { destination: `/${ORG}/${newSiteName}/${sourcePath}` },
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to copy ${sourcePath}: ${response.status} ${response.statusText} - ${text}`);
-  }
-
-  if (/\.(html|json)$/.test(sourcePath)) {
-    await rewriteBaselineContentRefs(sourcePath, newSiteName, baselineSite);
-  }
-
-  return response;
-}
-
-async function copyDaFolder(newSiteName, baselineSite, onProgress) {
-  const files = await collectAllFilePaths('', [], baselineSite);
-  if (files.length === 0) {
-    throw new Error('No files found in baseline DA folder');
-  }
-  const copied = [];
-  const failed = [];
-
-  // one failing file shouldn't stop the rest of the site from being copied
-  for (let i = 0; i < files.length; i += 1) {
-    if (onProgress) onProgress(i + 1, files.length, files[i]);
-    try {
-      await copyDaFile(files[i], newSiteName, baselineSite);
-      copied.push(files[i]);
-    } catch (e) {
-      console.warn(e);
-      failed.push(files[i]);
-    }
-  }
-  return { copied, failed };
-}
-
-function daPathsToApiPaths(daFiles) {
-  return daFiles.map((f) => {
-    if (f.endsWith('.html')) {
-      // index.html → folder URL: "index.html" → "/", "en/index.html" → "/en/"
-      return `/${f.slice(0, -5)}`.replace(/(^|\/)index$/, '$1');
-    }
-    return `/${f}`.replace(/\/+/g, '/');
-  });
-}
-
-async function createDaSource(siteName, path, content) {
-  const cleanPath = (path.startsWith('/') ? path.slice(1) : path).replace(/\/+/g, '/');
-  const response = await cloneitProcessFetch('da', Paths.daSource(siteName, cleanPath), {
-    method: 'POST',
-    file: {
-      field: 'data',
-      filename: cleanPath.split('/').pop() || 'index.html',
-      base64: utf8ToBase64(content),
-      contentType: path.endsWith('.json') ? 'application/json' : 'text/html',
-    },
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to create DA source: ${response.status} ${response.statusText} - ${text}`);
-  }
-  return response;
-}
-
 
 async function workerPost(path, body) {
   const response = await fetch(`${CLONEIT_WORKER_URL}${path}`, {
@@ -861,130 +461,86 @@ function siteNameFromUrl(raw) {
   return slugFromName(labels[labels.length - 1] || '');
 }
 
-/** The worker creates scdemos/<site>, adds it to AEM Code Sync and makes the requester admin. */
-async function provisionRepo(siteName, githubUser) {
-  try {
-    return await workerPost('standalone', { site: siteName, githubUser });
-  } catch (e) {
-    // a demo repo from an earlier, interrupted run (e.g. Code Sync was added later by an admin): continue with it
-    if (e.status === 409 && e.message === 'repo_exists') {
-      try {
-        return await workerPost('standalone', { site: siteName, githubUser, resume: true });
-      } catch (e2) {
-        if (e2.status === 409) throw new Error(`Repository ${ORG}/${siteName} already exists and wasn't created by CloneIt. Change the site name (e.g. add -2) and try again.`);
-        throw e2;
-      }
-    }
-    if (e.status === 403 && /github_user_not_in/.test(e.message)) {
-      throw Object.assign(
-        new Error(`GitHub user "${githubUser}" isn't in the demo's GitHub group yet. Sign up with the Access App first.`),
-        { signUp: true },
-      );
-    }
-    throw e;
-  }
-}
-
-/** Full code sync (the template commit predates Code Sync membership), then wait until code is served. */
-async function waitForCodeSync(siteName, onTick) {
-  await cloneitProcessFetch('helix', Paths.helixCode(siteName), { method: 'POST' }).catch(() => {});
-  for (let i = 0; i < 40; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    const r = await cloneitProcessFetch('helix', Paths.helixCode(siteName, 'scripts/aem.js'));
-    if (r.ok) return true;
-    if (onTick) onTick(i);
-    // eslint-disable-next-line no-await-in-loop
-    await wait(3000);
-  }
-  return false;
-}
-
-/** Bulk preview (topic preview) or publish (topic publish) through the Admin API; waits for the job. */
-async function runBulkJob(siteName, topic, paths, onTick) {
-  const route = topic === 'publish' ? 'live' : 'preview';
-  const response = await cloneitProcessFetch('helix', Paths.helixBulk(route, siteName), {
-    method: 'POST',
-    body: JSON.stringify({ paths, forceUpdate: true }),
-    contentType: 'application/json',
-  });
-  if (!response.ok) throw new Error(`${route}: ${response.status} ${response.headers.get('x-error') || ''}`.trim());
-  const { job } = await response.json();
-  for (let i = 0; i < 180; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    await wait(2000);
-    // eslint-disable-next-line no-await-in-loop
-    const d = await (await cloneitProcessFetch('helix', Paths.helixJob(siteName, topic, job.name))).json().catch(() => ({}));
-    // the job reports progress while it runs (processed of total); if not, the UI shows "in bulk…"
-    if (onTick) onTick(d.progress?.processed ?? null, d.progress?.total ?? paths.length);
-    if (d.state === 'stopped') {
-      const res = d.data?.resources || [];
-      return {
-        okPaths: res.filter((x) => x.status === 200).map((x) => x.path),
-        failed: res.filter((x) => x.status !== 200).map((x) => ({ path: x.path, status: x.status })),
-      };
-    }
-  }
-  throw new Error(`${route} job did not finish in time`);
-}
-
-async function runBulkInChunks(siteName, topic, paths, onPhase) {
-  const okPaths = [];
-  const failed = [];
-  for (let i = 0; i < paths.length; i += 400) {
-    if (onPhase) onPhase(topic, i, paths.length);
-    // eslint-disable-next-line no-await-in-loop
-    const r = await runBulkJob(siteName, topic, paths.slice(i, i + 400), (processed) => {
-      if (onPhase && processed != null) onPhase(topic, i + processed, paths.length);
-    });
-    okPaths.push(...r.okPaths);
-    failed.push(...r.failed);
-  }
-  return { okPaths, failed };
-}
-
-/**
- * Preview everything (one retry for transient 5xx), then publish only what previewed. Files in hidden
- * DA attachment folders (`/.name/…`) are previewed but never published: the live tier doesn't serve them.
- */
-async function previewAndPublish(siteName, paths, onPhase) {
-  const preview = await runBulkInChunks(siteName, 'preview', paths, onPhase);
-  const transient = preview.failed.filter((f) => f.status >= 500).map((f) => f.path);
-  if (transient.length) {
-    const retry = await runBulkInChunks(siteName, 'preview', transient, onPhase);
-    preview.okPaths.push(...retry.okPaths);
-    preview.failed = [...preview.failed.filter((f) => f.status < 500), ...retry.failed];
-  }
-  const publishable = preview.okPaths.filter((p) => !/(^|\/)\.[^/]+\//.test(p));
-  const live = await runBulkInChunks(siteName, 'publish', publishable, onPhase);
-  return {
-    previewed: preview.okPaths.length,
-    published: live.okPaths.length,
-    failed: [...preview.failed.map((f) => `preview ${f.path} (${f.status})`), ...live.failed.map((f) => `publish ${f.path} (${f.status})`)],
+/** Worker error codes → what to tell the SC; `signUp` opens the Access App modal. */
+function cloneError(code, siteName, githubUser, details = {}) {
+  const rename = 'Change the site name (e.g. add -2) and try again.';
+  const messages = {
+    site_exists: `A demo named "${siteName}" already exists. ${rename}`,
+    da_folder_exists: `A DA folder "${ORG}/${siteName}" already exists. ${rename}`,
+    repo_exists_not_a_demo: `Repository ${ORG}/${siteName} already exists and wasn't created by CloneIt. ${rename}`,
+    repo_owned_by_someone_else: `Repository ${ORG}/${siteName} is someone else's demo. ${rename}`,
+    clone_in_progress: `A demo named "${siteName}" is being created by someone else right now. ${rename}`,
+    code_sync_not_added: `Repository created, but it couldn't be added to AEM Code Sync (${details.reason || 'unknown'}). Ask an scdemos admin to add ${ORG}/${siteName} to AEM Code Sync, then run CloneIt again with the same name.`,
+    no_content: `No content could be copied from ${ORG}/${BASELINE_SITE}.`,
+    standalone_not_configured: 'Demo creation isn\'t enabled yet: an admin has to set GITHUB_PROVISION_TOKEN on the worker.',
   };
+  if (/^github_user_not_in/.test(code)) {
+    return Object.assign(new Error(`GitHub user "${githubUser}" isn't in the demo's GitHub group yet. Sign up with the Access App first.`), { signUp: true });
+  }
+  if (/^name_check_failed/.test(code)) return new Error(`Couldn't check whether "${siteName}" is free (${code}). Try again in a minute.`);
+  return new Error(messages[code] || code);
 }
 
-/** Audit log: one row per created demo in DA scdemos/demo-registry/demos.json (best effort). */
-async function recordInRegistry(row) {
-  try {
-    const path = Paths.daSource(REGISTRY.site, REGISTRY.path);
-    const r = await cloneitProcessFetch('da', path);
-    let sheet = { total: 0, limit: 0, offset: 0, data: [], ':type': 'sheet' };
-    if (r.ok) {
-      const j = await r.json().catch(() => null);
-      if (Array.isArray(j?.data)) sheet = j;
-      else if (Array.isArray(j?.data?.data)) sheet = j.data;
+const PHASE_LABELS = {
+  repo: 'Repository',
+  list: 'Discovering',
+  copy: 'Copying',
+  config: 'Configuring',
+  codesync: 'Code sync',
+  permissions: 'Permissions',
+  registry: 'Permissions',
+  done: 'Done',
+};
+
+/** Shows the worker's progress; each progress line once (`lines` counts every line the job wrote). */
+function renderJob(job, shown) {
+  const label = job.phase === 'publish'
+    ? (/^Publishing/.test(job.message) ? 'Publish' : 'Preview')
+    : (PHASE_LABELS[job.phase] || job.phase);
+  const fresh = Math.min(job.recent.length, Math.max(0, job.lines - shown));
+  const lines = job.recent.slice(job.recent.length - fresh);
+  setProgress(true, job.percent, job.message, null, label, job.count || '');
+  lines.forEach((line) => setProgress(true, job.percent, job.message, line, label, job.count || ''));
+  return job.lines;
+}
+
+/** Polls the clone until it's done or failed; returns the final status. */
+async function followClone(siteName) {
+  let shown = 0;
+  let failures = 0;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop
+    await wait(POLL_MS);
+    let job = null;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await fetch(`${CLONEIT_WORKER_URL}clones/${encodeURIComponent(siteName)}`, { headers: authHeaders() });
+      // eslint-disable-next-line no-await-in-loop
+      if (res.ok) job = await res.json();
+    } catch { /* network blip: try again */ }
+    if (!job) {
+      failures += 1;
+      if (failures >= POLL_FAILURES) throw new Error('Lost contact with the CloneIt worker. The demo is still being created: reopen CloneIt and start it again with the same name to see where it is.');
+    } else {
+      failures = 0;
+      shown = renderJob(job, shown);
+      if (job.status !== 'running') return job;
     }
-    sheet.data.push(row);
-    sheet.total = sheet.data.length;
-    sheet.limit = sheet.data.length;
-    await createDaSource(REGISTRY.site, REGISTRY.path, JSON.stringify(sheet));
+  }
+}
+
+/** Starts the clone in the worker, or follows the one this SC already has running for this name. */
+async function startClone(siteName, githubUser, customerSite) {
+  try {
+    return await workerPost('clones', { site: siteName, githubUser, customerSite });
   } catch (e) {
-    console.warn('Registry write skipped:', e);
+    const job = e.data?.job;
+    if (e.message === 'clone_in_progress' && job?.requester === app.userEmail) return job;
+    throw cloneError(e.message, siteName, githubUser, e.data?.details);
   }
 }
 
 async function cloneSite(siteName, opts = {}) {
-  const baselineSite = BASELINE_SITE;
   const { githubUser = '', customerSite = '' } = opts;
   if (!app.workerReady) {
     showToast('CloneIt worker is not ready. Sign in to da.live and refresh.', 'error');
@@ -994,123 +550,27 @@ async function cloneSite(siteName, opts = {}) {
   hideResult();
   const filesEl = document.getElementById('progress-files');
   if (filesEl) filesEl.innerHTML = '';
-  let repo = null;
 
   try {
     setProgress(true, 3, 'Checking if site name is available…', null, 'Checking', '');
-    const [aemExists, daExists] = await Promise.all([siteExistsInAem(siteName), folderExistsInDa(siteName)]);
-    // second run: AEM Code Sync may have created a default config for this repo already
-    const resumable = aemExists && (await fetchBaselineConfig(siteName).catch(() => ({}))).code?.repo === siteName;
-    if (aemExists && !resumable) {
-      throw new Error(`A demo named "${siteName}" already exists. Change the site name (e.g. "${siteName}-2") and try again.`);
-    }
-    if (daExists) {
-      throw new Error(`A DA folder "${ORG}/${siteName}" already exists. Change the site name (e.g. "${siteName}-2") and try again.`);
-    }
+    const started = await startClone(siteName, githubUser, customerSite);
+    renderJob(started, 0);
+    const job = await followClone(siteName);
+    if (job.status === 'failed') throw cloneError(job.error, siteName, githubUser, job.details);
 
-    setProgress(true, 5, `Creating repository ${ORG}/${siteName}…`, null, 'Repository', '');
-    repo = await provisionRepo(siteName, githubUser);
-    (repo.steps || []).forEach((st) => setProgress(true, 8, st, `GitHub: ${st}`, 'Repository', ''));
-    if (!repo.codeSync?.added) {
-      throw new Error(`Repository created, but it couldn't be added to AEM Code Sync (${repo.codeSync?.reason}). Ask an scdemos admin to add ${ORG}/${siteName} to AEM Code Sync, then run CloneIt again with the same name.`);
-    }
-
-    setProgress(true, 15, 'Discovering files…', null, 'Discovering', '');
-    const { copied: copiedFiles, failed: copyFailed } = await copyDaFolder(siteName, baselineSite, (current, total, fileName) => {
-      const pct = 15 + Math.floor((current / total) * 35);
-      setProgress(true, pct, fileName, fileName, 'Copying', `${current} / ${total}`);
-    });
-    if (!copiedFiles.length) throw new Error(`No content could be copied from ${ORG}/${baselineSite}.`);
-
-    setProgress(true, 52, 'Copying DA config (all sheets)…', null, 'Setup', '');
-    let daConfigCopied = false;
-    const daConfigContent = await fetchDaConfig(ORG, baselineSite);
-    if (daConfigContent?.trim()) {
-      try {
-        await createDaConfig(ORG, siteName, rewriteDaConfigForNewSite(daConfigContent, siteName, baselineSite, app.userEmail));
-        daConfigCopied = true;
-      } catch (configErr) {
-        console.warn('DA config copy skipped:', configErr);
-      }
-    }
-
-    setProgress(true, 55, 'Fetching baseline config…', null, 'Configuring', '');
-    const baselineConfig = await fetchBaselineConfig(baselineSite);
-    setProgress(true, 60, 'Creating site config…', null, 'Configuring', '');
-    const newConfig = buildNewSiteConfig(baselineConfig, siteName, {
-      userEmail: app.userEmail, baselineSite,
-    });
-    await createAemSiteConfig(siteName, newConfig);
-
-    const queryIndex = { copied: false, verified: false, skippedNoBaseline: false, error: null };
-    const queryYaml = await fetchBaselineQueryIndex(baselineSite);
-    if (!queryYaml?.trim()) {
-      queryIndex.skippedNoBaseline = true;
-    } else {
-      setProgress(true, 64, 'Copying query index config…', null, 'Configuring', '');
-      try {
-        await createQueryIndex(siteName, queryYaml);
-        queryIndex.copied = true;
-        queryIndex.verified = await verifyQueryIndexAfterCreate(siteName);
-      } catch (queryErr) {
-        queryIndex.error = queryErr.message || String(queryErr);
-        console.warn('Query index copy failed:', queryErr);
-      }
-    }
-
-    setProgress(true, 68, 'Syncing code to AEM…', null, 'Code sync', '');
-    const codeSynced = await waitForCodeSync(siteName, (i) => setProgress(true, 68, `Waiting for AEM Code Sync… (${(i + 1) * 3}s)`, null, 'Code sync', ''));
-
-    const contentPaths = daPathsToApiPaths(copiedFiles);
-    let publish = null;
-    try {
-      let lastPhase = '';
-      publish = await previewAndPublish(siteName, contentPaths, (topic, done, total) => {
-        const verb = topic === 'preview' ? 'Previewing' : 'Publishing';
-        const [from, to] = topic === 'preview' ? [72, 86] : [86, 99];
-        const pct = done ? from + Math.floor((Math.min(done, total) / total) * (to - from)) : from;
-        // AEM runs these as one bulk job: show its progress when reported, otherwise just "in bulk"
-        const first = !done && lastPhase !== topic;
-        lastPhase = topic;
-        setProgress(true, pct, `${verb} ${total} pages and assets in bulk…`, first ? `${verb} in bulk (one AEM job)…` : null, topic === 'preview' ? 'Preview' : 'Publish', done ? `${Math.min(done, total)} / ${total}` : '');
-      });
-    } catch (pubErr) {
-      console.warn('Bulk preview/publish failed:', pubErr);
-      publish = { error: pubErr.message || String(pubErr) };
-    }
-
-    // write access for the requester to the demo's DA content and config (org permissions sheet)
-    setProgress(true, 99, 'Giving you edit access in DA…', null, 'Permissions', '');
-    let permissions = null;
-    try {
-      permissions = await workerPost('permissions', { site: siteName });
-    } catch (permErr) {
-      console.warn('Permissions not added:', permErr);
-      permissions = { error: permErr.message || String(permErr) };
-    }
-
-    await recordInRegistry({
-      date: new Date().toISOString(),
-      site: siteName,
-      template: baselineSite,
-      customer: customerSite,
-      requester: app.userEmail,
-      repo: `https://github.com/${ORG}/${siteName}`,
-    });
-
+    const r = job.result;
     setProgress(true, 100, 'Done', null, 'Done', '');
     showResult(true, siteName, null, {
-      codeConfig: newConfig.code,
-      contentPaths,
-      daConfigCopied,
-      queryIndex,
-      baselineSite,
-      repo,
-      codeSynced,
-      publish,
-      customerSite,
-      copyFailed,
-      permissions,
+      codeConfig: { owner: CODE_OWNER, repo: siteName },
+      contentPaths: r.contentPaths || [],
+      daConfigCopied: r.daConfigCopied,
+      queryIndex: r.queryIndex || {},
+      baselineSite: BASELINE_SITE,
+      codeSynced: r.codeSynced,
+      publish: r.publish,
+      customerSite: r.customerSite || customerSite,
+      copyFailed: r.copyFailed || [],
+      permissions: r.permissions,
     });
     showToast(`Site ${siteName} created successfully!`, 'success');
   } catch (error) {

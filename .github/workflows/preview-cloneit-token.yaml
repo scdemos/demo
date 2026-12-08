@@ -36,7 +36,7 @@ jobs:
           node-version: 24
       - name: Worker tests
         if: github.event_name == 'push'
-        run: for file in *.test.mjs; do node "$file" || exit 1; done
+        run: npm ci --no-audit --no-fund && npm test
       - name: Preview name
         id: name
         env:
