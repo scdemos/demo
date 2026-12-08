@@ -347,6 +347,8 @@ along the way" below.
   needs a comments store for Helix 6 and an ID that survives renames: nx2 renames by copy + delete,
   which assigns a new `doc-id`. A path-based ID would lose comments on rename and could attach old
   comments to a recreated page. [da-live#1780](https://github.com/adobe/da-live/issues/1780) is open.
+  Until then, [da-live#1846](https://github.com/adobe/da-live/pull/1846) (open, `cmtnoid`) hides comments
+  on documents without an ID, with no message.
 
 ---
 
