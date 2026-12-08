@@ -2,16 +2,18 @@
 // The job runs in slices (CloneJob, a Durable Object, runs one slice per alarm and stores the state between
 // them), so it keeps going when the caller goes away and every slice stays small. Every slice can run again
 // after a failure: copies, config writes and bulk jobs are safe to repeat.
-// Phases: repo → list → copy → config → codesync → publish → permissions → registry → done.
+// Phases: repo → config → list → copy → codesync → publish → permissions → registry → done. Code sync starts
+// with the config and runs while the content is copied; files are listed and copied several at a time.
 // It talks to AEM only through deps.platform (platform.js), never with URLs, so it doesn't change when a
 // site moves to Helix 6.
 
-const LIST_PER_SLICE = 25; // DA folder listings per slice
-const COPY_PER_SLICE = 20; // files per slice (up to 3 calls each)
+const LIST_PER_SLICE = 40; // DA folder listings per slice
+const COPY_PER_SLICE = 48; // files per slice (up to 3 calls each)
+const PARALLEL = 8; // listings or file copies at a time
 const BULK_CHUNK = 400; // paths per bulk preview/publish job
 const BULK_POLLS = 180; // job polls, 2s apart
 const CODE_SYNC_TRIES = 40; // code checks, 3s apart
-const RECENT = 20; // progress lines kept for the status
+const RECENT = 60; // progress lines kept for the status (more than a copy slice)
 const SKIPPED_FOLDERS = new Set(['drafts', 'demo-docs']); // the template's working folders
 const REGISTRY = { site: 'demo-registry', path: 'demos.json' };
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -19,6 +21,21 @@ const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'st
 
 const codeError = (code, status = 400, extra = {}) => Object.assign(new Error(code), { code, status, ...extra });
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Runs fn on every item, at most `limit` at a time; results in item order. */
+async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      results[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 /* ---------- input ---------- */
 
@@ -170,13 +187,14 @@ export function daPathsToApiPaths(files) {
 /* ---------- job ---------- */
 
 export function newJob({
-  site, githubUser, customerSite = '', email,
+  site, githubUser, customerSite = '', email, publish = true,
 }, now = Date.now()) {
   return {
     site,
     githubUser,
     customerSite,
     email,
+    publish,
     status: 'running',
     phase: 'repo',
     percent: 3,
@@ -204,6 +222,7 @@ export function publicView(job) {
     lines: job.lines || 0,
     requester: job.email,
     customerSite: job.customerSite,
+    publish: job.publish !== false,
     startedAt: job.startedAt,
     updatedAt: job.updatedAt,
   };
@@ -245,9 +264,8 @@ async function phaseRepo(job, deps) {
     throw codeError('code_sync_not_added', 502, { final: true, details: { reason: repo.codeSync?.reason || '' } });
   }
   job.result.repoUrl = repo.repoUrl;
-  job.list = { queue: [{ path: '' }], files: [] };
-  progress(job, 15, 'Discovering files');
-  return next(job, 'list');
+  progress(job, 10, 'Copying the DA config');
+  return next(job, 'config');
 }
 
 /* ----- list ----- */
@@ -255,17 +273,19 @@ async function phaseRepo(job, deps) {
 async function phaseList(job, deps) {
   const { list } = job;
   const prefix = `${deps.org}/${deps.template}`;
-  for (let n = 0; n < LIST_PER_SLICE && list.queue.length; n += 1) {
-    const { path: bp, optional } = list.queue[0];
-    let items;
+  const batch = list.queue.slice(0, LIST_PER_SLICE);
+  const listings = await mapLimit(batch, PARALLEL, async ({ path: bp, optional }) => {
     try {
-      items = await deps.platform.listContent(deps.template, bp);
+      return await deps.platform.listContent(deps.template, bp);
     } catch (e) {
       // a page's hidden asset folder (".name") may not exist
       if (!optional) throw e;
-      items = [];
+      return [];
     }
-    items.forEach((item) => {
+  });
+  list.queue = list.queue.slice(batch.length);
+  batch.forEach(({ path: bp }, n) => {
+    listings[n].forEach((item) => {
       const isFile = item.lastModified != null && (item.ext || /\.(html|json|png|jpg|jpeg|gif|svg|webp|pdf)$/i.test(item.name || ''));
       const isFolder = !item.ext && !item.lastModified && item.name && item.name !== '.DS_Store';
       // only the template's top-level working folders are skipped, not e.g. /en/drafts
@@ -282,8 +302,7 @@ async function phaseList(job, deps) {
         list.queue.push({ path: bp ? `${bp}/${item.name}` : item.name });
       }
     });
-    list.queue.shift();
-  }
+  });
   progress(job, 15, 'Discovering files', `${list.files.length} found`);
   if (list.queue.length) return 0;
   if (!list.files.length) throw codeError('no_content', 502, { final: true });
@@ -315,27 +334,25 @@ async function phaseCopy(job, deps) {
     fromBase: deps.platform.contentBase(deps.template),
     toBase: deps.platform.contentBase(job.site),
   };
-  const end = Math.min(copy.index + COPY_PER_SLICE, copy.files.length);
-  for (let i = copy.index; i < end; i += 1) {
-    const file = copy.files[i];
-    // one failing file shouldn't stop the rest of the site from being copied
-    try {
-      await copyFile(file, deps, ctx);
-      if (!copy.copied.includes(file)) copy.copied.push(file);
-    } catch (e) {
-      deps.log?.(e.message);
-      if (!copy.failed.includes(file)) copy.failed.push(file);
-    }
-    copy.index = i + 1;
-    progress(job, 15 + Math.floor((copy.index / copy.files.length) * 35), file, `${copy.index} / ${copy.files.length}`, file);
-  }
+  const batch = copy.files.slice(copy.index, copy.index + COPY_PER_SLICE);
+  // one failing file shouldn't stop the rest of the site from being copied
+  const ok = await mapLimit(batch, PARALLEL, (file) => copyFile(file, deps, ctx).then(() => true, (e) => {
+    deps.log?.(e.message);
+    return false;
+  }));
+  batch.forEach((file, n) => {
+    const into = ok[n] ? copy.copied : copy.failed;
+    if (!into.includes(file)) into.push(file);
+    copy.index += 1;
+    progress(job, 15 + Math.floor((copy.index / copy.files.length) * 45), file, `${copy.index} / ${copy.files.length}`, file);
+  });
   if (copy.index < copy.files.length) return 0;
   if (!copy.copied.length) throw codeError('no_content', 502, { final: true });
   job.result.copyFailed = copy.failed;
   job.result.contentPaths = daPathsToApiPaths(copy.copied);
   delete job.copy;
-  progress(job, 52, 'Copying the DA config');
-  return next(job, 'config');
+  progress(job, 62, 'Syncing code to AEM');
+  return next(job, 'codesync');
 }
 
 /* ----- config: DA config, AEM site config, query index ----- */
@@ -355,14 +372,14 @@ async function phaseConfig(job, deps) {
     if (!job.result.daConfigCopied) deps.log?.('content config not copied');
   }
 
-  progress(job, 60, 'Creating the site config');
+  progress(job, 11, 'Creating the site config');
   const base = await p.siteConfig(template);
   if (!base) throw codeError('template_config_missing', 502, { final: true });
   await p.saveSiteConfig(site, buildNewSiteConfig(base, {
     ...ctx, contentSource: p.contentSource(site), now: new Date(deps.now()),
   }));
 
-  progress(job, 64, 'Copying the query index config');
+  progress(job, 12, 'Copying the query index config');
   const queryIndex = {
     copied: false, verified: false, skippedNoBaseline: false, error: null,
   };
@@ -382,9 +399,13 @@ async function phaseConfig(job, deps) {
     }
   }
   job.result.queryIndex = queryIndex;
-  job.codesync = { started: false, tries: 0 };
-  progress(job, 68, 'Syncing code to AEM');
-  return next(job, 'codesync');
+  // a full code sync (the template commit predates the repo's Code Sync membership); it runs while the
+  // content is copied
+  await p.syncCode(site).catch(() => {});
+  job.codesync = { started: true, tries: 0 };
+  job.list = { queue: [{ path: '' }], files: [] };
+  progress(job, 15, 'Discovering files');
+  return next(job, 'list');
 }
 
 /* ----- code sync ----- */
@@ -399,11 +420,17 @@ async function phaseCodeSync(job, deps) {
   const ready = await p.codeReady(job.site);
   if (!ready && job.codesync.tries < CODE_SYNC_TRIES - 1) {
     job.codesync.tries += 1;
-    progress(job, 68, `Waiting for AEM Code Sync (${job.codesync.tries * 3}s)`);
+    progress(job, 62, `Waiting for AEM Code Sync (${job.codesync.tries * 3}s)`);
     return 3000;
   }
   job.result.codeSynced = ready;
   delete job.codesync;
+  if (job.publish === false) {
+    // the caller previews and publishes later (result.contentPaths)
+    job.result.publish = { skipped: true };
+    progress(job, 99, 'Giving you edit access in DA');
+    return next(job, 'permissions');
+  }
   job.pub = {
     stage: 'preview', paths: job.result.contentPaths, chunk: 0, job: null, polls: 0, preview: { ok: [], failed: [] },
   };
@@ -416,7 +443,7 @@ function pubProgress(job, done) {
   const { pub } = job;
   const live = pub.stage === 'publish';
   const total = pub.paths.length || 1;
-  const [from, to] = live ? [86, 99] : [72, 86];
+  const [from, to] = live ? [82, 99] : [64, 82];
   const pct = from + Math.floor((Math.min(done, total) / total) * (to - from));
   const verb = live ? 'Publishing' : 'Previewing';
   progress(job, pct, `${verb} ${pub.paths.length} pages and assets`, `${Math.min(done, total)} / ${pub.paths.length}`);

@@ -78,8 +78,10 @@ origin in `ALLOWED_ORIGINS`; server-side callers send no `Origin`.
 
 - `POST /clones` with `{ "site": "acme", "githubUser": "octocat", "customerSite": "https://www.acme.com" }`
   (`customerSite` optional) checks the name, the GitHub user's team membership and starts the clone:
-  `202` with its status. Errors are `{ "error": "<code>" }`: `400` `invalid_site_name`, `site_name_is_template`,
-  `site_name_reserved`, `github_user_required`, `invalid_customer_site`; `403` `github_user_not_in_team_<team>`
+  `202` with its status. Optional `"publish": false` skips the bulk preview and publish, which is the slowest
+  step: the clone ends once content, configs and code are in place, with `result.publish` `{ "skipped": true }`,
+  and the caller previews and publishes `result.contentPaths` when it needs to. CloneIt always publishes. Errors are `{ "error": "<code>" }`: `400` `invalid_site_name`, `site_name_is_template`,
+  `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_publish`; `403` `github_user_not_in_team_<team>`
   (sign up with the Access App); `409` `site_exists`, `da_folder_exists`, `clone_in_progress` (with `job`).
   Starting again after a failed run of yours resumes it with the same name.
 - `GET /clones/<site>` returns the status of your clone (`404` for anyone else's). Poll it every few seconds:
@@ -95,7 +97,8 @@ origin in `ALLOWED_ORIGINS`; server-side callers send no `Origin`.
 `repo_exists_not_a_demo`, `repo_owned_by_someone_else`, …) and `details`.
 
 The clone runs in a Durable Object per site name (`CloneJob`, `workers/cloneit_token/clone-job.js`), one slice per
-alarm, with retries. The steps are in `clone.js`; every call to AEM goes through `platform.js` (Admin API and DA
+alarm, with retries. The site config and DA config are created right after the repo, so code sync runs while the
+content is copied; folders are listed and files copied 8 at a time. The steps are in `clone.js`; every call to AEM goes through `platform.js` (Admin API and DA
 today), so Helix 6 (`api.aem.live`, Source Bus) can be added there without changing the steps.
 
 ## APIs Used
@@ -124,11 +127,7 @@ The worker makes these calls during a clone, with the technical account:
 
 ## Authentication
 
-- **Backward compatible:** while `LEGACY_COMPAT` is `"true"` (default), requests without an `Authorization`
-  header behave like the previous worker (`POST /` returns the technical token, `/cloneprocess` uses the old
-  allowlist), so the currently deployed CloneIt page keeps working. Set it to `"false"` once every page
-  sends a token: the old behavior gives anyone who fakes an allowed `Origin` an admin token.
-- **Who may call (new routes and new paths):** the caller's own Adobe IMS access token (the DA session,
+- **Who may call:** every route but `/products` needs the caller's own Adobe IMS access token (the DA session,
   read with `DA_SDK` and sent as `Authorization: Bearer …`). The worker validates it with IMS, accepts
   only `IMS_CLIENT_IDS` (DA = `darkalley`) and `ALLOWED_EMAIL_DOMAINS` (`adobe.com`). The `Origin`
   check is a browser convenience, not authentication (it can be spoofed outside a browser).

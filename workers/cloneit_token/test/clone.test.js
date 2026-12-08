@@ -291,16 +291,54 @@ describe('clone job', () => {
     expect(job.result.contentPaths).toHaveLength(44);
   });
 
-  it('copies at most 20 files per slice', async () => {
-    const many = Array.from({ length: 45 }, (_, i) => file(`p${i}.png`, `p${i}.png`));
+  it('copies 48 files per slice, 8 at a time', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => file(`p${i}.png`, `p${i}.png`));
     const admin = fakeAdmin({ tree: { '': many }, aemSites: { demo: BASE_CONFIG } });
+    let inFlight = 0;
+    let most = 0;
+    const slow = async (kind, path, init) => {
+      if (!path.startsWith('/copy/')) return admin.adminFetch(kind, path, init);
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => { setTimeout(r, 2); });
+      inFlight -= 1;
+      return admin.adminFetch(kind, path, init);
+    };
     const job = start();
-    const d = deps(admin);
+    const d = deps(admin, { platform: helix5({ org: ORG, adminFetch: slow }) });
     await advance(job, d); // repo
+    await advance(job, d); // config
     await advance(job, d); // list
     await advance(job, d); // copy 1
-    expect(job.recent.at(-1)).toBe('p19.png');
-    expect(job.count).toBe('20 / 45');
+    expect(job.count).toBe('48 / 100');
+    expect(job.recent.at(-1)).toBe('p47.png');
+    expect(job.lines).toBeGreaterThanOrEqual(48);
+    expect(most).toBe(8);
+  });
+
+  it('starts code sync before copying the content', async () => {
+    const admin = fakeAdmin({ tree: { '': [file('a.html', 'a.html')] }, aemSites: { demo: BASE_CONFIG } });
+    await runJob(start(), deps(admin));
+    const sync = admin.calls.indexOf('helix POST /code/scdemos/acme/main/*');
+    const firstCopy = admin.calls.findIndex((c) => c.includes('/copy/'));
+    expect(sync).toBeGreaterThan(-1);
+    expect(sync).toBeLessThan(firstCopy);
+    expect(admin.calls.filter((c) => c === 'helix POST /code/scdemos/acme/main/*')).toHaveLength(1);
+  });
+
+  it('skips preview and publish when asked to', async () => {
+    const admin = fakeAdmin({ tree: { '': [file('a.html', 'a.html')] }, aemSites: { demo: BASE_CONFIG } });
+    const job = newJob({
+      site: 'acme', githubUser: 'octo', email: 'sc@adobe.com', publish: false,
+    });
+    const d = deps(admin);
+    const { job: done } = await runJob(job, d);
+    expect(done.status).toBe('done');
+    expect(Object.keys(admin.jobs)).toHaveLength(0);
+    expect(done.result.publish).toEqual({ skipped: true });
+    expect(done.result.contentPaths).toEqual(['/a']);
+    expect(d.grantPermissions).toHaveBeenCalled();
+    expect(publicView(done).publish).toBe(false);
   });
 
   it('previews 5xx failures once more, then publishes what previewed', async () => {
@@ -358,7 +396,8 @@ describe('clone job', () => {
     const admin = fakeAdmin({ tree: { '': [] }, aemSites: { demo: BASE_CONFIG } });
     const job = start();
     const d = deps(admin);
-    await advance(job, d);
+    await advance(job, d); // repo
+    await advance(job, d); // config
     await expect(advance(job, d)).rejects.toMatchObject({ code: 'no_content' });
   });
 
@@ -366,8 +405,7 @@ describe('clone job', () => {
     const admin = fakeAdmin({ tree: TREE, aemSites: { demo: BASE_CONFIG } });
     const job = start();
     const d = deps(admin);
-    await advance(job, d);
-    await advance(job, d);
+    while (job.phase !== 'copy') await advance(job, d); // repo, config, list (a folder level per slice)
     const view = publicView(job);
     expect(view).not.toHaveProperty('copy');
     expect(view).not.toHaveProperty('githubUser');
@@ -444,11 +482,18 @@ describe('clone routes', () => {
     const res = await call(env, '/clones', { body: good });
     expect(res.status).toBe(202);
     expect(await res.json()).toMatchObject({
-      site: 'acme', status: 'running', requester: 'sc@adobe.com', customerSite: 'https://acme.com',
+      site: 'acme', status: 'running', requester: 'sc@adobe.com', customerSite: 'https://acme.com', publish: true,
     });
     const st = await call(env, '/clones/acme', { method: 'GET' });
     expect(st.status).toBe(200);
     expect((await st.json()).phase).toBe('repo');
+  });
+
+  it('takes publish: false', async () => {
+    stubNetwork();
+    const res = await call(routeEnv(), '/clones', { body: { ...good, publish: false } });
+    expect(res.status).toBe(202);
+    expect((await res.json()).publish).toBe(false);
   });
 
   it('checks the input', async () => {
@@ -459,6 +504,7 @@ describe('clone routes', () => {
     expect(await code({ ...good, site: 'Bad Name' })).toBe('invalid_site_name');
     expect(await code({ ...good, githubUser: '' })).toBe('github_user_required');
     expect(await code({ ...good, customerSite: 'not a url' })).toBe('invalid_customer_site');
+    expect(await code({ ...good, publish: 'no' })).toBe('invalid_publish');
     expect(await code({ ...good, site: 'acme' })).toBeUndefined();
   });
 
@@ -570,7 +616,7 @@ describe('clone routes', () => {
     const env = routeEnv();
     expect((await call(env, '/clones', { body: good, origin: null })).status).toBe(202);
     expect((await call(env, '/clones/acme', { method: 'GET', origin: null, tok: null })).status).toBe(403);
-    // the legacy token route still needs an allowed Origin
+    // no token: nothing, with or without an Origin
     expect((await call(env, '/', { origin: null, tok: null })).status).toBe(403);
     expect((await call(env, '/clones', { body: good, origin: 'https://evil.test' })).status).toBe(403);
   });

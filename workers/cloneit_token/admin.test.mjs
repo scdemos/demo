@@ -169,7 +169,7 @@ await rejects('unknown step refused', () => deleteCloneStep({ site: 'acme', step
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const tok = (n) => `h.${b64({ client_id: 'darkalley', n })}.s`;
 const wenv = {
-  ...env, ALLOWED_ORIGINS: 'https://x.test', ADOBE_CLIENT_ID: 'a', ADOBE_CLIENT_SECRET: 'b', LEGACY_COMPAT: 'false', GITHUB_PROVISION_TOKEN: 'gh',
+  ...env, ALLOWED_ORIGINS: 'https://x.test', ADOBE_CLIENT_ID: 'a', ADOBE_CLIENT_SECRET: 'b', GITHUB_PROVISION_TOKEN: 'gh',
 };
 const routeFetch = (actions) => async (u) => {
   const url = String(u);

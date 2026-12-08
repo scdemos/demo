@@ -1,6 +1,6 @@
 // CloneIt / Demo Creator worker.
 //   POST /whoami        → verified caller { email, standalone }
-//   POST /clones        → start a clone { site, githubUser, customerSite } (runs in CloneJob, clone.js); 202 + status
+//   POST /clones        → start a clone { site, githubUser, customerSite, publish } (runs in CloneJob, clone.js); 202 + status
 //   GET  /clones/<site> → status of the caller's clone: phase, percent, recent lines, then result or error
 //   POST /cloneprocess  → allow-listed Admin API (admin.hlx.page) / DA (admin.da.live) proxy, technical account
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
@@ -10,12 +10,10 @@
 //   POST /admin/job     → demo admins: state of a bulk job a delete step started { site, topic, name }
 //   GET  /products/<org>/<site>/…/index.json → public: a site's Edge Commerce product index, with CORS
 //   POST /              → readiness ping (never returns a token)
-// New routes require the caller's own Adobe IMS access token (Authorization: Bearer …, as provided by the
-// DA SDK), validated against IMS and restricted to ALLOWED_EMAIL_DOMAINS. CORS origin checks are a browser
-// convenience only; they are not authentication. Callers with a token and no Origin (servers) are let through.
-// LEGACY_COMPAT (default on): requests WITHOUT an Authorization header behave exactly like the previous
-// CloneIt worker (POST / returns the technical token, /cloneprocess limited to the old allowlist), so the
-// currently deployed CloneIt page keeps working. Set LEGACY_COMPAT = "false" once every page sends a token.
+// Every route but /products requires the caller's own Adobe IMS access token (Authorization: Bearer …, as
+// provided by the DA SDK), validated against IMS and restricted to ALLOWED_EMAIL_DOMAINS. CORS origin checks
+// are a browser convenience only; they are not authentication. Callers with a token and no Origin (servers)
+// are let through. The technical account's token never leaves the worker.
 
 import {
   assertDemoAdmin, listClones, deleteCloneStep, jobState, outsidePrefix,
@@ -98,12 +96,12 @@ function isSafePath(path) {
 }
 
 // Allowlist — keep in sync with tools/cloneit/cloneit.js Paths.
-export function isAllowedProxyPath(kind, path, org, legacy = false) {
+export function isAllowedProxyPath(kind, path, org) {
   if (!isSafePath(path)) return false;
   const esc = org.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (kind === 'helix') {
     return new RegExp(`^/config/${esc}/sites/`).test(path)
-      || (!legacy && new RegExp(`^/(code|preview|live|job|status)/${esc}/[a-z0-9-]+/`).test(path));
+      || new RegExp(`^/(code|preview|live|job|status)/${esc}/[a-z0-9-]+/`).test(path);
   }
   if (kind === 'da') {
     // site configs only: the org config (/config/<org>/) holds the permissions sheet, which only /permissions writes
@@ -177,7 +175,7 @@ async function generateToken(env) {
   return cachedToken;
 }
 
-async function proxyToAdmin(request, env, cors, legacy = false) {
+async function proxyToAdmin(request, env, cors) {
   let payload;
   try { payload = await request.json(); } catch { return workerErr(cors, 'Invalid JSON body', 400); }
 
@@ -187,7 +185,7 @@ async function proxyToAdmin(request, env, cors, legacy = false) {
   const org = env.ORG || DEFAULT_ORG;
   if (!kind) return workerErr(cors, 'Invalid kind (use helix or da)', 400);
   if (!['GET', 'PUT', 'POST'].includes(method)) return workerErr(cors, 'Invalid method', 400);
-  if (!isAllowedProxyPath(kind, targetPath, org, legacy)) return workerErr(cors, 'Path not allowed', 400);
+  if (!isAllowedProxyPath(kind, targetPath, org)) return workerErr(cors, 'Path not allowed', 400);
 
   const hasBody = payload.body != null && payload.body !== '';
   const hasForm = !!(payload.form && typeof payload.form === 'object');
@@ -476,6 +474,9 @@ async function startClone(request, env, user, cors) {
   if (nameError) return workerErr(cors, nameError, 400);
   if (!GH_USER_RE.test(githubUser)) return workerErr(cors, 'github_user_required', 400);
   if (customerRaw && !customerSite) return workerErr(cors, 'invalid_customer_site', 400);
+  // optional: false skips preview and publish (faster; the caller publishes result.contentPaths itself)
+  if (body.publish !== undefined && typeof body.publish !== 'boolean') return workerErr(cors, 'invalid_publish', 400);
+  const publish = body.publish !== false;
 
   const stub = env.CLONE_JOB.getByName(site);
   const previous = await stub.status();
@@ -500,7 +501,7 @@ async function startClone(request, env, user, cors) {
   }
 
   const { conflict, job } = await stub.start({
-    site, githubUser, customerSite, email: user.email,
+    site, githubUser, customerSite, email: user.email, publish,
   });
   if (conflict) return workerErr(cors, 'clone_in_progress', 409, job.requester === user.email ? { job } : {});
   console.log(JSON.stringify({ clone: site, requester: user.email, started: true }));
@@ -531,17 +532,6 @@ export default {
     if (request.method !== 'POST' && !isStatus) return new Response('Method not allowed', { status: 405, headers: cors });
     if (!isOriginAllowed(request, env)) return workerErr(cors, 'origin_not_allowed', 403);
     if (!env.ADOBE_CLIENT_ID || !env.ADOBE_CLIENT_SECRET) return workerErr(cors, 'Worker not configured', 500);
-
-    // previous CloneIt page (no Authorization header): unchanged behavior while LEGACY_COMPAT is on
-    if (!request.headers.get('Authorization') && env.LEGACY_COMPAT !== 'false' && ['/', '/cloneprocess'].includes(pathname)) {
-      try {
-        if (pathname === '/cloneprocess') return await proxyToAdmin(request, env, cors, true);
-        const token = await generateToken(env);
-        return jsonResponse(cors, { access_token: token, expires_in: Math.max(0, Math.floor((cachedExpiry - Date.now()) / 1000)) });
-      } catch (err) {
-        return workerErr(cors, err.message || String(err), 502);
-      }
-    }
 
     let user;
     try {

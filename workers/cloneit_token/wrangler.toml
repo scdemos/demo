@@ -6,12 +6,10 @@ account_id = "ac7ee4615628005dc5ba0a22f0aae2a6"
 [vars]
 # Match Worker route path: e.g. demo.bbird.live/cloneit/* → PATH_PREFIX = "cloneit". Omit for *.workers.dev only.
 PATH_PREFIX = "cloneit"
-# Origins allowed for POST /cloneprocess and POST / (IMS ping + Admin API forwarding).
-# Include the origin that serves CloneIt (e.g. https://demo.bbird.live if the tool is hosted there).
+# Origins of the pages that call the worker from a browser (CloneIt, Demo Admin, other apps). Every call also
+# needs the user's IMS token; servers send no Origin.
 ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live"
 
-# Previous CloneIt page (no token) keeps working until this is set to "false".
-LEGACY_COMPAT = "true"
 # New routes: callers must present their own Adobe IMS token (DA session); only these email domains are allowed.
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
 # IMS client ids whose user tokens are accepted (DA = darkalley).
@@ -45,7 +43,6 @@ new_sqlite_classes = ["CloneJob"]
 [previews.vars]
 PATH_PREFIX = "cloneit"
 ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live"
-LEGACY_COMPAT = "true"
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
 IMS_CLIENT_IDS = "darkalley"
 TEMPLATE_REPO = "scdemos/demo"
