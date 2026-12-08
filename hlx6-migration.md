@@ -239,7 +239,7 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   preflight still fails with `Failed to fetch`: folder crawls (a new URL per call) and calls with
   `cache: 'no-store'` (Chrome then skips its preflight cache). Calls without `Authorization` and repeated
   calls to a URL whose preflight Chrome cached (up to 2 h) see the 429. Preflights count against the
-  10/s, and `x-ratelimit-*` on 200s isn't exposed. Tested Dec 3 and Dec 8.
+  10/s. Since later on Dec 8 every response exposes `x-ratelimit-limit` and `x-ratelimit-rate`. Tested Dec 3 and Dec 8.
   [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open). The fragment picker and the
   prepared fixes for the media library, translations, EW chat, clone it, the request publish inbox and MSM
   pace their requests (about 8 starts/s per tab); none of them waits for `retry-after` yet. The schema
