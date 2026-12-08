@@ -445,6 +445,9 @@ async function startClone(request, env, user, cors) {
     if (!allowed.some((t) => t.site === started)) return workerErr(cors, 'unknown_template', 400);
     template = started;
   }
+  // a run again keeps the paths its first run left out (jobs from before the skip column had none)
+  const retry = own && previous.action !== 'delete' && previous.status === 'failed';
+  const skip = retry ? (previous.skip || []) : allowed.find((t) => t.site === template).skip;
   // only the requester sees their job (and can follow it from here)
   // only those who may see a job get it back (decided on the job returned, which may be someone else's)
   const inProgress = (job) => workerErr(cors, `${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409, maySee(job, user.email) ? { job } : {});
@@ -466,7 +469,7 @@ async function startClone(request, env, user, cors) {
   }
 
   const { conflict, job } = await stub.start({
-    site, githubUser, customerSite, email: user.email, publish, template,
+    site, githubUser, customerSite, email: user.email, publish, template, skip,
   });
   if (conflict) return inProgress(job);
   console.log(JSON.stringify({ clone: site, requester: user.email, started: true }));

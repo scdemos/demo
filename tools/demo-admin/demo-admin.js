@@ -6,6 +6,7 @@ const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const DA = 'https://admin.da.live';
 const HELIX = 'https://admin.hlx.page';
 const ORG = 'scdemos';
+const demosCount = (n) => `${n} ${n === 1 ? 'demo' : 'demos'}`;
 // Backup and reset work on one template site at a time (useTemplate). Org-wide admin files live in
 // demo-registry (admins only), each template's backup in its own folder there.
 let SITE = '';
@@ -1025,7 +1026,7 @@ async function loadClones() {
     });
     table.tBodies[0].replaceChildren(...rows);
     table.hidden = !rows.length;
-    status.textContent = rows.length ? `${rows.length} demos` : 'No CloneIt demos.';
+    status.textContent = rows.length ? demosCount(rows.length) : 'No CloneIt demos.';
     $('clones-count').textContent = rows.length || '';
     filterClones();
   } catch (e) {
@@ -1043,7 +1044,7 @@ function filterClones() {
     tr.hidden = !!query && !text.includes(query);
   });
   const shown = rows.filter((tr) => !tr.hidden).length;
-  if (rows.length) $('clones-status').textContent = query ? `${shown} of ${rows.length} demos` : `${rows.length} demos`;
+  if (rows.length) $('clones-status').textContent = query ? `${shown} of ${demosCount(rows.length)}` : demosCount(rows.length);
 }
 
 /** Tabs: Template sites and CloneIt demos (arrow keys move between them, as in a tab list). */

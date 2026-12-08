@@ -1,4 +1,5 @@
-// The sites CloneIt can clone from: a DA sheet, one row per template site (site, title, description, status).
+// The sites CloneIt can clone from: a DA sheet, one row per template site (site, title, description, status,
+// skip). Skip lists the template's paths a clone leaves out, comma-separated (e.g. "/de, /en/internal").
 // Only Demo Admins can write it (demo-registry), since it decides what may be copied. Status "test" keeps a
 // new template to demo admins until it's ready; blank or "live" is for everyone. The first live row is the
 // default template; every row, test or live, is protected from being overwritten, cloned over or deleted.
@@ -6,6 +7,14 @@
 export const TEMPLATES = { site: 'demo-registry', path: 'templates.json' };
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CACHE_MS = 60 * 1000;
+const SKIP_RE = /^[a-z0-9._-]+(?:\/[a-z0-9._-]+)*$/;
+
+/** The paths of a skip cell ("/de, /en/internal/"), as paths relative to the template ("de", "en/internal"). */
+export function parseSkip(cell) {
+  return [...new Set(String(cell || '').split(/[,\n]/)
+    .map((p) => p.trim().toLowerCase().replace(/^\/+|\/+$/g, '').replace(/\.html$/, ''))
+    .filter((p) => SKIP_RE.test(p) && !p.split('/').some((part) => /^\.+$/.test(part))))];
+}
 
 let cache = null; // { at, templates }
 
@@ -24,6 +33,7 @@ export function parseTemplates(text) {
     seen.add(site);
     return [{
       site, title: get('title') || site, description: get('description'), status: get('status').toLowerCase() === 'test' ? 'test' : 'live',
+      skip: parseSkip(get('skip')),
     }];
   });
 }

@@ -295,6 +295,16 @@ describe('clone job', () => {
     expect(job.result.contentPaths).toContain('/en/');
   });
 
+  it("leaves out the paths in the template's skip column, from the template's root", async () => {
+    const admin = fakeAdmin({ tree: TREE, aemSites: { demo: BASE_CONFIG } });
+    const { job } = await runJob(start(), deps(admin, { skip: ['en/drafts', 'nav', 'drafts/none', 'en/products.json', 'media/logo.png'] }));
+    expect(job.status).toBe('done');
+    const copied = admin.calls.filter((c) => c.includes('/copy/')).map((c) => c.split('/copy/scdemos/demo/')[1]);
+    // drafts and demo-docs are always skipped; the rest by this template's list: a folder, a page (no .html),
+    // a sheet and an asset (with their extension)
+    expect(copied.sort()).toEqual(['.index/a.png', 'en/index.html', 'index.html']);
+  });
+
   it("previews the redirects sheet's sources too, so its redirects work on preview", async () => {
     const tree = { '': [file('redirects.json', 'redirects.json'), folder('en')], en: [file('index.html', 'en/index.html')] };
     const sheet = { total: 2, data: [{ source: '/', destination: '/en/' }, { source: '/access', destination: 'https://da.live/x' }] };

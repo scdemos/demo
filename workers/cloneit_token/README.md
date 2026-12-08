@@ -24,9 +24,12 @@ The calls other apps use (create, follow and delete a demo) are documented with 
 
 A demo is made from a template site: its repo `scdemos/<template>`, its DA content and config, and its AEM site
 config. The templates are the rows of the DA sheet `scdemos/demo-registry/templates` (`site`, `title`,
-`description`, `status`); only demo admins can edit it, since it decides what may be copied. The first live row
+`description`, `status`, `skip`); only demo admins can edit it, since it decides what may be copied. The first live row
 is the default. `status` `test` keeps a template to demo admins (listed and cloneable only for them); blank or
-`live` is for everyone.
+`live` is for everyone. `skip` lists the template's paths a clone leaves out, comma-separated and from the
+template's root (`/de, /en/internal, /en/old-page, /en/products.json`): a folder with everything in it, a
+page (without `.html`), or another file (with its extension). `/drafts` and
+`/demo-docs` are always left out. A clone keeps the list it started with, also when it's run again.
 Every row is protected: no demo can take its name, and it is never deleted. The worker reads the sheet with the
 technical account and keeps it for a minute.
 

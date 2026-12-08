@@ -28,6 +28,7 @@ export class CloneJob extends DurableObject {
     return {
       org,
       template,
+      skip: job.skip || [],
       platform: platformFor({ org, adminFetch }),
       provision: (args) => provisionStandalone({ ...args, template }, env, gh),
       // through the org's queue, so a delete removing other rows at the same time can't undo this (or vice versa)

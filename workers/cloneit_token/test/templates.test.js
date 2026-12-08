@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { Buffer } from 'node:buffer';
 import {
-  parseTemplates, loadTemplates, pickTemplate, resetTemplatesCache, visibleTemplates,
+  parseSkip, parseTemplates, loadTemplates, pickTemplate, resetTemplatesCache, visibleTemplates,
 } from '../templates.js';
 import { newJob, publicView } from '../clone.js';
 import worker from '../index.js';
@@ -12,20 +12,30 @@ const sheet = (rows) => JSON.stringify({
   total: rows.length, limit: rows.length, offset: 0, data: rows, ':type': 'sheet',
 });
 const DEMO = {
-  site: 'demo', title: 'Demo site', description: 'Frescopa', status: 'live',
+  site: 'demo', title: 'Demo site', description: 'Frescopa', status: 'live', skip: [],
 };
 const DEMO2 = {
-  site: 'demo2', title: 'Retail', description: '', status: 'live',
+  site: 'demo2', title: 'Retail', description: '', status: 'live', skip: [],
 };
 const DEMO3 = {
-  site: 'demo3', title: 'New one', description: '', status: 'test',
+  site: 'demo3', title: 'New one', description: '', status: 'test', skip: [],
 };
 
 describe('template sheet', () => {
+  it('reads the paths a template skips, relative to its root', () => {
+    expect(parseSkip(' /de, /en/Internal/ ,\n/fr/old.html,, /de ')).toEqual(['de', 'en/internal', 'fr/old']);
+    // not paths: the root, parent references, odd characters
+    expect(parseSkip('/, ../demo, /en/../x, /a b, /x?y')).toEqual([]);
+    expect(parseSkip(undefined)).toEqual([]);
+    // every entry counts, however long the list
+    expect(parseSkip(Array.from({ length: 80 }, (_, i) => `/en/page-${i}`).join(','))).toHaveLength(80);
+    expect(parseTemplates(sheet([{ site: 'demo', skip: '/de, /demo-docs/old' }]))[0].skip).toEqual(['de', 'demo-docs/old']);
+  });
+
   it('reads one row per template site', () => {
     expect(parseTemplates(sheet([DEMO, DEMO2, { ...DEMO3, status: ' Test ' }, { site: 'demo4', status: 'later' }]))).toEqual([
       DEMO, DEMO2, DEMO3, {
-        site: 'demo4', title: 'demo4', description: '', status: 'live',
+        site: 'demo4', title: 'demo4', description: '', status: 'live', skip: [],
       }]);
   });
   it('takes the first sheet of a multi-sheet file, any column case, and skips bad or repeated rows', () => {
@@ -36,7 +46,7 @@ describe('template sheet', () => {
       },
     });
     expect(parseTemplates(multi)).toEqual([{
-      site: 'demo', title: 'demo', description: '', status: 'live',
+      site: 'demo', title: 'demo', description: '', status: 'live', skip: [],
     }]);
   });
   it('reads nothing from something that is not a sheet', () => {
@@ -147,12 +157,25 @@ describe('template routes', () => {
     expect((await (await call(routeEnv(), '/clones', { body: good })).json()).template).toBe('demo');
     expect((await (await call(routeEnv(), '/clones', { body: { ...good, template: 'demo2' } })).json()).template).toBe('demo2');
   });
+  it("starts the clone with its template's skip list", async () => {
+    stubNetwork([{ ...DEMO, skip: '/de, /en/internal' }, DEMO2]);
+    expect((await (await call(routeEnv(), '/clones', { body: good })).json()).skip).toEqual(['de', 'en/internal']);
+    expect((await (await call(routeEnv(), '/clones', { body: { ...good, site: 'acme2', template: 'demo2' } })).json()).skip).toEqual([]);
+  });
   it('refuses a template that is not in the sheet, and every template name as a demo name', async () => {
     stubNetwork();
     const e = routeEnv();
     const err = async (body) => (await (await call(e, '/clones', { body })).json()).error;
     expect(await err({ ...good, template: 'demo9' })).toBe('unknown_template');
     expect(await err({ ...good, site: 'demo2' })).toBe('site_name_is_template');
+  });
+  it("keeps a failed clone's skip list when the requester runs it again, even if the sheet changed", async () => {
+    stubNetwork([{ ...DEMO, skip: '/de' }, DEMO2]);
+    const e = routeEnv();
+    e.CLONE_JOB.jobs.acme = { ...publicView(newJob({ ...good, email: 'sc@adobe.com', template: 'demo', skip: ['en/internal'] })), status: 'failed', phase: 'copy' };
+    const again = await call(e, '/clones', { body: good });
+    expect(again.status).toBe(202);
+    expect((await again.json()).skip).toEqual(['en/internal']);
   });
   it("keeps a failed clone's template when the requester runs it again", async () => {
     stubNetwork();

@@ -89,7 +89,7 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
   then ends with `result.publish` `{ "skipped": true }`, and the app previews and publishes `result.contentPaths`
   itself when it needs to (the demo's pages, plus the redirects sheet's source paths, so redirects work on preview).
 
-Answers `202` with the job's status (below), which names its `template`. Errors: `400` `invalid_site_name`,
+Answers `202` with the job's status (below), which names its `template` and the template paths it `skip`s. Errors: `400` `invalid_site_name`,
 `site_name_is_template` (any template's name), `unknown_template`,
 `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_publish`; `403`
 `github_user_not_in_team_<team>` with `signUpUrl`, the access page where they join (or use step 1); `409`
