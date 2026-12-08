@@ -198,7 +198,9 @@ async function run(logId, fn, { action, target }) {
 /* ---------- DA ---------- */
 
 function da(path, init = {}) {
-  return fetch(`${DA}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } });
+  // never from the browser cache: DA sends no Cache-Control, so a re-read (the operations log, backup
+  // details) could come back stale, with an old ETag that every conditional write then fails on
+  return fetch(`${DA}${path}`, { cache: 'no-store', ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } });
 }
 
 async function daList(path) {
@@ -364,6 +366,7 @@ async function logOperation(row) {
 
 function helix(path, init = {}) {
   return fetch(`${HELIX}${path}`, {
+    cache: 'no-store',
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
