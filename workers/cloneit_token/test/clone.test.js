@@ -518,7 +518,10 @@ describe('clone routes', () => {
     stubNetwork({ member: false });
     const res = await call(routeEnv(), '/clones', { body: good });
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe('github_user_not_in_team_sc-team');
+    const body = await res.json();
+    expect(body.error).toBe('github_user_not_in_team_sc-team');
+    // other apps can send the person to sign up
+    expect(body.signUpUrl).toBe('https://da.live/app/scdemos/demo/tools/access/access');
   });
 
   it('refuses a taken name', async () => {

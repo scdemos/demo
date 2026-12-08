@@ -82,7 +82,7 @@ origin in `ALLOWED_ORIGINS`; server-side callers send no `Origin`.
   step: the clone ends once content, configs and code are in place, with `result.publish` `{ "skipped": true }`,
   and the caller previews and publishes `result.contentPaths` when it needs to. CloneIt always publishes. Errors are `{ "error": "<code>" }`: `400` `invalid_site_name`, `site_name_is_template`,
   `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_publish`; `403` `github_user_not_in_team_<team>`
-  (sign up with the Access App); `409` `site_exists`, `da_folder_exists`, `clone_in_progress` (with `job`).
+  (with `signUpUrl`, the Access App where they join the team); `409` `site_exists`, `da_folder_exists`, `clone_in_progress` (with `job`).
   Starting again after a failed run of yours resumes it with the same name.
 - `GET /clones/<site>` returns the status of your clone (`404` for anyone else's). Poll it every few seconds:
 

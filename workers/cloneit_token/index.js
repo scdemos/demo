@@ -253,7 +253,11 @@ export async function assertMember(githubUser, env, gh) {
     ? await gh(`/orgs/${org}/teams/${env.GITHUB_TEAM}/memberships/${githubUser}`)
     : await gh(`/orgs/${org}/members/${githubUser}`);
   const ok = env.GITHUB_TEAM ? m.ok && m.json?.state === 'active' : m.status === 204;
-  if (!ok) throw Object.assign(new Error(`github_user_not_in_${env.GITHUB_TEAM ? `team_${env.GITHUB_TEAM}` : `org_${org}`}`), { status: 403 });
+  if (!ok) {
+    // people join the team through the Access App: tell the caller where
+    const signUpUrl = env.ACCESS_APP_URL || 'https://da.live/app/scdemos/demo/tools/access/access';
+    throw Object.assign(new Error(`github_user_not_in_${env.GITHUB_TEAM ? `team_${env.GITHUB_TEAM}` : `org_${org}`}`), { status: 403, extra: { signUpUrl } });
+  }
 }
 
 /** Creates scdemos/<site> from the template and adds it to the AEM Code Sync installation. */
@@ -273,7 +277,7 @@ export async function provisionStandalone({ site, githubUser, email, resume }, e
   try {
     await assertMember(githubUser, env, gh);
   } catch (e) {
-    throw fail(e.message, e.status);
+    throw fail(e.message, e.status, e.extra);
   }
   steps.push('membership verified');
 
