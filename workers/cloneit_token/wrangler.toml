@@ -42,9 +42,10 @@ new_sqlite_classes = ["CloneJob"]
 # from the Preview base config (wrangler preview base-config secret put …).
 [previews.vars]
 PATH_PREFIX = "cloneit"
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live"
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com"
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
-IMS_CLIENT_IDS = "darkalley"
+# livedemos.adobe.com (IMS client live-demo-system) on Previews only, to try the API as another app
+IMS_CLIENT_IDS = "darkalley,live-demo-system"
 TEMPLATE_REPO = "scdemos/demo"
 GITHUB_TEAM = "sc-team"
 PROTECTED_SITES = ""
