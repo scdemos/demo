@@ -19,23 +19,8 @@ Only emails on `ALLOWED_EMAIL_DOMAINS` (`adobe.com`, as in CloneIt) may call; an
 
 ## Use it from another app
 
-Another app (a Glass, a script) can sign people up the same way the access page does. It calls the routes
-with **the person's own** IMS token; the worker signs up whoever the token belongs to. It can't add someone else.
-
-```bash
-curl -X POST https://demo.bbird.live/access/request \
-  -H "Authorization: Bearer $IMS_TOKEN" -H "Content-Type: application/json" \
-  -d '{"githubUser":"octocat"}'
-```
-
-To let a new app in:
-
-- add its IMS client id to `IMS_CLIENT_IDS` in `wrangler.toml` (today only DA's `darkalley`);
-- if it calls from a browser, add its origin to `ALLOWED_ORIGINS`. A server sends no `Origin` and needs only the token.
-
-Errors come back as `{ error }`: `401 sign_in_required` (no token), `401 token_not_accepted` (client id not listed),
-`401 token_invalid` (expired),
-`403 user_not_allowed` (not an Adobe account), `403 origin_not_allowed` (browser origin not listed).
+Another app can sign people up with the person's own IMS token, the same way the access page does. How, and
+how to let a new app in: [`workers/API.md`](../API.md).
 
 ## What `/request` does
 

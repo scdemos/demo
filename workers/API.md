@@ -1,0 +1,125 @@
+# Demo APIs
+
+How another app (a Glass, a script) gives people demo access, creates CloneIt demos and deletes them. The
+access page, CloneIt and Demo Admin use these same calls.
+
+Base URL: `https://demo.bbird.live`
+
+| Call | What it does | Who may call |
+|---|---|---|
+| `POST /access/request` | Give the signed-in person demo access | Any Adobe account |
+| `POST /access/whoami` | The signed-in person's email and name | Any Adobe account |
+| `POST /cloneit/clones` | Create a demo | Members of the demo's GitHub team |
+| `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
+| `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
+
+## Signing in
+
+Every call sends the signed-in person's own Adobe IMS access token: `Authorization: Bearer <token>`. The
+workers check it with IMS and take the person's email from it, never from the request, so an app always acts
+as the person who is signed in. Only `adobe.com` accounts are accepted.
+
+To let a new app in, an admin adds its IMS client id to `IMS_CLIENT_IDS` in both
+[`access/wrangler.toml`](access/wrangler.toml) and [`cloneit_token/wrangler.toml`](cloneit_token/wrangler.toml)
+(today DA's `darkalley` and livedemos.adobe.com's `live-demo-system`). An app that calls from a browser also
+needs its origin in `ALLOWED_ORIGINS` there (today the demo site and `https://livedemos.adobe.com`). A server
+sends no `Origin` and needs only the token.
+
+Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
+`token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`
+(not an Adobe account), `origin_not_allowed` (browser origin not listed).
+
+## 1. Demo access
+
+People need demo access (GitHub team `sc-team` and DA write on the demo) before they can create demos.
+
+```bash
+curl -X POST https://demo.bbird.live/access/request \
+  -H "Authorization: Bearer $IMS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"githubUser":"octocat"}'
+```
+
+Answers `{ email, steps: [{ step, ok, … }] }`: each step (GitHub team, Admin Console group) and whether it
+worked. People not yet in the scdemos GitHub org get an invitation email first. Safe to call again.
+
+## 2. Create a demo
+
+```bash
+curl -X POST https://demo.bbird.live/cloneit/clones \
+  -H "Authorization: Bearer $IMS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"site":"acme","githubUser":"octocat","customerSite":"https://www.acme.com"}'
+```
+
+- `site`: the demo's name (lowercase letters, numbers and dashes).
+- `githubUser`: the person's GitHub username. It must be in the demo's GitHub team; they become admin of the
+  new repo `scdemos/<site>`.
+- `customerSite` (optional): the customer's website, shown in CloneIt's AI prompt.
+- `publish` (optional, default `true`): `false` skips the bulk preview and publish, the slowest step. The demo
+  then ends with `result.publish` `{ "skipped": true }`, and the app previews and publishes `result.contentPaths`
+  itself when it needs to (the demo's pages, plus the redirects sheet's source paths, so redirects work on preview).
+
+Answers `202` with the job's status (below). Errors: `400` `invalid_site_name`, `site_name_is_template`,
+`site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_publish`; `403`
+`github_user_not_in_team_<team>` with `signUpUrl`, the access page where they join (or use step 1); `409`
+`site_exists`, `da_folder_exists`, `clone_in_progress` or `delete_in_progress` (with `job` when it's yours).
+Calling again after your own failed run picks it up under the same name.
+
+## 3. Follow it
+
+```bash
+curl https://demo.bbird.live/cloneit/clones/acme -H "Authorization: Bearer $IMS_TOKEN"
+```
+
+Poll every few seconds while `status` is `running`:
+
+```json
+{ "action": "clone", "site": "acme", "status": "running", "phase": "copy", "percent": 31,
+  "message": "en/index.html", "count": "112 / 310", "recent": ["…"], "lines": 140, "requester": "sc@adobe.com" }
+```
+
+`recent` holds the latest progress lines and `lines` counts all of them, so an app can show each line once.
+`status` ends as:
+
+- `done`, with `result`. For a create: `previewUrl`, `liveUrl`, `daUrl`, `repoUrl`, `codeSynced`, `daConfigCopied`,
+  `queryIndex`, `publish` (`{ previewed, published, failed }`, `{ skipped: true }` or `{ error }`), `copyFailed`,
+  `permissions`, `contentPaths`. For a delete: see below.
+- `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `repo_owned_by_someone_else`,
+  `unpublish_failed`) and `details`.
+
+Anyone else gets `404`.
+
+## 4. Delete a demo
+
+```bash
+curl -X DELETE https://demo.bbird.live/cloneit/clones/acme -H "Authorization: Bearer $IMS_TOKEN"
+```
+
+The person who requested the demo can delete it, and so can demo admins (people who can write the whole
+scdemos org in DA). The worker records the requester, with the repo's GitHub id, when their clone creates the repo; demos without
+that record (made before this existed, or whose repo was picked up from an earlier run) can be deleted by demo
+admins only. It answers `202` with a job (`"action": "delete"`) that you follow like a create, at the
+same URL. Each step adds a line to `recent` saying what went:
+
+```
+Found 183 pages
+Unpublished 183 pages
+Unpreviewed 190 pages
+Removed permissions for /acme/CONFIG, /acme/**
+Deleted its content in DA
+Deleted the site
+Deleted the GitHub repo scdemos/acme
+acme is deleted
+```
+
+When it's `done`, `result` lists the same: `{ unpublished, unpreviewed, permissionsRemoved, content, site, repo }`.
+If pages fail to unpublish or unpreview, it stops with `unpublish_failed` or `unpreview_failed` before
+deleting anything for good; deleting again starts over safely. While a delete runs, calling `DELETE` again
+answers `409 delete_in_progress` with the `job`, so the one who started it can pick up following it. The demo's requester can follow a delete a demo admin
+started.
+
+A delete also stops (`repo_changed`) if the demo's GitHub repo is replaced by another one while it runs.
+
+Errors: `400` `invalid_site_name`; `403` `demo_admins_only` (neither the requester nor a demo admin),
+`site_is_protected` (the template), `not_a_cloneit_demo`; `409` `clone_in_progress`, `delete_in_progress`,
+`content_source_not_the_demo_folder`, `code_not_the_demo_repo` (sites not set up like a CloneIt demo are
+never deleted).

@@ -34,6 +34,7 @@ The agent then:
 **One-time admin setup:** set the CloneIt worker secrets (`ADOBE_CLIENT_ID`, `ADOBE_CLIENT_SECRET`, and
 `GITHUB_PROVISION_TOKEN`, required to create demos: a classic PAT of an `scdemos` org owner or bot with the `repo` and
 `read:org` scopes, plus `admin:org` only when `GITHUB_TEAM` is set) and optionally `GITHUB_TEAM` in `workers/cloneit_token/wrangler.toml`. See [`workers/cloneit_token/README.md`](workers/cloneit_token/README.md).
+Other apps can give people access, create demos and delete them through the same APIs: [`workers/API.md`](workers/API.md).
 The issue-based [provisioning workflow](.github/workflows/provision-demo.yaml) remains as a fallback (`DEMO_PROVISION_TOKEN`).
 
 **SC guide:** [`.skills/customer-demo/SC-QUICKSTART.md`](.skills/customer-demo/SC-QUICKSTART.md), a one-pager on running a demo build well.

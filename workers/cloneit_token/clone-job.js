@@ -1,12 +1,13 @@
-// CloneJob: one Durable Object per site name. It runs a clone (clone.js) one slice per alarm, keeps its
-// state between slices and answers status calls, so the clone goes on when the caller leaves, and two
-// clones of the same name can't run at once.
+// CloneJob: one Durable Object per site name. It runs a clone (clone.js) or a delete (admin.js) one slice
+// per alarm, keeps its state between slices and answers status calls, so the job goes on when the caller
+// leaves, and two jobs for the same name can't run at once.
 
 import { DurableObject } from 'cloudflare:workers';
 import {
-  newJob, advance, publicView, failJob,
+  newJob, advance, publicView, failJob, ownerToRecord,
 } from './clone.js';
 import { platformFor } from './platform.js';
+import { newDeleteJob, advanceDelete } from './admin.js';
 import {
   techFetch, githubClient, provisionStandalone, grantDemoPermissions, templateSite,
 } from './index.js';
@@ -31,14 +32,33 @@ export class CloneJob extends DurableObject {
     };
   }
 
-  /** Starts a clone unless one is running; returns { job } or { conflict, job }. */
-  async start(input) {
+  deleteDeps() {
+    const { env } = this;
+    return {
+      env, gh: githubClient(env), adminFetch: techFetch(env), now: () => Date.now(),
+    };
+  }
+
+  /** Starts `job` unless a clone or delete is running; returns { job } or { conflict, job }. */
+  async begin(job) {
     const current = await this.ctx.storage.get('job');
     if (current?.status === 'running') return { conflict: true, job: publicView(current) };
-    const job = newJob(input);
     await this.ctx.storage.put('job', job);
     await this.ctx.storage.setAlarm(Date.now());
     return { job: publicView(job) };
+  }
+
+  async start(input) {
+    return this.begin(newJob(input));
+  }
+
+  /** { email, repoId } of who asked for the demo of this name (recorded once their clone created its repo), or null. */
+  async owner() {
+    return (await this.ctx.storage.get('owner')) || null;
+  }
+
+  async startDelete(input) {
+    return this.begin(newDeleteJob(input));
   }
 
   async status() {
@@ -51,11 +71,11 @@ export class CloneJob extends DurableObject {
     if (!job || job.status !== 'running') return;
     let delay = null;
     try {
-      delay = await advance(job, this.deps());
+      delay = job.action === 'delete' ? await advanceDelete(job, this.deleteDeps()) : await advance(job, this.deps());
       job.attempts = 0;
     } catch (err) {
       console.log(JSON.stringify({
-        clone: job.site, phase: job.phase, error: err.message, attempts: job.attempts,
+        clone: job.site, action: job.action || 'clone', phase: job.phase, error: err.message, attempts: job.attempts,
       }));
       job.attempts = (job.attempts || 0) + 1;
       // 4xx (e.g. not in the GitHub team, repo isn't a demo) won't change by trying again
@@ -66,6 +86,13 @@ export class CloneJob extends DurableObject {
         job.message = `${job.message} (retrying)`;
       }
     }
+    // who may delete the demo, kept by the worker: recorded once a clone created its repo, dropped once deleted
+    const owner = ownerToRecord(job);
+    if (owner && !job.ownerRecorded) {
+      await this.ctx.storage.put('owner', owner);
+      job.ownerRecorded = true;
+    }
+    if (job.action === 'delete' && job.status === 'done') await this.ctx.storage.delete('owner');
     await this.ctx.storage.put('job', job);
     if (job.status === 'running' && delay != null) await this.ctx.storage.setAlarm(Date.now() + delay);
   }

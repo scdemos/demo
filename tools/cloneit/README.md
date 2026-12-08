@@ -12,7 +12,7 @@ registry (`da.live/#/scdemos/demo-registry`, sheet `demos.json`).
 
 ## What It Does
 
-The worker does the whole clone (`POST /clones`, see the [worker README](../../workers/cloneit_token/README.md#clone-api)); this page starts it and shows its
+The worker does the whole clone (`POST /clones`, see [`workers/API.md`](../../workers/API.md)); this page starts it and shows its
 progress, so a clone keeps going if you close the tab. The steps (code sync runs before publishing):
 
 0. **Repository** – the worker creates `scdemos/{site}` from the template repo, adds it to AEM Code Sync and grants access; CloneIt then runs a full code sync and waits until code is served.

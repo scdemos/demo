@@ -184,6 +184,25 @@ export function daPathsToApiPaths(files) {
     : `/${f}`.replace(/\/+/g, '/')));
 }
 
+/**
+ * Source paths of a redirects sheet (DA's JSON of /redirects.json): what AEM reads, the "redirects" or
+ * "default" sheet of a multi-sheet file, rows with a source path and a destination. Previewing a source path
+ * makes AEM apply its redirect on preview; a bulk preview of the sheet alone doesn't for paths without a page.
+ */
+export function redirectSources(text) {
+  let sheet;
+  try { sheet = JSON.parse(text); } catch { return []; }
+  if (!sheet || typeof sheet !== 'object') return [];
+  const rows = Array.isArray(sheet.data) ? sheet.data : (sheet.redirects || sheet.default)?.data;
+  if (!Array.isArray(rows)) return [];
+  const paths = rows.map((row) => {
+    const lower = Object.fromEntries(Object.entries(row || {}).map(([k, v]) => [k.toLowerCase(), String(v ?? '').trim()]));
+    if (!lower.destination || !(lower.source || '').startsWith('/')) return '';
+    return lower.source.replace(/[?#].*$/, '');
+  });
+  return [...new Set(paths.filter(Boolean))];
+}
+
 /* ---------- job ---------- */
 
 export function newJob({
@@ -212,6 +231,7 @@ export function newJob({
 /** What a caller sees: no working lists (files to copy, bulk job state). */
 export function publicView(job) {
   const view = {
+    action: job.action || 'clone',
     site: job.site,
     status: job.status,
     phase: job.phase,
@@ -221,11 +241,12 @@ export function publicView(job) {
     recent: job.recent,
     lines: job.lines || 0,
     requester: job.email,
-    customerSite: job.customerSite,
-    publish: job.publish !== false,
     startedAt: job.startedAt,
     updatedAt: job.updatedAt,
   };
+  // a delete names whose demo it was (they may follow it too); a clone, what it was made from
+  if (job.action === 'delete') view.demoRequester = job.demoRequester || '';
+  else Object.assign(view, { customerSite: job.customerSite, publish: job.publish !== false });
   if (job.status === 'done') view.result = job.result;
   if (job.status === 'failed') Object.assign(view, { error: job.error, details: job.details || {} });
   return view;
@@ -252,13 +273,18 @@ function next(job, phase) {
 async function phaseRepo(job, deps) {
   const args = { site: job.site, githubUser: job.githubUser, email: job.email };
   let repo;
+  let resumed = false;
   try {
     repo = await deps.provision(args);
   } catch (e) {
     // a demo repo from an earlier, interrupted run: continue with it (provision refuses repos it didn't create)
     if (e.status !== 409 || e.message !== 'repo_exists') throw e;
+    resumed = true;
     repo = await deps.provision({ ...args, resume: true });
   }
+  // a resumed repo was matched by its (editable) description only, so it doesn't make this caller the owner
+  job.repoCreated = !resumed;
+  job.repoId = repo.repoId || null;
   (repo.steps || []).forEach((st) => progress(job, 8, st, '', `GitHub: ${st}`));
   if (!repo.codeSync?.added) {
     throw codeError('code_sync_not_added', 502, { final: true, details: { reason: repo.codeSync?.reason || '' } });
@@ -349,7 +375,13 @@ async function phaseCopy(job, deps) {
   if (copy.index < copy.files.length) return 0;
   if (!copy.copied.length) throw codeError('no_content', 502, { final: true });
   job.result.copyFailed = copy.failed;
-  job.result.contentPaths = daPathsToApiPaths(copy.copied);
+  const paths = daPathsToApiPaths(copy.copied);
+  // the redirects sheet's sources too: AEM applies a redirect on preview only once its source was previewed
+  if (copy.copied.includes('redirects.json')) {
+    const sources = redirectSources(await deps.platform.readContent(job.site, 'redirects.json').catch(() => null));
+    paths.push(...sources.filter((p) => !paths.includes(p)));
+  }
+  job.result.contentPaths = paths;
   delete job.copy;
   progress(job, 62, 'Syncing code to AEM');
   return next(job, 'codesync');
@@ -616,6 +648,15 @@ export async function advance(job, deps) {
   return job.status === 'running' ? delay : null;
 }
 
+/**
+ * Who to record as the demo's owner (may delete it) once this clone created its repo: { email, repoId } of that
+ * very repo, so a later demo of the same name isn't theirs. Else null.
+ * Never from the GitHub repo description, which repo maintainers can edit.
+ */
+export function ownerToRecord(job) {
+  return job.action !== 'delete' && job.repoCreated && job.repoId ? { email: job.email, repoId: job.repoId } : null;
+}
+
 /** Ends the job with an error: code (e.g. github_user_not_in_team_x) plus details for the caller. */
 export function failJob(job, err, now = Date.now()) {
   job.status = 'failed';
@@ -623,5 +664,5 @@ export function failJob(job, err, now = Date.now()) {
   job.details = { ...(err.details || {}), ...(err.extra?.repoUrl ? { repoUrl: err.extra.repoUrl } : {}), phase: job.phase };
   job.message = 'Failed';
   job.updatedAt = new Date(now).toISOString();
-  ['list', 'copy', 'codesync', 'pub'].forEach((k) => delete job[k]);
+  ['list', 'copy', 'codesync', 'pub', 'waiting'].forEach((k) => delete job[k]);
 }
