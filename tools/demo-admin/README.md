@@ -22,8 +22,9 @@ the same thing again for test templates and for deleting someone else's demo.
   sites are never listed), with a filter by name or requester. **Delete** unpublishes and unpreviews the demo's pages, removes its DA permission rows and content,
   then deletes its site config and GitHub repo. You type the demo's name to confirm.
 
-Every backup, reset and delete is recorded in the
-[operations log](https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations).
+When a backup, reset or delete finishes, Demo Admin adds it to the
+[operations log](https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations). Keep the tab open until
+then: a delete goes on in the worker if you close it, but isn't logged.
 
 ## Testing a new template
 
