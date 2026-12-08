@@ -352,7 +352,7 @@ along the way" below.
   delete, which assigns a new `doc-id`. Server-side move stays off, so nx2 will copy a page's comments
   to the new ID on rename (single pages). A path-based ID would lose comments on rename and could attach old
   comments to a recreated page. [da-live#1780](https://github.com/adobe/da-live/issues/1780) is open.
-  Until then, [da-live#1846](https://github.com/adobe/da-live/pull/1846) (open, `cmtnoid`) hides comments
+  Until then, [da-live#1846](https://github.com/adobe/da-live/pull/1846) (merged Dec 8) hides comments
   on documents without an ID, with no message.
 
 ---
