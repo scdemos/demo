@@ -229,18 +229,22 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   PUT, so authors still get the 413. The file lands in the media bus, which authors can't browse, under a
   hash name, and the route is commented out in the OpenAPI spec.
 
-- [ ] **Rate limit without CORS headers**: the 429 of api.aem.live comes from its Fastly service (config
-  backup `s2dVksBUsvEKaaYF13wIh6.json` in adobe/aem.page), not from helix-api-service, so helix-api-service's
-  CORS wrapper never runs. The limit is keyed by org, site and topic: every `/source/*` call of a site
-  shares one bucket, for all users (10 requests per second over 10 seconds, then a 1-minute penalty box).
-  Observed on Nov 25: about 180 requests in 7 s trip it, 30 s at 5.5 requests/s don't. After that every
-  source call of the site gets a 429 for about 60 s, with no `access-control-*` headers (the browser
-  reports `Failed to fetch`), `retry-after: 0` and `x-retry-after: 60`. OPTIONS and unauthenticated
-  requests count and can trip it alone. Apps that list folders in parallel break on it.
-  [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open). The fix goes into the Fastly
-  VCL. The fragment picker and the prepared fixes for the media library, translations, EW chat, clone it,
-  request publish and MSM pace their requests (about 8 starts/s, retry after `x-retry-after` where the
-  browser can read it). The schema editor (merged in #936) doesn't pace its requests.
+- [ ] **Rate limit: 429 on preflights ([#171](https://github.com/scdemos/demo/issues/171))**: the 429 of
+  api.aem.live comes from its Fastly service (config backup `s2dVksBUsvEKaaYF13wIh6.json` in adobe/aem.page),
+  not from helix-api-service. The limit is keyed by org, site and topic and counted per Fastly POP: every
+  `/source/*` call of a site shares one bucket (10 requests per second over 10 seconds, then a 1-minute
+  penalty box). Since Dec 8 the 429 has CORS headers, exposes `retry-after`, `x-retry-after` and
+  `x-ratelimit-*`, and sends `retry-after: 60`. OPTIONS still count and still get the 429 during the
+  penalty, on purpose (Stefan Guggisberg: OPTIONS trigger Lambda calls). So a call that needs a new
+  preflight still fails with `Failed to fetch`: folder crawls (a new URL per call) and calls with
+  `cache: 'no-store'` (Chrome then skips its preflight cache). Calls without `Authorization` and repeated
+  calls to a URL whose preflight Chrome cached (up to 2 h) see the 429. Preflights count against the
+  10/s, and `x-ratelimit-*` on 200s isn't exposed. Tested Dec 3 and Dec 8.
+  [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open). The fragment picker and the
+  prepared fixes for the media library, translations, EW chat, clone it, the request publish inbox and MSM
+  pace their requests (about 8 starts/s per tab); none waits for `retry-after` yet. The schema editor
+  (merged in #936) doesn't pace its requests. Proposed: Fastly answers OPTIONS with a synthetic 204
+  during the penalty, apps wait for `retry-after` on a 429.
 
 - [ ] **Medialog**: nothing writes the medialog for Helix 6 sites. [adobe/helix-api-service#177](https://github.com/adobe/helix-api-service/issues/177)
   ported the endpoint, but no source write, `/media` upload or preview logs an entry. The media library's
