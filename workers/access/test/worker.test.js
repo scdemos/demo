@@ -25,7 +25,7 @@ const env = {
 
 /** Fake IMS, GitHub, User Management API and DA, recording every call. */
 function fakeServices({
-  email = 'sc@adobe.com', ghUser = true, teamStatus = 200, umapi = { completed: 1, notCompleted: 0, errors: [] },
+  email = 'sc@adobe.com', ghUser = true, teamStatus = 200, umapi = { completed: 1, notCompleted: 0, errors: [] }, membership = 'pending',
 } = {}) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
@@ -35,6 +35,10 @@ function fakeServices({
     if (u.includes('/ims/profile')) return Response.json({ email, first_name: 'Sam', last_name: 'Chen' });
     if (u.includes('/ims/token/v3')) return Response.json({ access_token: 'tech', expires_in: 3600 });
     if (u.startsWith('https://api.github.com/users/')) return ghUser ? Response.json({ login: 'Sam-C' }) : new Response('{}', { status: 404 });
+    if (u.includes('/teams/sc-team/memberships/') && method === 'GET') {
+      if (typeof membership === 'number') return new Response('{}', { status: membership });
+      return membership ? Response.json({ state: membership }) : new Response('{"message":"Not Found"}', { status: 404 });
+    }
     if (u.includes('/teams/sc-team/memberships/')) return new Response(JSON.stringify(teamStatus === 200 ? { state: 'pending' } : { message: 'Resource not accessible by personal access token' }), { status: teamStatus });
     if (u.includes('usermanagement.adobe.io')) return Response.json(umapi);
     return new Response('', { status: 404 });
@@ -157,5 +161,41 @@ describe('grantAccess', () => {
     expect(isAllowedEmail('a@notadobe.com', env)).toBe(false);
     expect(isAllowedEmail('a@adobe.com.evil.io', env)).toBe(false);
     expect(isAllowedEmail('a@aboe.com', env)).toBe(false);
+  });
+});
+
+describe('POST /access/status', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const status = async (opts, body = { githubUser: 'Sam-C' }) => {
+    const svc = fakeServices(opts);
+    vi.stubGlobal('fetch', svc.fetchImpl);
+    const r = await worker.fetch(req('/access/status', { body }), env);
+    return { status: r.status, body: await r.json(), calls: svc.calls };
+  };
+
+  it('says whether the GitHub user accepted the invitation', async () => {
+    expect((await status({ membership: 'pending' })).body).toEqual({ github: 'pending' });
+    expect((await status({ membership: 'active' })).body).toEqual({ github: 'active' });
+    expect((await status({ membership: null })).body).toEqual({ github: 'none' });
+  });
+  it('only reads: no team change, no Admin Console call', async () => {
+    const { calls } = await status({ membership: 'active' });
+    expect(calls.filter((c) => c.method !== 'GET' && !c.url.includes('/ims/'))).toEqual([]);
+    expect(calls.some((c) => c.url.includes('usermanagement'))).toBe(false);
+  });
+  it('rejects a bad GitHub username', async () => {
+    const r = await status({}, { githubUser: 'no spaces' });
+    expect(r).toMatchObject({ status: 400, body: { error: 'invalid_github_user' } });
+  });
+  it('answers 400, not a crash, for a null body', async () => {
+    expect(await status({}, null)).toMatchObject({ status: 400, body: { error: 'invalid_github_user' } });
+  });
+  it('reports a GitHub failure', async () => {
+    expect((await status({ membership: 500 })).body.error).toBe('github_lookup_failed_500');
+  });
+  it('needs a signed-in Adobe user like the other routes', async () => {
+    const svc = fakeServices({ email: 'pat@partner.com' });
+    vi.stubGlobal('fetch', svc.fetchImpl);
+    expect((await worker.fetch(req('/access/status', { body: { githubUser: 'Sam-C' } }), env)).status).toBe(403);
   });
 });
