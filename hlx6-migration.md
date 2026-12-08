@@ -239,24 +239,35 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   preflight still fails with `Failed to fetch`: folder crawls (a new URL per call) and calls with
   `cache: 'no-store'` (Chrome then skips its preflight cache). Calls without `Authorization` and repeated
   calls to a URL whose preflight Chrome cached (up to 2 h) see the 429. Preflights count against the
-  10/s. Since later on Dec 8 every response exposes `x-ratelimit-limit` and `x-ratelimit-rate`. Tested Dec 3 and Dec 8.
-  [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open). The prepared fixes for the
-  media library, translations, EW chat, clone it, the request publish inbox and MSM pace their requests
-  (about 8 starts/s per tab); none of them waits for `retry-after` yet. The fragment picker fix
-  ([adobe-rnd/aem-apps#79](https://github.com/adobe-rnd/aem-apps/pull/79), open) paces its listings to 6
-  counted requests/s, waits 2 s per listing while `x-ratelimit-rate` is at 70% of the limit or more,
-  waits out `retry-after` on a readable 429 and 60 s on `Failed to fetch`, gives up after two pauses and
-  names the folders it couldn't load. The schema
-  editor (merged in #936) doesn't pace its requests. Proposed: Fastly answers OPTIONS with a synthetic 204
-  during the penalty, apps wait for `retry-after` on a 429. Branches without PRs:
-  [da-nx/pace429](https://github.com/adobe/da-nx/tree/pace429) (one limiter per site in
-  `nx2/utils/rate-limit.js`, 5 counted requests/s, a paced `crawl` in `nx2/public/utils/tree.js`; snapshot
-  admin lists the pages it couldn't read and asks before review and publish) and
-  [da-live/srch429](https://github.com/adobe/da-live/tree/srch429) (content search, replace, browse list
-  and delete count wait out the 429 and say the site is busy; for adobe/da-live#1397). Both read files
-  through admin.da.live, which forwards them for Helix 6 sites: one counted request per read and a
-  readable 429. Calls through admin.da.live count in a different bucket than direct browser calls (the
-  POP da-admin reaches). Tested Dec 8.
+  10/s. Since later on Dec 8 every direct API response exposes `x-ratelimit-limit` and `x-ratelimit-rate`.
+  Tested Dec 3 and Dec 8. [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open).
+  Proposed: Fastly answers OPTIONS with a synthetic 204 during the penalty, apps wait for `retry-after` on
+  a 429. App fixes on Helix 6 sites:
+  - Media library ([adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944)): one pacer per site at 4
+    counted requests/s, a 60 s pause on a readable 429 or `Failed to fetch`, "This site is busy" after 3
+    minutes.
+  - Translations ([adobe/da-nx#1082](https://github.com/adobe/da-nx/pull/1082), draft) and content search
+    ([adobe/da-live#1849](https://github.com/adobe/da-live/pull/1849)) use the shared site limiter from
+    [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106), which merges first: at most 5 counted
+    requests/s, a wait of at least 1 s before the next call once `x-ratelimit-rate` reaches 70% of
+    `x-ratelimit-limit`, and a pause for `retry-after` on a 429. Content search, replace, browse list and
+    delete count tell the author the site is busy and, after 3 attempts, that the results are incomplete.
+    Content search and replace now call the API directly, not through admin.da.live.
+  - Fragment picker ([adobe-rnd/aem-apps#79](https://github.com/adobe-rnd/aem-apps/pull/79), open): 6
+    counted requests/s, a 2 s wait per listing while `x-ratelimit-rate` is at 70% of the limit or more,
+    waits out `retry-after` on a readable 429 and 60 s on `Failed to fetch`, gives up after two pauses and
+    names the folders it couldn't load.
+  - Clone it ([scdemos/demo#166](https://github.com/scdemos/demo/pull/166)) retries after 2, 5, 10, 30 and
+    60 s, so it outlasts the penalty. The request publish inbox fix starts at most about 8 requests/s per
+    tab and backs off on fixed timers. EW chat's local `agnthlx6` paces per site and isn't pushed.
+  - Snapshot admin: the fix is on [da-nx/pace429](https://github.com/adobe/da-nx/tree/pace429), no PR yet,
+    and gets rebuilt on the shared limiter.
+  - The schema editor (merged in [adobe/da-nx#936](https://github.com/adobe/da-nx/pull/936)) doesn't pace
+    its requests.
+
+  Calls through admin.da.live (da-admin forwards them for Helix 6 sites; that's going away) get a readable
+  429 with `retry-after: 60`, but no `x-ratelimit-*`, and count in the bucket at the POP da-admin reaches.
+  Tested Dec 8.
 
 - [ ] **Medialog**: nothing writes the medialog for Helix 6 sites. [adobe/helix-api-service#177](https://github.com/adobe/helix-api-service/issues/177)
   ported the endpoint, but no source write, `/media` upload or preview logs an entry. The media library's
@@ -349,6 +360,9 @@ along the way" below.
   [#866](https://github.com/adobe/da-nx/pull/866) has no merge order with this change.
   It waits out the source bus rate limit (60 s pause after a 429 or a network error, one pacer per site)
   and says the site is busy after 3 minutes instead of "Site not found".
+  Next: [adobe/da-nx#1104](https://github.com/adobe/da-nx/pull/1104) merged on Dec 8 and changes the same
+  files, so `mlhlx6` needs main merged in (conflicts in three files). Its new source `HEAD` and worker
+  folder list go through admin.da.live and need this PR's source helpers on Helix 6 sites.
 
 - [ ] **Request publish**: [worker #42](https://github.com/cloudadoption/publish-requests-worker/pull/42)
   and [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75) (drafts). The worker reads rules
