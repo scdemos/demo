@@ -32,9 +32,18 @@ CODE_SYNC_INSTALLATION_ID = "180300339"   # AEM Code Sync on scdemos (org settin
 name = "CLONE_JOB"
 class_name = "CloneJob"
 
+# One OrgConfig Durable Object makes every change to the org's DA permissions sheet one after another.
+[[durable_objects.bindings]]
+name = "ORG_CONFIG"
+class_name = "OrgConfig"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["CloneJob"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["OrgConfig"]
 
 # Branch Previews (`wrangler preview`, run by .github/workflows/preview-cloneit-token.yaml) don't inherit [vars]:
 # keep these in sync with [vars]. SITE_PREFIX limits a Preview to ci-* sites. Previews get production's secrets
@@ -52,6 +61,10 @@ SITE_PREFIX = "ci-"
 [[previews.durable_objects.bindings]]
 name = "CLONE_JOB"
 class_name = "CloneJob"
+
+[[previews.durable_objects.bindings]]
+name = "ORG_CONFIG"
+class_name = "OrgConfig"
 
 [observability.logs]
 enabled = true

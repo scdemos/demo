@@ -11,6 +11,7 @@ and deletes demos; other apps can call the same API ([`workers/API.md`](../API.m
 | `platform.js` | Every call to AEM and DA: the one place to change for Helix 6 |
 | `admin.js` | The delete steps, and the Demo Admin list of demos |
 | `clone-job.js` | `CloneJob` Durable Object that runs a clone or delete to the end |
+| `org-config.js` | `OrgConfig` Durable Object: every change the worker makes to the org's DA permissions sheet, one at a time |
 | `templates.js` | The template sites, from the DA sheet `scdemos/demo-registry/templates` |
 | `wrangler.toml` | Settings: `IMS_CLIENT_IDS`, `ALLOWED_ORIGINS`, `GITHUB_TEAM`, … |
 
@@ -41,6 +42,11 @@ To add a template site `<t>`:
 5. Clear `status` (or set it to `live`). CloneIt shows everyone a template choice once two or more are live.
 
 ## How a job runs
+
+Changes to the org's DA permissions sheet (a clone adding its requester, a delete removing a demo's rows) go
+through one `OrgConfig` Durable Object, one after another. DA has no conditional write for config, so two jobs
+writing at once could each write back the other's old copy. Hand edits in DA can still overlap with a job,
+and so can a branch Preview's jobs: each Preview has its own Durable Objects but writes the same sheet.
 
 A clone or a delete runs in a Durable Object per site name (`CloneJob`, `workers/cloneit_token/clone-job.js`), one slice per
 alarm, with retries, so the two can't overlap. A delete runs the steps in `admin.js`, one per slice. The site config and DA config are created right after the repo, so code sync runs while the

@@ -8,6 +8,8 @@ import {
 } from './clone.js';
 import { platformFor } from './platform.js';
 import { newDeleteJob, advanceDelete } from './admin.js';
+import { orgConfigQueue } from './org-config.js';
+import { fromResult } from './queue-result.js';
 import {
   techFetch, githubClient, provisionStandalone, grantDemoPermissions,
 } from './index.js';
@@ -28,7 +30,10 @@ export class CloneJob extends DurableObject {
       template,
       platform: platformFor({ org, adminFetch }),
       provision: (args) => provisionStandalone({ ...args, template }, env, gh),
-      grantPermissions: (args) => grantDemoPermissions({ ...args, template }, env, { adminFetch, gh }),
+      // through the org's queue, so a delete removing other rows at the same time can't undo this (or vice versa)
+      grantPermissions: (args) => (env.ORG_CONFIG
+        ? orgConfigQueue(env).grant({ ...args, template }).then(fromResult)
+        : grantDemoPermissions({ ...args, template }, env, { adminFetch, gh })),
       sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }),
       now: () => Date.now(),
       log: (msg) => console.log(JSON.stringify({ clone: this.ctx.id.name, msg })),

@@ -1,6 +1,6 @@
 /* Demo admin app: site tokens come from /styles/styles.css */
 .admin {
-  max-width: 760px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 48px 24px;
 }
@@ -220,4 +220,138 @@
 
 .admin-template[hidden] {
   display: none;
+}
+
+/* tabs: Template sites | CloneIt demos */
+.admin-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 16px 0 0;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.admin .admin-tabs button {
+  margin-bottom: -2px;
+  padding: 10px 18px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.admin .admin-tabs button:hover {
+  background: var(--color-surface-sunken);
+  border-color: transparent;
+  color: var(--color-text);
+}
+
+.admin .admin-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--color-accent-fill);
+  color: var(--color-text);
+}
+
+.admin .admin-tabs button:disabled {
+  opacity: 1;
+  cursor: pointer;
+}
+
+.admin-count:not(:empty) {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  font-size: var(--step-n1);
+}
+
+.admin-panel {
+  display: grid;
+  gap: 16px;
+  padding: 24px 0 0;
+}
+
+.admin-panel[hidden] {
+  display: none;
+}
+
+.admin-panel > p {
+  margin: 0;
+}
+
+.admin-summary {
+  display: grid;
+  gap: 6px;
+  padding: 16px 20px;
+  border-radius: 8px;
+  background: var(--color-surface-sunken);
+}
+
+.admin-summary p {
+  margin: 0;
+}
+
+.admin-template select,
+.admin-filter-input {
+  padding: 8px 12px;
+  border: 2px solid var(--color-border-strong);
+  border-radius: 6px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.admin-template select:disabled {
+  opacity: 0.6;
+}
+
+.admin-actions {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-actions .admin-card {
+  align-content: start;
+  margin: 0;
+  padding: 24px;
+}
+
+.admin-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin details {
+  font-size: var(--step-n1);
+  color: var(--color-text-muted);
+}
+
+.admin details summary {
+  cursor: pointer;
+}
+
+.admin details p {
+  margin: 8px 0 0;
+}
+
+.admin-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-filter label {
+  font-weight: 600;
+}
+
+.admin-filter-input {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+@media (width >= 900px) {
+  .admin-actions {
+    grid-template-columns: 1fr 1fr;
+  }
 }

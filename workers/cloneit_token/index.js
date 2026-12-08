@@ -18,6 +18,7 @@ import {
 } from './admin.js';
 import { productIndex } from './commerce.js';
 import { loadTemplates, pickTemplate, visibleTemplates } from './templates.js';
+import { fromResult } from './queue-result.js';
 import { checkNameFree, normalizeCustomerUrl, siteNameError } from './clone.js';
 import { platformFor } from './platform.js';
 
@@ -565,11 +566,11 @@ export default {
         const templates = await loadTemplates(env, techFetch(env));
         const template = pickTemplate(await templatesFor(request, env, templates));
         if (templates.some((t) => t.site === String(body.site || '').toLowerCase())) return workerErr(cors, 'site_name_is_template', 400);
-        const result = await grantDemoPermissions(
-          { site: String(body.site || '').toLowerCase(), email: user.email, template: template.site },
-          env,
-          { adminFetch: techFetch(env), gh: githubClient(env) },
-        );
+        const args = { site: String(body.site || '').toLowerCase(), email: user.email, template: template.site };
+        // through the org's queue (OrgConfig) when deployed, like the clone job
+        const result = env.ORG_CONFIG
+          ? fromResult(await env.ORG_CONFIG.getByName(env.ORG || DEFAULT_ORG).grant(args))
+          : await grantDemoPermissions(args, env, { adminFetch: techFetch(env), gh: githubClient(env) });
         return jsonResponse(cors, result);
       }
       if (pathname.startsWith('/admin/')) {

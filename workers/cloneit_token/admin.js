@@ -7,6 +7,7 @@
 // repoless clones, MSM sites, sites sharing another site's content) are refused.
 
 import { loadTemplates } from './templates.js';
+import { fromResult } from './queue-result.js';
 
 const DA_ORIGIN = 'https://admin.da.live';
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -153,7 +154,7 @@ export function withoutSiteRows(orgConfig, site) {
   return { config: { ...orgConfig, permissions: { ...sheet, data, total: data.length, limit: data.length } }, removed };
 }
 
-async function removePermissions(env, site, adminFetch, wait) {
+export async function removePermissions(env, site, adminFetch, wait) {
   const path = `/config/${orgOf(env)}/`;
   const read = async () => {
     const res = await adminFetch('da', path);
@@ -209,7 +210,13 @@ export async function deleteCloneStep({
   }
   if (step === 'unpublish') return { step, ...(await removeBulk(env, site, job, 'live', adminFetch)) };
   if (step === 'unpreview') return { step, ...(await removeBulk(env, site, job, 'preview', adminFetch)) };
-  if (step === 'permissions') return { step, ...(await removePermissions(env, site, adminFetch, wait)) };
+  if (step === 'permissions') {
+    // through the org's queue (OrgConfig) when deployed, so a clone granting someone can't write back these rows
+    const removed = env.ORG_CONFIG
+      ? fromResult(await env.ORG_CONFIG.getByName(orgOf(env)).remove(site))
+      : await removePermissions(env, site, adminFetch, wait);
+    return { step, ...removed };
+  }
   if (step === 'content') return { step, ...(await removeContent(env, site, adminFetch)) };
   if (step === 'site') {
     if (!config) return { step, skipped: 'site_config_gone' };

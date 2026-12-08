@@ -1,0 +1,44 @@
+// OrgConfig: one Durable Object for the whole org that makes every worker change to the org's DA config (its
+// permissions sheet) one after another. DA has no conditional write for config, so two jobs writing at once
+// (a clone granting its requester while a delete removes another demo's rows) could each write back the
+// other's old copy. Edits made by hand in DA can still overlap, and so can a branch Preview's jobs (Previews get
+// their own Durable Objects but write the same sheet); production's jobs no longer overlap each other.
+
+import { DurableObject } from 'cloudflare:workers';
+import { techFetch, githubClient, grantDemoPermissions } from './index.js';
+import { removePermissions } from './admin.js';
+import { asResult } from './queue-result.js';
+
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+export class OrgConfig extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.tail = Promise.resolve();
+  }
+
+  /**
+   * Runs `fn` after every change started before it, whether those succeeded or failed. Returns its result as
+   * data (queue-result.js), since RPC would drop an error's status.
+   */
+  serial(fn) {
+    const run = this.tail.then(() => asResult(fn));
+    this.tail = run;
+    return run;
+  }
+
+  /** Adds a demo's requester rows (grantDemoPermissions). */
+  grant(args) {
+    const { env } = this;
+    return this.serial(() => grantDemoPermissions(args, env, { adminFetch: techFetch(env), gh: githubClient(env) }));
+  }
+
+  /** Removes a demo's rows (removePermissions). */
+  remove(site) {
+    const { env } = this;
+    return this.serial(() => removePermissions(env, site, techFetch(env), sleep));
+  }
+}
+
+/** The org's queue for config changes. */
+export const orgConfigQueue = (env) => env.ORG_CONFIG.getByName(env.ORG || 'scdemos');

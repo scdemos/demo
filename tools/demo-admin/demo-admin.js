@@ -147,9 +147,12 @@ function confirmAction({
   });
 }
 
+// what an operation locks: every action and the template choice (tabs and the demo filter stay usable)
+const CONTROLS = '#tools button:not([role="tab"]), #tools select';
+
 function lock(on) {
   busy = on;
-  document.querySelectorAll('#tools button, #tools select').forEach((b) => { b.disabled = on; });
+  document.querySelectorAll(CONTROLS).forEach((b) => { b.disabled = on; });
 }
 
 /** Points backup and reset at a template site. */
@@ -1023,10 +1026,51 @@ async function loadClones() {
     table.tBodies[0].replaceChildren(...rows);
     table.hidden = !rows.length;
     status.textContent = rows.length ? `${rows.length} demos` : 'No CloneIt demos.';
+    $('clones-count').textContent = rows.length || '';
+    filterClones();
   } catch (e) {
     status.textContent = `Couldn't load the demos: ${say(e.message)}`;
   }
 }
+
+/** Shows only the demos whose name or requester contains what's typed in Find a demo. */
+function filterClones() {
+  const query = $('clones-filter').value.trim().toLowerCase();
+  const rows = [...$('clones').tBodies[0].rows];
+  rows.forEach((tr) => {
+    // the demo's name and its requester (the first two cells), not its date or the Delete button
+    const text = [...tr.cells].slice(0, 2).map((td) => td.textContent).join(' ').toLowerCase();
+    tr.hidden = !!query && !text.includes(query);
+  });
+  const shown = rows.filter((tr) => !tr.hidden).length;
+  if (rows.length) $('clones-status').textContent = query ? `${shown} of ${rows.length} demos` : `${rows.length} demos`;
+}
+
+/** Tabs: Template sites and CloneIt demos (arrow keys move between them, as in a tab list). */
+function setupTabs() {
+  const tabs = [...document.querySelectorAll('.admin-tabs [role="tab"]')];
+  const select = (tab) => {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    });
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
+  });
+}
+
+$('clones-filter').addEventListener('input', filterClones);
+setupTabs();
 
 /* ---------- start ---------- */
 
@@ -1059,7 +1103,7 @@ async function init() {
  * nothing else starts and the template can't change while the operation reads, confirms and runs.
  */
 const pinned = (fn) => async () => {
-  document.querySelectorAll('#tools button, #tools select').forEach((b) => { b.disabled = true; });
+  document.querySelectorAll(CONTROLS).forEach((b) => { b.disabled = true; });
   try {
     await fn();
   } finally {
@@ -1078,7 +1122,7 @@ $('template').addEventListener('change', async (e) => {
 
 $('backup').addEventListener('click', pinned(async () => {
   const yes = await confirmAction({
-    title: 'Back up the demo?',
+    title: `Back up ${SITE}?`,
     text: 'The backup is updated to match the demo as it is now.',
     action: 'Back up',
   });
@@ -1087,7 +1131,7 @@ $('backup').addEventListener('click', pinned(async () => {
 
 $('backup-full').addEventListener('click', pinned(async () => {
   const yes = await confirmAction({
-    title: 'Make a full backup?',
+    title: `Make a full backup of ${SITE}?`,
     text: 'The previous backup is removed and every folder of the demo is copied again, so this takes longer than a regular backup. It also picks up files DA doesn\'t list, such as images with more than one dot in their name (except on top-level pages).',
     action: 'Back up everything',
   });
@@ -1098,7 +1142,7 @@ $('reset').addEventListener('click', pinned(async () => {
   const info = await readBackupInfo();
   if (!info) { progress('reset-log')(say('no_backup'))(say('no_backup'), 'fail'); return; }
   const yes = await confirmAction({
-    title: 'Reset the demo?',
+    title: `Reset ${SITE}?`,
     text: `Everything that changed since the backup from ${new Date(info.created).toLocaleString()} is put back and published again, and pages added since are removed. Those changes are lost. Drafts stay as they are.`,
     typed: SITE,
     action: 'Reset demo',
@@ -1110,7 +1154,7 @@ $('reset-full').addEventListener('click', pinned(async () => {
   const info = await readBackupInfo();
   if (!info) { progress('reset-log')(say('no_backup'))(say('no_backup'), 'fail'); return; }
   const yes = await confirmAction({
-    title: 'Make a full reset?',
+    title: `Make a full reset of ${SITE}?`,
     text: `Every folder of the backup from ${new Date(info.created).toLocaleString()} is copied over the demo, files added since are removed, and every page is published again. This takes much longer than a regular reset. Use it when files DA doesn't list, such as images with more than one dot in their name, need to come back.`,
     typed: SITE,
     action: 'Full reset',
@@ -1120,7 +1164,7 @@ $('reset-full').addEventListener('click', pinned(async () => {
 
 $('republish').addEventListener('click', pinned(async () => {
   const yes = await confirmAction({
-    title: 'Republish every page?',
+    title: `Republish every page of ${SITE}?`,
     text: 'Every page and sheet of the demo (except drafts) is previewed and published again as it is in DA now. This takes a few minutes.',
     action: 'Republish',
   });
