@@ -10,6 +10,23 @@ approvers set to you), the AEM site config (you as admin, `*@adobe.com` author/p
 index config, then **preview and publish everything automatically** and add a row to the demo
 registry (`da.live/#/scdemos/demo-registry`, sheet `demos.json`).
 
+## Testing a new template
+
+A template site whose row in the [template sheet](../../workers/cloneit_token/README.md#templates) has
+`status` `test` stays hidden from everyone until you set it to `live`. To try it as a demo admin (you have
+`write` on `/` in the scdemos DA permissions), add `?templates=test` to the CloneIt URL:
+
+```
+https://da.live/app/scdemos/demo/tools/cloneit/cloneit?templates=test
+```
+
+The template choice then lists it as "Title (test)". Clone a demo from it, check the demo, and delete the demo
+in [Demo Admin](../demo-admin/README.md). Without the parameter, or for anyone who isn't a demo admin, CloneIt
+shows only the live templates. Other apps calling the API use `GET /cloneit/templates?include=test` and
+`POST /cloneit/clones` with `"template": "<site>"` (see [`workers/API.md`](../../workers/API.md)).
+
+When it works, set its `status` to `live` (or leave it blank). CloneIt lists it for everyone within a minute.
+
 ## What It Does
 
 The worker does the whole clone (`POST /clones`, see [`workers/API.md`](../../workers/API.md)); this page starts it and shows its
