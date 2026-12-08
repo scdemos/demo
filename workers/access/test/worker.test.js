@@ -2,7 +2,7 @@ import {
   describe, it, expect, beforeEach, afterEach, vi,
 } from 'vitest';
 import worker, {
-  originAllowed, grantAccess, isAutomatic,
+  originAllowed, grantAccess, isAllowedEmail,
 } from '../index.js';
 
 const b64 = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -13,12 +13,11 @@ const env = {
   PATH_PREFIX: 'access',
   ALLOWED_ORIGINS: 'https://main--demo--scdemos.aem.live,https://*--demo--scdemos.aem.page',
   IMS_CLIENT_IDS: 'darkalley',
-  AUTO_DOMAINS: 'adobe.com',
+  ALLOWED_EMAIL_DOMAINS: 'adobe.com',
   GITHUB_ORG: 'scdemos',
   GITHUB_TEAM: 'sc-team',
   ADMIN_ORG_ID: 'ORG@AdobeOrg',
   ADMIN_GROUP: 'da-demosite-authors',
-  REQUESTS_SHEET: '/scdemos/demo/.da/aem-permission-requests.json',
   UMAPI_CLIENT_ID: 'cid',
   UMAPI_CLIENT_SECRET: 'secret',
   GITHUB_TEAM_TOKEN: 'gh',
@@ -26,15 +25,9 @@ const env = {
 
 /** Fake IMS, GitHub, User Management API and DA, recording every call. */
 function fakeServices({
-  email = 'sc@adobe.com', ghUser = true, loseWrites = 0, teamStatus = 200, umapi = { completed: 1, notCompleted: 0, errors: [] },
+  email = 'sc@adobe.com', ghUser = true, teamStatus = 200, umapi = { completed: 1, notCompleted: 0, errors: [] },
 } = {}) {
   const calls = [];
-  let lost = loseWrites;
-  let sheet = {
-    ':names': ['users', 'data'], ':type': 'multi-sheet', ':version': 3,
-    users: { total: 2, limit: 2, offset: 0, data: [{ Email: 'old@partner.com', 'First Name': 'Old' }, { Email: '', 'First Name': '' }] },
-    data: { total: 1, limit: 1, offset: 0, data: [{}] },
-  };
   const fetchImpl = async (url, init = {}) => {
     const u = String(url); const method = init.method || 'GET';
     calls.push({ method, url: u, body: init.body });
@@ -44,11 +37,9 @@ function fakeServices({
     if (u.startsWith('https://api.github.com/users/')) return ghUser ? Response.json({ login: 'Sam-C' }) : new Response('{}', { status: 404 });
     if (u.includes('/teams/sc-team/memberships/')) return new Response(JSON.stringify(teamStatus === 200 ? { state: 'pending' } : { message: 'Resource not accessible by personal access token' }), { status: teamStatus });
     if (u.includes('usermanagement.adobe.io')) return Response.json(umapi);
-    if (u.includes('admin.da.live/source/') && method === 'GET') return Response.json(sheet);
-    if (u.includes('admin.da.live/source/') && method === 'PUT') { if (lost > 0) { lost -= 1; return new Response('', { status: 200 }); } sheet = JSON.parse(await init.body.get('data').text()); return new Response('', { status: 200 }); }
     return new Response('', { status: 404 });
   };
-  return { fetchImpl, calls, sheet: () => sheet };
+  return { fetchImpl, calls };
 }
 
 const req = (path, { auth = token(), body = {}, origin = 'https://main--demo--scdemos.aem.live' } = {}) => new Request(`https://demo.bbird.live${path}`, {
@@ -56,8 +47,6 @@ const req = (path, { auth = token(), body = {}, origin = 'https://main--demo--sc
   headers: { Origin: origin, 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
   body: JSON.stringify(body),
 });
-
-const nowait = async () => {};
 
 describe('origins', () => {
   it('allows exact and one-label branch origins only', () => {
@@ -84,7 +73,17 @@ describe('router', () => {
   });
   it('whoami returns the token user', async () => {
     const r = await worker.fetch(req('/access/whoami'), env);
-    expect(await r.json()).toEqual({ email: 'sc@adobe.com', name: 'Sam Chen', automatic: true });
+    expect(await r.json()).toEqual({ email: 'sc@adobe.com', name: 'Sam Chen' });
+  });
+  it('refuses accounts outside Adobe, on both routes, before calling anything', async () => {
+    const outside = fakeServices({ email: 'pat@partner.com' });
+    vi.stubGlobal('fetch', outside.fetchImpl);
+    for (const path of ['/access/whoami', '/access/request']) {
+      const r = await worker.fetch(req(path, { body: { githubUser: 'pat-l' } }), env);
+      expect(r.status).toBe(403);
+      expect(await r.json()).toEqual({ error: 'user_not_allowed' });
+    }
+    expect(outside.calls.every((c) => c.url.includes('ims-na1.adobelogin.com'))).toBe(true);
   });
   it('uses the token email, not one in the body', async () => {
     const r = await worker.fetch(req('/access/request', { body: { githubUser: 'sam-c', email: 'attacker@adobe.com' } }), env);
@@ -105,7 +104,7 @@ describe('grantAccess', () => {
   it('adobe.com: adds to the team and the Admin Console group', async () => {
     const svc = fakeServices();
     const r = await grantAccess(user, 'sam-c', env, svc.fetchImpl);
-    expect(r.automatic).toBe(true);
+    expect(r).not.toHaveProperty('automatic');
     expect(r.steps).toEqual([
       { step: 'github', ok: true, login: 'Sam-C', state: 'pending' },
       { step: 'adminConsole', ok: true, group: 'da-demosite-authors' },
@@ -135,37 +134,6 @@ describe('grantAccess', () => {
     ]);
   });
 
-  it('other domains: only a request row, no team or Admin Console', async () => {
-    const svc = fakeServices();
-    const ext = { email: 'pat@partner.com', firstName: 'Pat', lastName: 'Lee' };
-    const r = await grantAccess(ext, 'pat-l', env, svc.fetchImpl, nowait);
-    expect(r).toMatchObject({ automatic: false, steps: [{ step: 'request', ok: true, alreadyRequested: false }] });
-    expect(svc.calls.some((c) => c.url.includes('github') || c.url.includes('usermanagement'))).toBe(false);
-    const rows = svc.sheet().users.data;
-    expect(rows.map((x) => x.Email)).toEqual(['old@partner.com', 'pat@partner.com']); // blank row dropped
-    expect(rows[1]).toMatchObject({ 'First Name': 'Pat', 'Last Name': 'Lee', 'Role Request': 'config_admin, publish' });
-    expect(rows[1].Notes).toMatch(/^SC Demos gh: pat-l; requested \d{4}-\d{2}-\d{2}$/);
-    expect(svc.sheet().users.total).toBe(2);
-    expect(svc.sheet().data).toBeTruthy();
-    const again = await grantAccess(ext, 'pat-l', env, svc.fetchImpl, nowait);
-    expect(again.steps[0].alreadyRequested).toBe(true);
-    expect(svc.sheet().users.data).toHaveLength(2);
-  });
-
-  it('other domains: a request lost to a parallel write is written again', async () => {
-    const svc = fakeServices({ loseWrites: 2 });
-    const r = await grantAccess({ email: 'pat@partner.com', firstName: 'Pat', lastName: 'Lee' }, 'pat-l', env, svc.fetchImpl, nowait);
-    expect(r.steps[0]).toMatchObject({ ok: true, alreadyRequested: false });
-    expect(svc.sheet().users.data.map((x) => x.Email)).toContain('pat@partner.com');
-    expect(svc.calls.filter((c) => c.method === 'PUT')).toHaveLength(3);
-  });
-
-  it('other domains: says so when the request never sticks', async () => {
-    const svc = fakeServices({ loseWrites: 3 });
-    await expect(grantAccess({ email: 'pat@partner.com', firstName: 'Pat', lastName: 'Lee' }, 'pat-l', env, svc.fetchImpl, nowait))
-      .rejects.toThrow('requests_write_not_confirmed');
-  });
-
   it('rejects invalid GitHub usernames before calling anything', async () => {
     const svc = fakeServices();
     await expect(grantAccess(user, 'bad name', env, svc.fetchImpl)).rejects.toThrow('invalid_github_user');
@@ -174,8 +142,9 @@ describe('grantAccess', () => {
   });
 
   it('domain match is exact', () => {
-    expect(isAutomatic('a@adobe.com', env)).toBe(true);
-    expect(isAutomatic('a@notadobe.com', env)).toBe(false);
-    expect(isAutomatic('a@adobe.com.evil.io', env)).toBe(false);
+    expect(isAllowedEmail('a@adobe.com', env)).toBe(true);
+    expect(isAllowedEmail('a@notadobe.com', env)).toBe(false);
+    expect(isAllowedEmail('a@adobe.com.evil.io', env)).toBe(false);
+    expect(isAllowedEmail('a@aboe.com', env)).toBe(false);
   });
 });
