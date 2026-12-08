@@ -345,9 +345,12 @@ along the way" below.
 
 - [ ] **Comments** ([#198](https://github.com/scdemos/demo/issues/198)): the canvas offers comments,
   but saving one shows "Could not save comment" and sends no request. The comments store needs a
-  document ID; the source bus stores one (`doc-id`) but does not send it to the browser. A fix also
-  needs a comments store for Helix 6 and an ID that survives renames: nx2 renames by copy + delete,
-  which assigns a new `doc-id`. A path-based ID would lose comments on rename and could attach old
+  document ID; the source bus stores one (`doc-id`) but does not send it to the browser.
+  [helix-api-service#622](https://github.com/adobe/helix-api-service/pull/622) (open, `docidhdr`) sends
+  it as `X-Doc-Id`; browsers can read it once the Fastly VCL exposes it too. A fix also needs a
+  comments store for Helix 6 (da-live, next) and an ID that survives renames: nx2 renames by copy +
+  delete, which assigns a new `doc-id`. Server-side move stays off, so nx2 will copy a page's comments
+  to the new ID on rename (single pages). A path-based ID would lose comments on rename and could attach old
   comments to a recreated page. [da-live#1780](https://github.com/adobe/da-live/issues/1780) is open.
   Until then, [da-live#1846](https://github.com/adobe/da-live/pull/1846) (open, `cmtnoid`) hides comments
   on documents without an ID, with no message.
