@@ -103,6 +103,15 @@ async function startBulk(adminFetch, path, body) {
   return { topic: job.topic, name: job.name };
 }
 
+/** How many pages the status job found online (preview or live), not counting redirects. */
+async function scannedCount(env, site, job, adminFetch) {
+  const [preview, live] = await Promise.all([
+    scannedPaths(env, site, job, 'preview', adminFetch),
+    scannedPaths(env, site, job, 'publish', adminFetch),
+  ]);
+  return new Set([...preview, ...live]).size;
+}
+
 /** Paths the status job found with a preview (or live) version, skipping redirects from the redirects sheet. */
 async function scannedPaths(env, site, job, field, adminFetch) {
   if (!JOB_RE.test(String(job || ''))) throw fail('scan_job_required');
@@ -318,7 +327,9 @@ export async function advanceDelete(job, {
     if (p?.failed) throw finalFail(`${phase}_failed`, { failed: p.failed });
     job.waiting.shift();
     if (job.waiting.length) return 0;
-    return finishStep(job, phase === 'scan' ? `Found ${pages(p?.total || 0)}` : job.stepLine);
+    // a status job's progress doesn't count pages: count what it found
+    if (phase === 'scan') return finishStep(job, `Found ${pages(await scannedCount(env, site, job.scanJob, adminFetch))}`);
+    return finishStep(job, job.stepLine);
   }
 
   const result = (key, value) => { job.result[key] = value; };

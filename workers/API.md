@@ -55,7 +55,7 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
 - `customerSite` (optional): the customer's website, shown in CloneIt's AI prompt.
 - `publish` (optional, default `true`): `false` skips the bulk preview and publish, the slowest step. The demo
   then ends with `result.publish` `{ "skipped": true }`, and the app previews and publishes `result.contentPaths`
-  itself when it needs to.
+  itself when it needs to (the demo's pages, plus the redirects sheet's source paths, so redirects work on preview).
 
 Answers `202` with the job's status (below). Errors: `400` `invalid_site_name`, `site_name_is_template`,
 `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_publish`; `403`

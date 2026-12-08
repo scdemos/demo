@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import {
   advance, newJob, publicView, failJob, ownerToRecord, checkNameFree, siteNameError, normalizeCustomerUrl,
-  buildNewSiteConfig, rewriteDaConfig, rewriteContentRefs, daPathsToApiPaths,
+  buildNewSiteConfig, rewriteDaConfig, rewriteContentRefs, daPathsToApiPaths, redirectSources,
 } from '../clone.js';
 import worker, { provisionStandalone } from '../index.js';
 import { helix5 } from '../platform.js';
@@ -165,6 +165,17 @@ const start = () => newJob({
   site: 'acme', githubUser: 'octo', customerSite: 'https://acme.com', email: 'sc@adobe.com',
 }, Date.parse('2026-12-08T10:00:00Z'));
 
+describe('redirect sources', () => {
+  it('reads the source paths of a redirects sheet', () => {
+    const one = { data: [{ Source: '/a?x=1#y', Destination: '/b' }, { source: '/c', destination: '' }, { source: 'https://x.com/d', destination: '/e' }, { source: '/a', destination: '/z' }, { destination: '/no-source' }, null] };
+    expect(redirectSources(JSON.stringify(one))).toEqual(['/a']);
+    const multi = { ':names': ['redirects', 'other'], redirects: { data: [{ source: '/', destination: '/en/' }] }, other: { data: [{ source: '/x', destination: '/y' }] } };
+    expect(redirectSources(JSON.stringify(multi))).toEqual(['/']);
+    expect(redirectSources('not json')).toEqual([]);
+    expect(redirectSources(null)).toEqual([]);
+  });
+});
+
 describe('input checks', () => {
   it('rejects bad site names', () => {
     expect(siteNameError('', 'demo')).toBe('site_required');
@@ -282,6 +293,16 @@ describe('clone job', () => {
       customerSite: 'https://acme.com',
     });
     expect(job.result.contentPaths).toContain('/en/');
+  });
+
+  it("previews the redirects sheet's sources too, so its redirects work on preview", async () => {
+    const tree = { '': [file('redirects.json', 'redirects.json'), folder('en')], en: [file('index.html', 'en/index.html')] };
+    const sheet = { total: 2, data: [{ source: '/', destination: '/en/' }, { source: '/access', destination: 'https://da.live/x' }] };
+    const admin = fakeAdmin({ tree, aemSites: { demo: BASE_CONFIG }, sources: { 'demo/redirects.json': JSON.stringify(sheet) } });
+    const { job } = await runJob(start(), deps(admin));
+    expect(job.status).toBe('done');
+    const previewed = Object.values(admin.jobs).filter((j) => j.route === 'preview').flatMap((j) => j.paths);
+    expect(previewed).toEqual(['/redirects.json', '/en/', '/', '/access']);
   });
 
   it('works in small slices and keeps going after a failed file', async () => {

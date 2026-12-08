@@ -70,7 +70,11 @@ function fakes({ failed = 0, contentRounds = 1 } = {}) {
       return Response.json({ job: { topic, name: start[1] === 'status' ? 'job-scan' : `job-${start[1]}` } });
     }
     const poll = /^\/job\/scdemos\/acme\/main\/([a-z-]+)\/(job-[a-z]+)$/.exec(path);
-    if (poll) return Response.json({ state: 'stopped', progress: { processed: 2, total: 2, failed: poll[1] === 'status' ? 0 : failed } });
+    // like AEM: a status job's progress doesn't count pages
+    if (poll) {
+      const progress = poll[1] === 'status' ? { processed: 0, total: 0, failed: 0 } : { processed: 2, total: 2, failed };
+      return Response.json({ state: 'stopped', progress });
+    }
     return new Response(`unexpected ${method} ${path}`, { status: 599 });
   };
   return {

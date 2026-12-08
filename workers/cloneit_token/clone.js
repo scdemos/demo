@@ -184,6 +184,25 @@ export function daPathsToApiPaths(files) {
     : `/${f}`.replace(/\/+/g, '/')));
 }
 
+/**
+ * Source paths of a redirects sheet (DA's JSON of /redirects.json): what AEM reads, the "redirects" or
+ * "default" sheet of a multi-sheet file, rows with a source path and a destination. Previewing a source path
+ * makes AEM apply its redirect on preview; a bulk preview of the sheet alone doesn't for paths without a page.
+ */
+export function redirectSources(text) {
+  let sheet;
+  try { sheet = JSON.parse(text); } catch { return []; }
+  if (!sheet || typeof sheet !== 'object') return [];
+  const rows = Array.isArray(sheet.data) ? sheet.data : (sheet.redirects || sheet.default)?.data;
+  if (!Array.isArray(rows)) return [];
+  const paths = rows.map((row) => {
+    const lower = Object.fromEntries(Object.entries(row || {}).map(([k, v]) => [k.toLowerCase(), String(v ?? '').trim()]));
+    if (!lower.destination || !(lower.source || '').startsWith('/')) return '';
+    return lower.source.replace(/[?#].*$/, '');
+  });
+  return [...new Set(paths.filter(Boolean))];
+}
+
 /* ---------- job ---------- */
 
 export function newJob({
@@ -356,7 +375,13 @@ async function phaseCopy(job, deps) {
   if (copy.index < copy.files.length) return 0;
   if (!copy.copied.length) throw codeError('no_content', 502, { final: true });
   job.result.copyFailed = copy.failed;
-  job.result.contentPaths = daPathsToApiPaths(copy.copied);
+  const paths = daPathsToApiPaths(copy.copied);
+  // the redirects sheet's sources too: AEM applies a redirect on preview only once its source was previewed
+  if (copy.copied.includes('redirects.json')) {
+    const sources = redirectSources(await deps.platform.readContent(job.site, 'redirects.json').catch(() => null));
+    paths.push(...sources.filter((p) => !paths.includes(p)));
+  }
+  job.result.contentPaths = paths;
   delete job.copy;
   progress(job, 62, 'Syncing code to AEM');
   return next(job, 'codesync');
