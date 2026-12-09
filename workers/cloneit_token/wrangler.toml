@@ -12,8 +12,8 @@ ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scde
 
 # New routes: callers must present their own Adobe IMS token (DA session); only these email domains are allowed.
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
-# IMS client ids whose user tokens are accepted (DA = darkalley, livedemos.adobe.com = live-demo-system).
-IMS_CLIENT_IDS = "darkalley,live-demo-system"
+# IMS client ids whose user tokens are accepted (DA = darkalley, livedemos.adobe.com = live-demo-system, dev and stage livedemos = lds-Copilot).
+IMS_CLIENT_IDS = "darkalley,live-demo-system,lds-Copilot"
 # Templates: the DA sheet scdemos/demo-registry/templates (see README). The requesting SC (GitHub username) becomes repo admin.
 # The demo's GitHub group (team slug): the requester must be in it (people join through the access app,
 # da.live/app/scdemos/demo/tools/access/access), and it gets push on new repos. When unset, scdemos org membership is enough.
@@ -52,7 +52,7 @@ new_sqlite_classes = ["OrgConfig"]
 PATH_PREFIX = "cloneit"
 ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com"
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
-IMS_CLIENT_IDS = "darkalley,live-demo-system"
+IMS_CLIENT_IDS = "darkalley,live-demo-system,lds-Copilot"
 GITHUB_TEAM = "sc-team"
 PROTECTED_SITES = ""
 CODE_SYNC_INSTALLATION_ID = "180300339"
