@@ -343,8 +343,11 @@ along the way" below.
   The translation app, the editor's Rollout panel and the GLaaS image picker use the source bus on Helix 6,
   translated images go to the media bus, and none of them calls admin.da.live for the site. The image picker
   now accepts the `media_<hash>` names of Helix 6 images, and GLaaS gets them under that name (not yet sent
-  through GLaaS end to end). The GLaaS step keeps the `./media_` refs of translated pages. Checked the site
-  ping, active folder and config on demo-hlx6. When combining
+  through GLaaS end to end). The GLaaS step keeps the `./media_` refs of translated pages. Overwrite and merge
+  find earlier translated images by their `/translated-images/` path, which Helix 6 pages don't have;
+  [da-nx#1115](https://github.com/adobe/da-nx/pull/1115) (draft, `locpair`, stacked on
+  [#1082](https://github.com/adobe/da-nx/pull/1082)) names the source image in the translated `./media_`
+  ref so they pair on Helix 6 too. Checked the site ping, active folder and config on demo-hlx6. When combining
   with [#1076](https://github.com/adobe/da-nx/pull/1076), have its failing-read test match `translate.json`,
   not the ping. Keep the response checks from [#1077](https://github.com/adobe/da-nx/pull/1077) and
   [#1079](https://github.com/adobe/da-nx/pull/1079). It has main merged in, so legacy sites keep the
