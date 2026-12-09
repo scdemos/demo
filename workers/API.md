@@ -114,7 +114,8 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
   ends with `result.publish` `{ previewed, published: 0, failed, publishSkipped: true }`. Publishing needs the
   preview, so `"preview": false` with `"publish": true` is refused (`publish_needs_preview`).
 
-Answers `202` with the job's status (below), which names its `template`, the template paths it `skip`s, and whether it will `preview` and `publish`. Errors: `400` `invalid_site_name`,
+Answers `202` with the job's status (below), which names its `template`, its `platform` (`hlx6` when the template's
+content is in the Helix 6 Source Bus, else `helix5`), the template paths it `skip`s, and whether it will `preview` and `publish`. Errors: `400` `invalid_site_name`,
 `site_name_is_template` (any template's name), `unknown_template`,
 `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_preview`, `invalid_publish`, `publish_needs_preview`; `403`
 `github_user_not_in_team_<team>` with `signUpUrl`, the access page where they join (or use step 1); `409`
@@ -141,8 +142,11 @@ Poll every few seconds while `status` is `running`:
 - `done`, with `result`. For a create: `previewUrl`, `liveUrl`, `daUrl`, `repoUrl`, `codeSynced`, `daConfigCopied`,
   `queryIndex`, `publish` (`{ previewed, published, failed }`, with `publishSkipped: true` when only previewed;
   `{ skipped: true }`; or `{ error }`), `copyFailed`,
-  `permissions`, `contentPaths`. For a delete: see below.
-- `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `repo_owned_by_someone_else`,
+  `permissions`, `contentPaths`. On Helix 6 also: `copyStopped: true` when the API kept refusing requests (rate
+  limit) and the copy stopped, so `copyFailed` lists every file not copied; `queryIndex.buildError` when the
+  index wasn't built after the publish. `overlaySkipped: true`: the template has a content overlay, whose
+  pages aren't copied. For a delete: see below.
+- `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `rate_limited`, `repo_owned_by_someone_else`,
   `unpublish_failed`) and `details`.
 
 Anyone else gets `404`.
