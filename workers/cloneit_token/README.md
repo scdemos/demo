@@ -44,14 +44,11 @@ To add a template site `<t>`:
    then delete the test demo. Without that parameter, and for everyone else, nothing changes.
 5. Clear `status` (or set it to `live`). CloneIt shows everyone a template choice once two or more are live.
 
-A template whose AEM site config has its content in the Helix 6 Source Bus (`content.source.type` `sourcebus`, or
-a source URL on `https://api.aem.live/`) is cloned on Helix 6 (`hlx6` in `platform.js`): the demo gets its own
-Source Bus site, and its repo is made from the repo the template's config names in `code` (`demo-hlx6` runs
-`scdemos/demo`'s code, so step 1 is that repo). Step 3 differs: the template's DA config is its site config's
-`editor.da`, and its site config roles decide who edits. A clone makes the requester and the template's admins
-admins of the demo (no `*@adobe.com` author or publish), and adds the requester to the template's `author` and
-`publish` roles, never `config_admin`. When the template's config can't be read, the clone runs as before
-(`helix5`). A run again stays on the platform it was started on.
+A template whose content is in the Helix 6 Source Bus (`demo-hlx6`) makes Helix 6 demos: each gets its own Source
+Bus site and a repo made from the one the template's site config names (`scdemos/demo`, so step 1 is that repo).
+The site config's roles decide who edits: the requester and the template's admins are the demo's admins, and the
+requester joins the template's `author` and `publish` roles. The template's editor config (`editor.da` in its site
+config) comes along, the pages its content overlay makes don't. Demo Admin can't delete Helix 6 demos yet.
 
 ## How a job runs
 
@@ -65,16 +62,10 @@ alarm, with retries, so the two can't overlap. A delete runs the steps in `admin
 content is copied; folders are listed and files copied 8 at a time. The steps are in `clone.js`; every call to AEM goes through `platform.js`, the
 template's platform: `helix5` (Admin API and DA) or `hlx6` (Helix 6 API, `api.aem.live`, content in the Source Bus).
 
-On Helix 6 the Source Bus can't copy across sites, so each file is read from the template and written to the demo,
-with links to the template pointed at the demo on the way (images at the template's `aem.page` media, which the
-demo's Source Bus stores). The Helix 6 API allows 10 requests a second per site and topic, so `hlx6` starts
-requests to one site 200 ms apart, and waits a second before the next when `x-ratelimit-rate` passes 70% of
-`x-ratelimit-limit`. When the API answers 429 (or 503 with `retry-after`), the slice ends and the job comes back
-after `retry-after` (a minute without it). A copy refused for more than 3 minutes in a row stops: the demo is
-done but incomplete (`copyStopped`, the rest in `copyFailed`); any other step fails with `rate_limited`. AEM
-Code Sync gives a new repo a default site config (content in DA), sometimes after the clone wrote its own: the
-clone checks it after code sync and writes its own again. A Helix 6 bulk publish doesn't build the query index,
-so the clone asks for it after the publish.
+On Helix 6 each file is read from the template and written to the demo, with links to the template pointed at the
+demo. The Helix 6 API allows 10 requests a second per site, so the worker sends 4 and slows down near the limit.
+When the API refuses (429) or fails for now (5xx), the job waits and tries again; after 3 minutes without getting
+anywhere, the copy stops and the demo is done but incomplete (`copyStopped`), other steps fail (`rate_limited`).
 
 ## APIs Used
 

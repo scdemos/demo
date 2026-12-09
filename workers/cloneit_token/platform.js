@@ -11,7 +11,7 @@
 //   contentConfig(site)              → the editor's config (DA sheets) as text, '' when none
 //   saveContentConfig(site, text)    → true when written
 //   listContent(site, path)          → [{ name, ext, lastModified, path }] of one folder
-//   copyContent(from, path, to)      → copies one file to the same path in another site
+//   copyContent(from, path, to)      → copies one file to the same path in another site (true: links rewritten)
 //   readContent(site, path)          → text, or null when missing
 //   writeContent(site, path, text)
 //   readContentVersion(site, path)  → { text, version }: text null when missing; version for writeContentIf
@@ -22,11 +22,8 @@
 //   contentSource(site)              → the site config's content source (sync)
 //   contentBase(site)                → absolute URL prefix authored links to the site's content use (sync)
 //   editorUrl(site)                  → where authors edit the site (sync)
-// hlx6 only:
-//   copyContent(…)                   → true: the file's links were rewritten on the way (no read back)
-//   buildIndex(site)                 → builds the query indexes (a Helix 6 bulk publish updates only the sitemap)
-//   rolesEditContent, listsHiddenFolders → the site config's roles decide who edits content (no DA permissions
-//                                      sheet); a listing has the dot folders too (DA hides them)
+// hlx6 only: buildIndex(site) builds the query index (a Helix 6 bulk publish updates only the sitemap);
+// listsHiddenFolders: its listings have the dot folders, which DA hides
 
 async function failText(res) {
   const text = await res.text().catch(() => '');
@@ -210,10 +207,8 @@ export function rewriteForSite(text, {
 }
 
 /**
- * Helix 6: content in the site's Source Bus on the Helix 6 API (`adminFetch('api', path)`); site config, query index
- * and code as on helix5. Its requests are paced per site and topic, and a 429 (or a 503 with retry-after) throws
- * an error with `retryAfter` (ms): the clone comes back after it instead of waiting here. readContentVersion and
- * writeContentIf stay helix5's: only the demo registry (DA) uses them.
+ * Helix 6: content in the site's Source Bus (`adminFetch('api', path)`), the rest as on helix5. Requests are paced
+ * per site and topic; a 429 or a failure for now throws an error with `retryAfter` (ms) instead of waiting here.
  */
 export function hlx6({
   org, adminFetch, sleep = (ms) => new Promise((r) => { setTimeout(r, ms); }), now = () => Date.now(),
@@ -267,9 +262,7 @@ export function hlx6({
     listsHiddenFolders: true,
 
     // a Helix 6 site keeps the editor's config in its site config (editor.da), copied with it
-    async contentConfig() {
-      return '';
-    },
+    contentConfig: async () => '',
 
     async listContent(site, path = '') {
       const res = await api(site, `source/${path ? `${path}/` : ''}`);

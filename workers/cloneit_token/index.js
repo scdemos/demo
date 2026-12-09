@@ -374,11 +374,7 @@ async function joinTemplateRoles({ site, email, template }, env, adminFetch, wai
     if (!res.ok) throw Object.assign(new Error(`template_roles_read_failed_${res.status}`), { status: 502 });
     const role = await res.json();
     const missing = TEAM_ROLES.filter((name) => !(role[name] || []).some((m) => sameEmail(m, email)));
-    if (!missing.length) {
-      return {
-        site, email, siteRole: 'admin', template, joined,
-      };
-    }
+    if (!missing.length) return { site, email, joined };
     if (attempt === 3) break;
     if (!joined.length) joined = missing;
     missing.forEach((name) => { role[name] = [...(role[name] || []), email]; });

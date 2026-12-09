@@ -244,7 +244,7 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
 
   const extra = [];
   if (copyFailed.length) {
-    const why = copyStopped ? ' (the Helix 6 API kept refusing requests, because of its rate limit or a network problem, so the copy stopped and the demo is incomplete)' : '';
+    const why = copyStopped ? ' (the Helix 6 API kept refusing requests, so the copy stopped and the demo is incomplete)' : '';
     extra.push([`<strong>${copyFailed.length} file${copyFailed.length === 1 ? '' : 's'} couldn't be copied</strong>${why}: ${copyFailed.map((f) => `<code>${escapeHtml(f)}</code>`).join(', ')}`, `Not copied${why}: ${copyFailed.join(', ')}`]);
   }
   extra.push([`Own repository <code>${ORG}/${escapeHtml(siteName)}</code>, added to AEM Code Sync`, `Own repository ${ORG}/${siteName}, added to AEM Code Sync`]);
@@ -263,8 +263,7 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
     // admin of the new site through its config, even when joining the template's team roles failed
     const joined = permissions.joined || [];
     const team = joined.length ? `, and added to <code>${escapeHtml(baselineSite)}</code> roles <code>${joined.map(escapeHtml).join('</code>, <code>')}</code>` : '';
-    const who = permissions.email ? `<code>${escapeHtml(permissions.email)}</code>: ` : '';
-    extra.push([`You can edit the demo's content and config (${who}admin role on the new site${team})`, `Edit access${permissions.email ? ` for ${permissions.email}` : ''}: admin role on the new site${joined.length ? `; added to ${baselineSite} roles ${joined.join(', ')}` : ''}`]);
+    extra.push([`You can edit the demo's content and config (admin role on the new site${team})`, `Edit access: admin role on the new site${joined.length ? `; added to ${baselineSite} roles ${joined.join(', ')}` : ''}`]);
     if (permissions.error) {
       extra.push([`<strong>Not added to the <code>${escapeHtml(baselineSite)}</code> team roles</strong> (${escapeHtml(permissions.error)}): ask an scdemos admin`, `Not added to the ${baselineSite} team roles: ${permissions.error}`]);
     }
@@ -515,6 +514,8 @@ function cloneError(code, siteName, githubUser, details = {}) {
     no_content: `No content could be copied from ${ORG}/${selectedTemplate()}.`,
     unknown_template: `"${selectedTemplate()}" can't be cloned anymore. Refresh CloneIt and pick a template again.`,
     standalone_not_configured: 'Demo creation isn\'t enabled yet: an admin has to set GITHUB_PROVISION_TOKEN on the worker.',
+    rate_limited: `AEM kept refusing requests, so the demo stopped. Run CloneIt again with the name "${siteName}" in a few minutes to finish it.`,
+    template_config_read_failed: `Couldn't read the settings of ${ORG}/${selectedTemplate()}. Try again in a minute.`,
   };
   if (/^github_user_not_in/.test(code)) {
     return Object.assign(new Error(`GitHub user "${githubUser}" isn't in the demo's GitHub group yet. Sign up with the Access App first.`), { signUp: true });
@@ -637,7 +638,9 @@ async function cloneSite(siteName, opts = {}) {
       hlx6: job.platform === 'hlx6',
       overlaySkipped: !!r.overlaySkipped,
     });
-    showToast(`Site ${siteName} created successfully!`, 'success');
+    // the page has no warning toast: a stopped copy gets the plain one
+    if (r.copyStopped) showToast(`Site ${siteName} was created, but some files weren't copied (see below).`, 'info');
+    else showToast(`Site ${siteName} created successfully!`, 'success');
   } catch (error) {
     console.error('Clone failed:', error);
     showResult(false, siteName, error.message, { signUp: !!error.signUp });

@@ -17,7 +17,6 @@ const BULK_POLLS = 180; // job polls, 2s apart
 const CODE_SYNC_TRIES = 40; // code checks, 3s apart
 const RECENT = 60; // progress lines kept for the status (more than a copy slice)
 const RATE_LIMIT_WAIT = 3 * 60 * 1000; // waiting for AEM without getting anywhere: the copy stops, other phases fail
-const RETRY_DELAYS = [5000, 15000, 30000]; // AEM failing for now (5xx, network): tried again 5s, 15s, then 30s later
 // the template's working folders, never copied; a template's sheet row can skip more (its skip column)
 export const ALWAYS_SKIPPED = ['drafts', 'demo-docs'];
 
@@ -30,11 +29,11 @@ const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job', 'demo-registry'];
 
 const codeError = (code, status = 400, extra = {}) => Object.assign(new Error(code), { code, status, ...extra });
-/** How long to wait after an error with retryAfter: what AEM asked for, or the next retry delay when it failed. */
+/** How long to wait after an error with retryAfter: what AEM asked for, or 5s, 15s, then 30s when it failed for now. */
 function waitFor(e, waited = 0) {
   if (!e.transient) return e.retryAfter;
-  let sum = 0;
-  return RETRY_DELAYS.find((d) => { sum += d; return waited < sum; }) || RETRY_DELAYS.at(-1);
+  if (waited < 5000) return 5000;
+  return waited < 20000 ? 15000 : 30000;
 }
 // whether waiting once more would take the job past the time it waits for AEM in a row
 const waitedOut = (job, e) => (job.waited || 0) + waitFor(e, job.waited) > RATE_LIMIT_WAIT;
@@ -251,7 +250,7 @@ export function newJob({
     site,
     template,
     skip,
-    // the template's platform (platform.js), and the repo the new one is made from when it isn't the template's own
+    // the template's platform, and the repo the demo is made from when the template runs another one's code
     platform,
     templateRepo,
     githubUser,

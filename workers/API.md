@@ -120,7 +120,7 @@ content is in the Helix 6 Source Bus, else `helix5`), the template paths it `ski
 `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_preview`, `invalid_publish`, `publish_needs_preview`; `403`
 `github_user_not_in_team_<team>` with `signUpUrl`, the access page where they join (or use step 1); `409`
 `site_exists`, `da_folder_exists`, `clone_in_progress` or `delete_in_progress` (with `job` when it's yours);
-`503` `templates_not_configured` (no template sheet, or no rows in it).
+`502` `template_config_read_failed`; `503` `templates_not_configured` (no template sheet, or no rows in it).
 Calling again after your own failed run picks it up under the same name.
 
 ## 3. Follow it
@@ -142,10 +142,8 @@ Poll every few seconds while `status` is `running`:
 - `done`, with `result`. For a create: `previewUrl`, `liveUrl`, `daUrl`, `repoUrl`, `codeSynced`, `daConfigCopied`,
   `queryIndex`, `publish` (`{ previewed, published, failed }`, with `publishSkipped: true` when only previewed;
   `{ skipped: true }`; or `{ error }`), `copyFailed`,
-  `permissions`, `contentPaths`. On Helix 6 also: `copyStopped: true` when the API kept refusing requests (rate
-  limit) and the copy stopped, so `copyFailed` lists every file not copied; `queryIndex.buildError` when the
-  index wasn't built after the publish. `overlaySkipped: true`: the template has a content overlay, whose
-  pages aren't copied. For a delete: see below.
+  `permissions`, `contentPaths`; on Helix 6 also `copyStopped`, `overlaySkipped` and `queryIndex.buildError`.
+  For a delete: see below.
 - `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `rate_limited`, `repo_owned_by_someone_else`,
   `unpublish_failed`) and `details`.
 
