@@ -320,6 +320,15 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   (`config/content/overlay.json` answers 400 "invalid object path"). Writing the whole object works and
   keeps the `contentBusId`, which comes from the source URL. Minor, not filed.
 
+- [ ] **Deleting a site ([#256](https://github.com/scdemos/demo/issues/256))**: deleting a Helix 6 site from
+  the org view in da.live fails with a CORS error. da-nx sends `DELETE .../source//` for the site root, and
+  Fastly answers any `//` path on api.aem.live with `400 Illegal path`, the preflight included. With one
+  slash, helix-api-service versions every file of the site and then answers `400 Destination cannot be a
+  subfolder of source`: no source route deletes a whole site
+  ([adobe/helix-api-service#624](https://github.com/adobe/helix-api-service/issues/624)). da-live refuses the
+  delete for Helix 6 sites with a message ([adobe/da-live#1859](https://github.com/adobe/da-live/pull/1859)),
+  and da-nx drops the double slash ([adobe/da-nx#1117](https://github.com/adobe/da-nx/pull/1117)), to merge
+  after the da-live PR.
 ---
 
 ## Pending: DA apps that only talk to the legacy store
