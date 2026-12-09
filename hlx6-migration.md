@@ -248,7 +248,7 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     minutes.
   - Translations ([adobe/da-nx#1082](https://github.com/adobe/da-nx/pull/1082), draft) and content search
     ([adobe/da-live#1849](https://github.com/adobe/da-live/pull/1849)) use the shared site limiter from
-    [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106), which merges first: at most 5 counted
+    [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106) (merged Dec 9): at most 5 counted
     requests/s, a wait of at least 1 s before the next call once `x-ratelimit-rate` reaches 70% of
     `x-ratelimit-limit`, and a pause for `retry-after` on a 429. Content search, replace, browse list and
     delete count tell the author the site is busy and, after 3 attempts, that the results are incomplete.
@@ -261,8 +261,8 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     60 s, so it outlasts the penalty. The request publish inbox fix starts at most about 8 requests/s per
     tab and backs off on fixed timers. EW chat's local `agnthlx6` paces per site and isn't pushed.
   - Snapshot admin: the fix is on [da-nx/snap429](https://github.com/adobe/da-nx/tree/snap429), no PR yet,
-    stacked on [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106). It reads fragments straight
-    from the API through the shared limiter, lists the pages it couldn't read and asks "Fragments may be
+    with main merged in ([adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106) merged Dec 9). It reads
+    fragments straight from the API through the shared limiter, lists the pages it couldn't read and asks "Fragments may be
     missing" before review and publish. Tested live on a Helix 6 test site.
   - The schema editor (merged in [adobe/da-nx#936](https://github.com/adobe/da-nx/pull/936)) doesn't pace
     its requests.
@@ -349,7 +349,7 @@ along the way" below.
   not the ping. Keep the response checks from [#1077](https://github.com/adobe/da-nx/pull/1077) and
   [#1079](https://github.com/adobe/da-nx/pull/1079). It has main merged in, so legacy sites keep the
   retry layer from [#877](https://github.com/adobe/da-nx/pull/877). On Helix 6 it uses the shared site
-  limiter from [#1106](https://github.com/adobe/da-nx/pull/1106), so merge that first: 2.5 calls/s, at
+  limiter from [#1106](https://github.com/adobe/da-nx/pull/1106) (merged Dec 9): 2.5 calls/s, at
   least 1 s before the next call once `x-ratelimit-rate` reaches 70% of the limit, a 60 s pause after a
   429 or a network error, 3 retries, and it names the pages or projects that got no answer. A rollout on
   a Helix 6 test site with the limit tripped on purpose paused once for 60 s and then finished. With 4
