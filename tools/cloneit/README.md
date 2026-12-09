@@ -27,6 +27,16 @@ shows only the live templates. Other apps calling the API use `GET /cloneit/temp
 
 When it works, set its `status` to `live` (or leave it blank). CloneIt lists it for everyone within a minute (reopen CloneIt if it's already open).
 
+## Helix 6 templates
+
+A template whose content is in the Helix 6 Source Bus (e.g. `demo-hlx6`) gets demos on Helix 6: the demo's
+content goes into its own Source Bus site, you become its admin through its site config (not the DA permissions
+sheet) and are added to the template's `author` and `publish` roles. Pages the template's content overlay
+generates (e.g. `json2html` event pages) aren't copied, and the result says so. If the Helix 6 API keeps refusing
+requests (rate limit), the copy stops and the result lists the files that weren't copied. Details:
+[Templates](../../workers/cloneit_token/README.md#templates) and
+[How a job runs](../../workers/cloneit_token/README.md#how-a-job-runs).
+
 ## What It Does
 
 The worker does the whole clone (`POST /clones`, see [`workers/API.md`](../../workers/API.md)); this page starts it and shows its
