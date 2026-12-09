@@ -213,7 +213,7 @@ export function redirectSources(text) {
 /* ---------- job ---------- */
 
 export function newJob({
-  site, githubUser, customerSite = '', email, publish = true, template, skip = [],
+  site, githubUser, customerSite = '', email, preview = true, publish = preview, template, skip = [],
 }, now = Date.now()) {
   return {
     site,
@@ -222,6 +222,7 @@ export function newJob({
     githubUser,
     customerSite,
     email,
+    preview,
     publish,
     status: 'running',
     phase: 'repo',
@@ -255,7 +256,7 @@ export function publicView(job) {
   };
   // a delete names whose demo it was (they may follow it too); a clone, what it was made from
   if (job.action === 'delete') view.demoRequester = job.demoRequester || '';
-  else Object.assign(view, { template: job.template, skip: job.skip || [], customerSite: job.customerSite, publish: job.publish !== false });
+  else Object.assign(view, { template: job.template, skip: job.skip || [], customerSite: job.customerSite, ...pubOptions(job) });
   if (job.status === 'done') view.result = job.result;
   if (job.status === 'failed') Object.assign(view, { error: job.error, details: job.details || {} });
   return view;
@@ -468,25 +469,36 @@ async function phaseCodeSync(job, deps) {
   }
   job.result.codeSynced = ready;
   delete job.codesync;
-  if (job.publish === false) {
+  const { preview, publish } = pubOptions(job);
+  if (!preview) {
     // the caller previews and publishes later (result.contentPaths)
     job.result.publish = { skipped: true };
     progress(job, 99, 'Giving you edit access in DA');
     return next(job, 'permissions');
   }
   job.pub = {
-    stage: 'preview', paths: job.result.contentPaths, chunk: 0, job: null, polls: 0, preview: { ok: [], failed: [] },
+    stage: 'preview', andPublish: publish, paths: job.result.contentPaths, chunk: 0, job: null, polls: 0, preview: { ok: [], failed: [] },
   };
   return next(job, 'publish');
 }
 
 /* ----- preview + publish ----- */
 
+/**
+ * What a job previews and publishes. Publishing needs the preview. Jobs from before the preview option had
+ * only `publish`, and false skipped both.
+ */
+export function pubOptions(job) {
+  const preview = job.preview ?? job.publish !== false;
+  return { preview, publish: preview && job.publish !== false };
+}
+
 function pubProgress(job, done) {
   const { pub } = job;
   const live = pub.stage === 'publish';
   const total = pub.paths.length || 1;
-  const [from, to] = live ? [82, 99] : [64, 82];
+  // without publishing, previewing takes the whole range
+  const [from, to] = live ? [82, 99] : [64, pub.andPublish === false ? 99 : 82];
   const pct = from + Math.floor((Math.min(done, total) / total) * (to - from));
   const verb = live ? 'Publishing' : 'Previewing';
   progress(job, pct, `${verb} ${pub.paths.length} pages and assets`, `${Math.min(done, total)} / ${pub.paths.length}`);
@@ -508,6 +520,10 @@ function nextStage(job) {
       Object.assign(pub, {
         stage: 'retry', paths: transient, chunk: 0, preview: { ok: [], failed: [] },
       });
+      return;
+    }
+    if (pub.andPublish === false) {
+      pub.stage = 'done';
       return;
     }
     // hidden DA attachment folders ("/.name/…") are previewed but never published: live doesn't serve them
@@ -551,7 +567,7 @@ async function phasePublish(job, deps) {
       pub.chunk += 1;
       if (pub.chunk * BULK_CHUNK >= pub.paths.length) {
         if (pub.stage === 'publish') {
-          pub.live = { ok: pub.preview.ok, failed: pub.preview.failed };
+          pub.published = { ok: pub.preview.ok, failed: pub.preview.failed };
         }
         nextStage(job);
       }
@@ -567,11 +583,12 @@ async function phasePublish(job, deps) {
   if (pub.stage !== 'done') return 0;
   job.result.publish = {
     previewed: pub.previewDone.ok.length,
-    published: pub.live?.ok.length || 0,
+    published: pub.published?.ok.length || 0,
     failed: [
       ...pub.previewDone.failed.map((f) => `preview ${f.path} (${f.status})`),
-      ...(pub.live?.failed || []).map((f) => `publish ${f.path} (${f.status})`),
+      ...(pub.published?.failed || []).map((f) => `publish ${f.path} (${f.status})`),
     ],
+    ...(pub.andPublish === false ? { publishSkipped: true } : {}),
   };
   delete job.pub;
   progress(job, 99, 'Giving you edit access in DA');

@@ -362,7 +362,7 @@ describe('clone job', () => {
   it('skips preview and publish when asked to', async () => {
     const admin = fakeAdmin({ tree: { '': [file('a.html', 'a.html')] }, aemSites: { demo: BASE_CONFIG } });
     const job = newJob({
-      site: 'acme', githubUser: 'octo', email: 'sc@adobe.com', publish: false,
+      site: 'acme', githubUser: 'octo', email: 'sc@adobe.com', preview: false,
     });
     const d = deps(admin);
     const { job: done } = await runJob(job, d);
@@ -371,7 +371,34 @@ describe('clone job', () => {
     expect(done.result.publish).toEqual({ skipped: true });
     expect(done.result.contentPaths).toEqual(['/a']);
     expect(d.grantPermissions).toHaveBeenCalled();
-    expect(publicView(done).publish).toBe(false);
+    expect(publicView(done)).toMatchObject({ preview: false, publish: false });
+  });
+
+  it('previews without publishing when asked to', async () => {
+    const admin = fakeAdmin({ tree: { '': [file('a.html', 'a.html'), file('b.html', 'b.html')] }, aemSites: { demo: BASE_CONFIG } });
+    const job = newJob({
+      site: 'acme', githubUser: 'octo', email: 'sc@adobe.com', publish: false,
+    });
+    const { job: done } = await runJob(job, deps(admin));
+    expect(done.status).toBe('done');
+    const routes = Object.values(admin.jobs).map((j) => j.route);
+    expect(routes).toContain('preview');
+    expect(routes).not.toContain('live');
+    expect(done.result.publish).toEqual({
+      previewed: 2, published: 0, failed: [], publishSkipped: true,
+    });
+    expect(publicView(done)).toMatchObject({ preview: true, publish: false });
+  });
+
+  it('treats a job from before the preview option with publish: false as skipping both', async () => {
+    const admin = fakeAdmin({ tree: { '': [file('a.html', 'a.html')] }, aemSites: { demo: BASE_CONFIG } });
+    const old = newJob({
+      site: 'acme', githubUser: 'octo', email: 'sc@adobe.com', publish: false,
+    });
+    delete old.preview;
+    const { job: done } = await runJob(old, deps(admin));
+    expect(Object.keys(admin.jobs)).toHaveLength(0);
+    expect(done.result.publish).toEqual({ skipped: true });
   });
 
   it('previews 5xx failures once more, then publishes what previewed', async () => {
@@ -556,11 +583,18 @@ describe('clone routes', () => {
     expect((await st.json()).phase).toBe('repo');
   });
 
-  it('takes publish: false', async () => {
+  it('previews and publishes by default, and takes preview and publish: false', async () => {
     stubNetwork();
-    const res = await call(routeEnv(), '/clones', { body: { ...good, publish: false } });
-    expect(res.status).toBe(202);
-    expect((await res.json()).publish).toBe(false);
+    const options = async (extra, site) => {
+      const res = await call(routeEnv(), '/clones', { body: { ...good, site, ...extra } });
+      expect(res.status).toBe(202);
+      const { preview, publish } = await res.json();
+      return { preview, publish };
+    };
+    expect(await options({}, 'acme1')).toEqual({ preview: true, publish: true });
+    expect(await options({ publish: false }, 'acme2')).toEqual({ preview: true, publish: false });
+    expect(await options({ preview: false }, 'acme3')).toEqual({ preview: false, publish: false });
+    expect(await options({ preview: false, publish: false }, 'acme4')).toEqual({ preview: false, publish: false });
   });
 
   it('checks the input', async () => {
@@ -572,6 +606,8 @@ describe('clone routes', () => {
     expect(await code({ ...good, githubUser: '' })).toBe('github_user_required');
     expect(await code({ ...good, customerSite: 'not a url' })).toBe('invalid_customer_site');
     expect(await code({ ...good, publish: 'no' })).toBe('invalid_publish');
+    expect(await code({ ...good, preview: 'no' })).toBe('invalid_preview');
+    expect(await code({ ...good, preview: false, publish: true })).toBe('publish_needs_preview');
     expect(await code({ ...good, site: 'acme' })).toBeUndefined();
   });
 
