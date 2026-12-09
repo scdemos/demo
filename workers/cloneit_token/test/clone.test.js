@@ -609,6 +609,7 @@ describe('clone routes', () => {
     const code = async (body) => (await (await call(env, '/clones', { body })).json()).error;
     expect(await code({ ...good, site: 'demo' })).toBe('site_name_is_template');
     expect(await code({ ...good, site: 'Bad Name' })).toBe('invalid_site_name');
+    expect(await code({ ...good, site: 'demo-registry-foo' })).toBe('site_name_reserved');
     expect(await code({ ...good, githubUser: '' })).toBe('github_user_required');
     expect(await code({ ...good, customerSite: 'not a url' })).toBe('invalid_customer_site');
     expect(await code({ ...good, publish: 'no' })).toBe('invalid_publish');

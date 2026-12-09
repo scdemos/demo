@@ -1,6 +1,8 @@
 // CloneIt / Demo Creator worker.
 //   POST /whoami        → verified caller { email, standalone }
 //   POST /clones        → start a clone { site, githubUser, customerSite, template, preview, publish } (runs in CloneJob, clone.js); 202 + status
+//   GET  /clones        → the caller's own demos (from the demo registry)
+//   GET  /names/<site>  → whether POST /clones would take this name for the caller, and if not why
 //   GET  /clones/<site> → status of the caller's clone or delete: phase, percent, recent lines, then result or error
 //   DELETE /clones/<site> → the demo's requester or a demo admin deletes a CloneIt demo (CloneJob, admin.js); 202 + status
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
@@ -21,6 +23,7 @@ import { loadTemplates, pickTemplate, visibleTemplates } from './templates.js';
 import { fromResult } from './queue-result.js';
 import { checkNameFree, normalizeCustomerUrl, siteNameError } from './clone.js';
 import { platformFor } from './platform.js';
+import { openDemos, readRegistry } from './registry.js';
 
 const IMS_TOKEN_URL = 'https://ims-na1.adobelogin.com/ims/token/v3';
 const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
@@ -425,7 +428,8 @@ async function startClone(request, env, user, cors) {
   const asked = body.template !== undefined && body.template !== null && body.template !== '';
   const allowed = await templatesFor(request, env, templates);
   let template = pickTemplate(allowed, body.template).site;
-  const nameError = siteNameError(site, templates.map((t) => t.site)) || (outsidePrefix(site, env) ? 'site_name_needs_prefix' : '');
+  const nameError = siteNameError(site, templates.map((t) => t.site))
+    || (namesRegistry(site) ? 'site_name_reserved' : '') || (outsidePrefix(site, env) ? 'site_name_needs_prefix' : '');
   if (nameError) return workerErr(cors, nameError, 400);
   if (!GH_USER_RE.test(githubUser)) return workerErr(cors, 'github_user_required', 400);
   if (customerRaw && !customerSite) return workerErr(cors, 'invalid_customer_site', 400);
@@ -492,6 +496,76 @@ async function cloneStatus(site, env, user, cors) {
   return jsonResponse(cors, job);
 }
 
+/** GET /clones: the caller's own demos, from the demo registry (the worker adds a row when it creates one). */
+async function myClones(env, user, cors) {
+  const org = env.ORG || DEFAULT_ORG;
+  const platform = platformFor({ org, adminFetch: techFetch(env) });
+  const clones = [...openDemos(await readRegistry(platform))]
+    .filter(([, row]) => sameEmail(String(row.requester || ''), user.email))
+    .map(([site, row]) => ({
+      site,
+      template: row.template || 'demo',
+      customerSite: row.customer || '',
+      created: row.date || '',
+      previewUrl: `https://main--${site}--${org}.aem.page/`,
+      liveUrl: `https://main--${site}--${org}.aem.live/`,
+      daUrl: platform.editorUrl(site),
+      repoUrl: `https://github.com/${org}/${site}`,
+    }))
+    .sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  return jsonResponse(cors, { clones });
+}
+
+/**
+ * GET /names/<site>: whether POST /clones would take this name for the caller, read-only. The same checks a
+ * clone makes before and as it starts: name rules, a running clone or delete, an AEM site or DA folder, and a
+ * GitHub repo of that name that isn't the caller's own CloneIt demo. `resumes`: it picks up the caller's own
+ * earlier run.
+ */
+async function nameStatus(site, request, env, user, cors) {
+  const org = env.ORG || DEFAULT_ORG;
+  const answer = (reason, extra = {}) => jsonResponse(cors, {
+    site, available: !reason, ...(reason ? { reason } : {}), ...extra,
+  });
+  const templates = await loadTemplates(env, techFetch(env));
+  const nameError = siteNameError(site, templates.map((t) => t.site))
+    || (namesRegistry(site) ? 'site_name_reserved' : '') || (outsidePrefix(site, env) ? 'site_name_needs_prefix' : '');
+  if (nameError) return answer(nameError);
+  // as a create: no template the caller may use is an error (503 templates_not_configured), not a free name
+  const allowed = await templatesFor(request, env, templates);
+  const previous = await env.CLONE_JOB.getByName(site).status();
+  if (previous?.status === 'running') return answer(`${previous.action === 'delete' ? 'delete' : 'clone'}_in_progress`);
+  const own = previous?.requester === user.email && previous.action !== 'delete';
+  const ownFailed = own && previous.status === 'failed';
+  // a run again keeps its template: it must still be one the caller may use
+  if (ownFailed && !allowed.some((t) => t.site === (previous.template || 'demo'))) {
+    return answer('unknown_template');
+  }
+  try {
+    await checkNameFree(site, {
+      platform: platformFor({ org, adminFetch: techFetch(env) }),
+      allowContent: ownFailed && COPIED_PHASES.has(previous.phase),
+    });
+  } catch (e) {
+    // the caller's finished demo: a create gives it back rather than making another
+    if (e.status === 409 && own && previous.status === 'done') return answer('already_yours');
+    if (e.status === 409) return answer(e.message);
+    throw e;
+  }
+  const gh = githubClient(env);
+  const repo = await gh(`/repos/${org}/${site}`);
+  if (!repo.ok && repo.status !== 404) throw Object.assign(new Error(`repo_read_failed_${repo.status}`), { status: 502 });
+  if (repo.ok) {
+    // as when the clone starts: only the caller's own CloneIt demo repo is picked up, never anyone else's
+    const topics = await gh(`/repos/${org}/${site}/topics`);
+    if (!topics.ok) throw Object.assign(new Error(`repo_topics_read_failed_${topics.status}`), { status: 502 });
+    if (!(topics.json?.names || []).includes('customer-demo')) return answer('repo_exists_not_a_demo');
+    const requester = /\(requested by ([^()\s]+)\)$/.exec(String(repo.json?.description || '').trim())?.[1];
+    if (!requester || !sameEmail(requester, user.email)) return answer('repo_owned_by_someone_else');
+  }
+  return answer('', ownFailed || repo.ok ? { resumes: true } : {});
+}
+
 /** DELETE /clones/<site>: the demo's requester or a demo admin deletes a CloneIt demo; 202 with its status. */
 async function startDelete(site, request, env, user, cors) {
   if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
@@ -528,7 +602,9 @@ export default {
     const isStatus = request.method === 'GET' && !!cloneMatch;
     const isDelete = request.method === 'DELETE' && !!cloneMatch;
     const isTemplates = request.method === 'GET' && pathname === '/templates';
-    if (request.method !== 'POST' && !isStatus && !isDelete && !isTemplates) return new Response('Method not allowed', { status: 405, headers: cors });
+    const isMine = request.method === 'GET' && pathname === '/clones';
+    const nameMatch = request.method === 'GET' ? /^\/names\/([^/]+)$/.exec(pathname) : null;
+    if (request.method !== 'POST' && !isStatus && !isDelete && !isTemplates && !isMine && !nameMatch) return new Response('Method not allowed', { status: 405, headers: cors });
     if (!isOriginAllowed(request, env)) return workerErr(cors, 'origin_not_allowed', 403);
     if (!env.ADOBE_CLIENT_ID || !env.ADOBE_CLIENT_SECRET) return workerErr(cors, 'Worker not configured', 500);
 
@@ -547,6 +623,13 @@ export default {
         // test templates are listed only on request (?include=test), and then only for demo admins
         const withTest = url.searchParams.get('include') === 'test';
         return jsonResponse(cors, { templates: await templatesFor(request, env, await loadTemplates(env, techFetch(env)), withTest) });
+      }
+      if (isMine) return await myClones(env, user, cors);
+      if (nameMatch) {
+        if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
+        if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
+        // the name as a create takes it: trimmed and lower case
+        return await nameStatus(decodeURIComponent(nameMatch[1]).trim().toLowerCase(), request, env, user, cors);
       }
       if (isStatus) return await cloneStatus(decodeURIComponent(cloneMatch[1]).toLowerCase(), env, user, cors);
       if (isDelete) return await startDelete(decodeURIComponent(cloneMatch[1]).toLowerCase(), request, env, user, cors);
