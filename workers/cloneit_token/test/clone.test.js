@@ -27,6 +27,7 @@ function fakeAdmin({
 } = {}) {
   const calls = [];
   const written = { ...sources };
+  const versions = {};
   const sites = { ...aemSites };
   const yaml = {};
   let codeChecks = 0;
@@ -52,8 +53,13 @@ function fakeAdmin({
       }
       m = /^\/source\/scdemos\/(.*)$/.exec(path);
       if (m) {
-        if (method === 'GET') return m[1] in written ? text(written[m[1]]) : text('', 404);
+        // like DA: every file has a version (ETag) that a conditional write must match
+        const version = `"v${versions[m[1]] || 0}"`;
+        if (method === 'GET') return m[1] in written ? new Response(written[m[1]], { headers: { ETag: `W/${version}` } }) : text('', 404);
+        const h = init.headers || {};
+        if ((h['If-Match'] && h['If-Match'] !== version) || (h['If-None-Match'] === '*' && m[1] in written)) return text('', 412);
         written[m[1]] = await init.body.get('data').text();
+        versions[m[1]] = (versions[m[1]] || 0) + 1;
         return text('', 201);
       }
       if (path === '/config/scdemos/demo') return text(daConfig);

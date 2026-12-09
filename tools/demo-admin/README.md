@@ -20,7 +20,9 @@ the same thing again for test templates and for deleting someone else's demo.
   `scdemos/demo-registry/backup/<template>`.
 - **CloneIt demos**: every CloneIt demo, found as the scdemos GitHub repos tagged `customer-demo` (template
   sites are never listed), with a filter by name or requester. **Delete** unpublishes and unpreviews the demo's pages, removes its DA permission rows and content,
-  then deletes its site config and GitHub repo. You type the demo's name to confirm.
+  then deletes its site config and GitHub repo. You type the demo's name to confirm. Whatever was already deleted by
+  hand is skipped. A demo whose GitHub repo is gone is still listed (from the demo registry), marked
+  "(repo already deleted)", so Delete can remove what's left of it.
 
 When a backup, reset or delete finishes, Demo Admin adds it to the
 [operations log](https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations). Keep the tab open until

@@ -1008,7 +1008,9 @@ async function loadClones() {
       del.addEventListener('click', async () => {
         const yes = await confirmAction({
           title: `Delete ${c.site}?`,
-          text: `This unpublishes ${c.site}, deletes its content, site and GitHub repo, and can't be undone.`,
+          text: c.repoGone
+            ? `Its GitHub repo is already gone. This deletes what's left of ${c.site} (pages online, permissions, content, site) and can't be undone.`
+            : `This unpublishes ${c.site}, deletes its content, site and GitHub repo, and can't be undone.`,
           typed: c.site,
           action: 'Delete demo',
         });
@@ -1016,8 +1018,11 @@ async function loadClones() {
         await run('clone-log', (step, notes) => deleteClone(c.site, step, notes), { action: 'delete demo', target: c.site });
         loadClones();
       });
+      const name = cell(linkTo(c.liveUrl, c.site));
+      // its repo was deleted by hand (or a delete stopped after it): Delete removes what's left
+      if (c.repoGone) name.append(' ', Object.assign(document.createElement('small'), { textContent: '(repo already deleted)' }));
       tr.append(
-        cell(linkTo(c.liveUrl, c.site)),
+        name,
         cell(c.requester || '—'),
         cell(c.created ? new Date(c.created).toLocaleDateString() : '—'),
         cell(del),

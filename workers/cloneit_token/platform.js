@@ -14,6 +14,8 @@
 //   copyContent(from, path, to)      → copies one file to the same path in another site
 //   readContent(site, path)          → text, or null when missing
 //   writeContent(site, path, text)
+//   readContentVersion(site, path)  → { text, version }: text null when missing; version for writeContentIf
+//   writeContentIf(site, path, text, version) → false when someone changed it since that read
 //   syncCode(site), codeReady(site)  → full code sync; true once code is served
 //   startBulk(site, topic, paths)    → job name; topic is preview or publish
 //   bulkJob(site, topic, name)       → { done, processed, resources: [{ path, status }] }
@@ -99,6 +101,22 @@ export function helix5({ org, adminFetch }) {
     async writeContent(site, path, text) {
       const res = await adminFetch('da', `/source/${org}/${site}/${path}`, { method: 'POST', body: sourceForm(path, text) });
       if (!res.ok) throw await failed(`write_failed ${path}`, res);
+    },
+
+    async readContentVersion(site, path) {
+      const res = await adminFetch('da', `/source/${org}/${site}/${path}`);
+      if (res.status === 404) return { text: null, version: null };
+      if (!res.ok) throw await failed(`read_failed ${path}`, res);
+      // a compressed response has a weak ETag (W/"…"); If-Match takes the strong form
+      return { text: await res.text(), version: res.headers.get('ETag')?.replace(/^W\//, '') || '' };
+    },
+    async writeContentIf(site, path, text, version) {
+      // null: the file didn't exist when read; otherwise the version (ETag) it had
+      const headers = version === null ? { 'If-None-Match': '*' } : { 'If-Match': version };
+      const res = await adminFetch('da', `/source/${org}/${site}/${path}`, { method: 'POST', body: sourceForm(path, text), headers });
+      if (res.status === 412) return false;
+      if (!res.ok) throw await failed(`write_failed ${path}`, res);
+      return true;
     },
 
     async syncCode(site) {
