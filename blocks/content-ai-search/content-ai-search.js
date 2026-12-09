@@ -259,7 +259,7 @@ function renderResultItem(item, layout, labels) {
   const title = meta.title || (url ? labelFromUrl(url) : '') || item.id || labels['result-fallback'];
   const description = (typeof meta.description === 'string' && meta.description.trim())
     || excerptFromText(data.text, title);
-  const image = meta.image || '';
+  const image = resolveItemImage(item);
   const href = isSafeUrl(url) ? stripSkipAnchor(url) : '#';
 
   const li = document.createElement('li');
@@ -434,6 +434,7 @@ export default function decorate(block) {
   form.append(field);
   const submitButton = document.createElement('button');
   submitButton.type = 'submit';
+  submitButton.className = 'button primary';
   submitButton.textContent = labels.submit;
   form.append(submitButton);
 
@@ -541,6 +542,7 @@ export default function decorate(block) {
     if (genSearchErrorRetryVisible) {
       retryButton = document.createElement('button');
       retryButton.type = 'button';
+      retryButton.className = 'button secondary';
       retryButton.textContent = labels.retry;
       errorEl.append(retryButton);
     }
