@@ -260,10 +260,10 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   - Clone it ([scdemos/demo#166](https://github.com/scdemos/demo/pull/166)) retries after 2, 5, 10, 30 and
     60 s, so it outlasts the penalty. The request publish inbox fix starts at most about 8 requests/s per
     tab and backs off on fixed timers. EW chat's local `agnthlx6` paces per site and isn't pushed.
-  - Snapshot admin: the fix is on [da-nx/snap429](https://github.com/adobe/da-nx/tree/snap429), no PR yet,
-    with main merged in ([adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106) merged Dec 9). It reads
-    fragments straight from the API through the shared limiter, lists the pages it couldn't read and asks "Fragments may be
-    missing" before review and publish. Tested live on a Helix 6 test site.
+  - Snapshot admin ([adobe/da-nx#1114](https://github.com/adobe/da-nx/pull/1114), open, built on
+    [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106)): reads fragments straight from the API through the shared
+    limiter, lists the pages it couldn't read and asks "Fragments may be missing" before review and
+    publish. Tested live on a Helix 6 test site.
   - The schema editor (merged in [adobe/da-nx#936](https://github.com/adobe/da-nx/pull/936)) doesn't pace
     its requests.
 
