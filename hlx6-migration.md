@@ -264,6 +264,9 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106)): reads fragments straight from the API through the shared
     limiter, lists the pages it couldn't read and asks "Fragments may be missing" before review and
     publish. Tested live on a Helix 6 test site.
+    A separate fix that isn't specific to Helix 6,
+    [adobe/da-nx#1118](https://github.com/adobe/da-nx/pull/1118) (open): a snapshot made with "Add new"
+    had no org and site until a reload, so "Find Fragments" read `/source/undefined/undefined/`.
   - The schema editor (merged in [adobe/da-nx#936](https://github.com/adobe/da-nx/pull/936)) doesn't pace
     its requests.
 
