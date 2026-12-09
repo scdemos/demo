@@ -193,7 +193,7 @@ repo of that name shows up while a delete that started without one runs.
 Errors: `400` `invalid_site_name`; `403` `demo_admins_only` (neither the requester nor a demo admin),
 `site_is_protected` (a template), `not_a_cloneit_demo`; `409` `clone_in_progress`, `delete_in_progress`,
 `content_source_not_the_demo_folder`, `code_not_the_demo_repo` (sites not set up like a CloneIt demo are
-never deleted).
+never deleted), `hlx6_delete_unsupported` (Helix 6 demos can't be deleted yet).
 
 ## 5. List your demos
 

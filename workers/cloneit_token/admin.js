@@ -4,10 +4,10 @@
 // decides, with the caller's own token, whether they are an admin (they can write the whole org). Work is done with the technical account
 // and GitHub token. A site is deleted only when it is a CloneIt demo: its own scdemos repo tagged
 // customer-demo, code from that repo, content in content.da.live/<org>/<site>/. Other sites (the templates,
-// repoless clones, MSM sites, sites sharing another site's content) are refused.
+// repoless clones, MSM sites, sites sharing another site's content) are refused, and so are Helix 6 demos for now.
 
 import { loadTemplates } from './templates.js';
-import { platformFor } from './platform.js';
+import { platformFor, platformOf } from './platform.js';
 import { markDeleted, openDemos, readRegistry, updateRegistry } from './registry.js';
 import { fromResult } from './queue-result.js';
 
@@ -124,6 +124,9 @@ export async function assertClone(site, step, env, { gh, adminFetch }) {
   if (res.status === 404) return { config: null, repoGone, repoId };
   if (!res.ok) throw fail(`site_config_read_failed_${res.status}`, 502);
   const config = await res.json();
+  // a Helix 6 demo's content is in the Source Bus, which this delete doesn't remove yet: a later demo of the name
+  // would get its pages back
+  if (platformOf(config) === 'hlx6') throw fail('hlx6_delete_unsupported', 409);
   const source = String(config?.content?.source?.url || '').replace(/\/?$/, '/');
   const { owner, repo: codeRepo } = config?.code || {};
   // a site that shows another folder's content (e.g. the template's) must never be unpublished from here

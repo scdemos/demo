@@ -57,6 +57,7 @@ const MESSAGES = {
   not_a_cloneit_demo: 'This site wasn\'t created with CloneIt, so it can\'t be deleted here.',
   content_source_not_the_demo_folder: 'This site shares content with another site, so it can\'t be deleted here.',
   code_not_the_demo_repo: 'This site isn\'t set up like a CloneIt demo, so it can\'t be deleted here.',
+  hlx6_delete_unsupported: 'This is a Helix 6 demo. Deleting Helix 6 demos isn\'t supported here yet.',
   invalid_site_name: 'That isn\'t a valid demo name.',
   clone_in_progress: 'This demo is still being created. Delete it once CloneIt has finished.',
   delete_in_progress: 'This demo is already being deleted.',
