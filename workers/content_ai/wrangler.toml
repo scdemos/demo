@@ -1,0 +1,28 @@
+name = "cas-hub-content-ai-p187853-e2420286"
+main = "index.js"
+compatibility_date = "2026-03-13"
+account_id = "68e6632adf76183424b251e874663bde"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ALLOWED_ORIGINS = "https://demo.bbird.live,https://main--demo--scdemos.aem.live,https://main--demo--scdemos.aem.page,https://content-ai-preview--demo--scdemos.aem.page,https://content-ai-preview--demo--scdemos.aem.live"
+
+# RUNTIME_AUTH is a Worker secret, never a browser parameter.
+# Limits are approximate per Cloudflare location, shared across both API routes.
+[[ratelimits]]
+name = "CLIENT_LIMITER"
+namespace_id = "1878530001"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[[ratelimits]]
+name = "TOTAL_LIMITER"
+namespace_id = "1878530002"
+  [ratelimits.simple]
+  limit = 300
+  period = 60
+
+[observability]
+enabled = false
