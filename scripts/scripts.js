@@ -25,6 +25,10 @@ import {
   createTag, getMarket, getStoredConsent, isDamImage, isGatedPage, moveInstrumentation,
 } from './shared.js';
 import { runExperimentation, runExperimentationLazy } from './experiment-loader.js';
+import { MARTECH_DATASTREAM_ID } from './ajo-config.js';
+import {
+  applyAjoSections, setAjoConsent, setAjoMartechReady,
+} from './ajo.js';
 
 const { searchParams } = new URL(window.location.href);
 const IS_QUICK_EDIT = searchParams.has('quick-edit');
@@ -480,49 +484,53 @@ const isStructuralDiv = (el) => el.classList.contains('section')
   || el.classList.contains('section-metadata')
   || [...el.classList].some((c) => c.endsWith('-wrapper') || c.endsWith('-container'));
 
-function watchForTargetInjectedBlocks(main) {
+// Blocks a Target offer brought in that are still loading. An offer is authored markup, so its
+// blocks arrive undecorated: the observer below decorates them wherever an offer lands, and the
+// martech plugin keeps a personalized section hidden until they are loaded
+// (beforePersonalizedReveal), so an offer never shows half-decorated.
+const offerBlockLoads = new Set();
+
+/** Resolves when the blocks offers brought in so far are loaded. */
+async function waitForOfferBlocks() {
+  // let the observer pick up the offer's markup first
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  await Promise.allSettled([...offerBlockLoads]);
+}
+
+/**
+ * Decorates the blocks Target offers bring into the page once it has been decorated.
+ * @param {Element} main the main element
+ */
+function decorateOfferBlocks(main) {
   const observer = new MutationObserver((mutations) => {
-    const toDecorate = new Set();
-
-    mutations.forEach(({ addedNodes }) => {
-      addedNodes.forEach((node) => {
-        if (node.nodeType !== Node.ELEMENT_NODE) return;
-        [node, ...node.querySelectorAll('div[class]')].forEach((el) => {
-          if (
-            el.tagName === 'DIV'
-            && el.classList.length > 0
-            && !el.classList.contains('block')
-            && !isStructuralDiv(el)
-            && !el.dataset.blockStatus
-            && !el.closest('.block')
-          ) {
-            toDecorate.add(el);
-          }
-        });
+    const blocks = new Set();
+    mutations.forEach(({ addedNodes }) => addedNodes.forEach((node) => {
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      [node, ...node.querySelectorAll('div[class]')].forEach((el) => {
+        // the martech plugin's own classes (martech-*) don't make a div a block
+        if (el.tagName === 'DIV'
+          && [...el.classList].some((c) => !c.startsWith('martech-'))
+          && !el.classList.contains('block')
+          && !isStructuralDiv(el)
+          && !el.dataset.blockStatus
+          && !el.closest('.block')) blocks.add(el);
       });
-    });
-
-    if (!toDecorate.size) return;
-
-    // Stay connected: Target/alloy apply offers across multiple mutation ticks, so disconnecting
-    // after the first batch would leave later-injected blocks undecorated. Already-decorated
-    // blocks are skipped above via the `block` class / `data-block-status` guards.
-
-    toDecorate.forEach((block) => {
+    }));
+    if (!blocks.size) return;
+    // stays connected: offers land over several mutation ticks
+    blocks.forEach((block) => {
       const section = block.closest('.section');
       const sectionMeta = block.parentElement?.querySelector('div.section-metadata');
       if (section && sectionMeta) applySectionMetadata(section, sectionMeta);
-    });
-
-    [...toDecorate].forEach((block) => {
       decorateBlock(block);
       decorateButtons(block);
       decorateIcons(block);
     });
-    Promise.all([...toDecorate].map((block) => loadBlock(block)))
-      .catch(() => { /* a failed block load shouldn't break the page */ });
+    // a block that fails to load shouldn't keep its section hidden
+    const loads = Promise.allSettled([...blocks].map((block) => loadBlock(block)));
+    offerBlockLoads.add(loads);
+    loads.finally(() => offerBlockLoads.delete(loads));
   });
-
   observer.observe(main, { childList: true, subtree: true });
 }
 
@@ -543,9 +551,10 @@ export function isMartechStarted() {
  */
 export function startMartech(consent, personalization) {
   martechStarted = true;
+  setAjoConsent(consent);
   const ready = initMartech(
     {
-      datastreamId: 'd73be188-bc37-4ede-a5da-8aa7cd1e343b',
+      datastreamId: MARTECH_DATASTREAM_ID,
       orgId: '138A07885EE042D20A495CFA@AdobeOrg',
       thirdPartyCookiesEnabled: false,
       // First-party Edge Network host (Adobe-managed certificate, CNAME to Adobe) so Adobe
@@ -560,6 +569,9 @@ export function startMartech(consent, personalization) {
     },
     {
       personalization,
+      // personalized sections stay hidden, space reserved, until their offer is in place
+      holdPersonalizedSections: true,
+      beforePersonalizedReveal: waitForOfferBlocks,
       launchUrls: ['https://assets.adobedtm.com/ace20f3fb313/d4fa519d75cf/launch-452113bfea88.min.js'],
       // Decision scopes + selector mapping are auto-discovered from section-metadata
       // `mbox` rows (server-rendered as `data-mbox` attributes), so no hardcoded
@@ -574,6 +586,9 @@ export function startMartech(consent, personalization) {
     marketing: consent.targeting,
     share: false,
   }).catch(() => { /* Web SDK reports its own errors */ });
+  setAjoMartechReady(ready);
+  // Journey Optimizer may stop waiting for startup; keep its rejection handled independently.
+  ready.catch(() => {});
   return ready;
 }
 
@@ -703,16 +718,17 @@ async function loadEager(doc) {
   const main = doc.querySelector('main');
   if (main) {
     await runExperimentation(doc, EXPERIMENTATION_CONFIG);
+    // Authors edit the authored sections, so Journey Optimizer content stays out of editors.
+    if (!IS_EDITOR) await applyAjoSections(main);
     await buildProductPage(main);
     decorateMain(main);
-    // Re-decorate EDS block markup that a Target offer injects after decoration has
-    // already run (e.g. a replaceHtml offer that brings in authored block HTML). Started
-    // before martechEager applies propositions so the observer is live when offers land.
-    if (personalizationEnabled && !IS_EDITOR) watchForTargetInjectedBlocks(main);
+    // Target offers can bring in block markup after the page was decorated
+    if (personalizationEnabled && !IS_EDITOR) decorateOfferBlocks(main);
     document.body.classList.add('appear');
     await Promise.all([
       martechLoadedPromise && martechLoadedPromise.then(martechEager),
-      loadSection(main.querySelector('.section'), async (s) => {
+      // An empty main (or one Journey Optimizer could not fill) has no first section to load.
+      main.querySelector('.section') && loadSection(main.querySelector('.section'), async (s) => {
         await waitForFirstImage(s);
         await loadFragments(s);
       }),

@@ -5,23 +5,41 @@ gets **its own repo** `scdemos/<site>` (created from `scdemos/demo`, added to AE
 and **its own DA folder**, so it can be demoed as is and customized later (content and code) with the
 `customer-demo` AI skill. CloneIt shows that prompt and an "Open in VS Code" link at the end.
 
-CloneIt copies all of the demo site's content except the top-level `drafts` and `demo-docs` folders (so `/en`, `/de`, `/media`, … all come along), **all DA config sheets** (`scdemos/demo` references rewritten; publish
+CloneIt copies all of the demo site's content except the top-level `drafts` and `demo-docs` folders and any paths the template's row in [the template sheet](../../workers/cloneit_token/README.md#templates) skips (so `/en`, `/de`, `/media`, … come along unless skipped), **all DA config sheets** (`scdemos/demo` references rewritten; publish
 approvers set to you), the AEM site config (you as admin, `*@adobe.com` author/publish), the query
 index config, then **preview and publish everything automatically** and add a row to the demo
 registry (`da.live/#/scdemos/demo-registry`, sheet `demos.json`).
 
+## Testing a new template
+
+A template site whose row in the [template sheet](../../workers/cloneit_token/README.md#templates) has
+`status` `test` stays hidden from everyone until you set it to `live`. To try it as a demo admin (you have
+`write` on `/` in the scdemos DA permissions), add `?templates=test` to the CloneIt URL:
+
+```
+https://da.live/app/scdemos/demo/tools/cloneit/cloneit?templates=test
+```
+
+The template choice then lists it as "Title (test)". Clone a demo from it, check the demo, and delete the demo
+in [Demo Admin](../demo-admin/README.md). Without the parameter, or for anyone who isn't a demo admin, CloneIt
+shows only the live templates. Other apps calling the API use `GET /cloneit/templates?include=test` and
+`POST /cloneit/clones` with `"template": "<site>"` (see [`workers/API.md`](../../workers/API.md)).
+
+When it works, set its `status` to `live` (or leave it blank). CloneIt lists it for everyone within a minute (reopen CloneIt if it's already open).
+
 ## What It Does
 
-CloneIt creates the new demo by (code sync runs before publishing):
+The worker does the whole clone (`POST /clones`, see [`workers/API.md`](../../workers/API.md)); this page starts it and shows its
+progress, so a clone keeps going if you close the tab. The steps (code sync runs before publishing):
 
-0. **Repository** – the worker creates `scdemos/{site}` from the template repo, adds it to AEM Code Sync and grants access; CloneIt then runs a full code sync and waits until code is served.
+0. **Repository** – the worker creates `scdemos/{site}` from the template's repo (the template you pick; the choice shows only when [the template sheet](../../workers/cloneit_token/README.md#templates) has more than one), adds it to AEM Code Sync and grants access; CloneIt then runs a full code sync and waits until code is served.
 2. **Copying DA config** – Fetches every sheet of the template's DA config (library, apps, skills, mcp-servers, prompts, flags, …) via [DA Config GET](https://opensource.adobe.com/da-admin/#tag/Config/operation/getConfig), rewrites template references to the new site, sets `publish-workflow-config` to one `/*` rule with **you** as approver, and creates it via [DA Config POST](https://opensource.adobe.com/da-admin/#tag/Config/operation/createConfig). Skipped if baseline has no config.
-3. **Copying DA content** – Recursively copies every file from `scdemos/demo` to the new site folder except the top-level `drafts` and `demo-docs` folders, including hidden per-page asset folders. Uses the [DA List API](https://admin.da.live/list) to discover all files, then the [DA Copy API](https://opensource.adobe.com/da-admin/#tag/Copy) per file (the Copy API does not recurse into folders). A file that fails to copy is listed in the result; the rest still copy. In every copied page and sheet (`.html`, `.json`), links to the template's DA content (`https://content.da.live/scdemos/demo/…`, e.g. images in `/media/`) are pointed at the new site's copy: the template's content needs a sign-in, so the new site couldn't load them.
+3. **Copying DA content** – Recursively copies every file from `scdemos/demo` to the new site folder except the top-level `drafts` and `demo-docs` folders and the template's skipped paths, including hidden per-page asset folders. Uses the [DA List API](https://admin.da.live/list) to discover all files, then the [DA Copy API](https://opensource.adobe.com/da-admin/#tag/Copy) per file (the Copy API does not recurse into folders). A file that fails to copy is listed in the result; the rest still copy. In every copied page and sheet (`.html`, `.json`), links to the template's DA content (`https://content.da.live/scdemos/demo/…`, e.g. images in `/media/`) are pointed at the new site's copy: the template's content needs a sign-in, so the new site couldn't load them.
 4. **Creating the AEM site config** – Fetches the baseline configuration from the [AEM Admin API](https://www.aem.live/docs/admin.html#tag/siteConfig/operation/createSiteSite) for the template, points code at the demo's own repo, sidekick, headers, robots (without the template's sitemap host) and public config (template references rewritten, other programs' DAM mappings dropped), sets content to the new DA URL, and creates the site via `PUT /config/{org}/sites/{site}.json` (`POST` on 409, when AEM Code Sync already created a default config). Roles per [AdminAccessConfig](https://www.aem.live/docs/admin.html#schema/AdminAccessConfig): **you** as `admin`, `*@adobe.com` as `author` and `publish`, plus the template's `@techacct.adobe.com` entries so automation keeps working.
 5. **Copying query index config** – Fetches the template’s `query.yaml` and writes it with **`PUT`** (create per [IndexConfig](https://www.aem.live/docs/admin.html#schema/IndexConfig)); on **409** conflict, **`POST`** (update). Then **GETs the same URL** (with retries) so you see **copied and verified** when propagation succeeds. If the baseline has no `query.yaml`, CloneIt shows that nothing was copied. If the write fails, the error is shown; if write succeeds but `GET` stays empty, the UI warns with a link to the Admin API URL for manual checks.
 
 6. **Preview + publish** – bulk preview, then bulk publish of every copied path through the Admin API (jobs are polled). If that fails, the result card says so and **Bulk Preview/Publish** remains as the manual fallback.
-7. **Edit access** – the worker adds two rows to the org's DA permissions sheet (`da.live/config#/scdemos/`, tab `permissions`): `/<site>/CONFIG` and `/<site>/**`, both `write` for **you**, and adds you to the existing `write` rows for `CONFIG` (org config, so every site config) and `/demo/+**` (the template), so you can edit the demo's content and config without asking an admin. See [Permissions](https://www.aem.live/docs/ew/administering/permissions). Best effort: if it fails, the result card says so.
+7. **Edit access** – the worker adds two rows to the org's DA permissions sheet (`da.live/config#/scdemos/`, tab `permissions`): `/<site>/CONFIG` and `/<site>/**`, both `write` for **you**, and adds you to the existing `write` row for the template (`/demo/+**`), so you can edit the demo's content and config without asking an admin. You aren't added to the org's `CONFIG` row, which would let you change every permission in scdemos. See [Permissions](https://www.aem.live/docs/ew/administering/permissions). Best effort: if it fails, the result card says so.
 8. **Registry** – appends who/when/site/customer site to `scdemos/demo-registry/demos.json`.
 
 After a successful clone, use **Copy handoff** to copy a plain-text block (Preview URL, DA content, Code) for email or Slack.
@@ -51,7 +69,7 @@ All CloneIt files live under the project’s `tools/cloneit/` folder:
 | File | Role |
 |------|------|
 | `cloneit.html` | Single-page UI: header, config card (optional customer site, site name, GitHub user), progress, result (with AI handoff), bulk modal, help modal, toast |
-| `cloneit.js` | Constants, DA_SDK org-config fetch, validation, worker proxy calls, clone flow, event wiring, init |
+| `cloneit.js` | Constants, DA_SDK token, validation, starting the clone in the worker and showing its status, result, event wiring, init |
 | `cloneit.css` | Styles (no preprocessor). Scoped by section/component class names. |
 | `README.md` | This documentation |
 
@@ -67,63 +85,10 @@ All CloneIt files live under the project’s `tools/cloneit/` folder:
 
 ---
 
-## APIs Used
+## Worker and API
 
-| API | Endpoint | Purpose |
-|-----|----------|---------|
-| DA Admin | `GET /config/scdemos/demo/` | Fetch baseline repo config |
-| DA Admin | `POST /config/scdemos/{site}/` | Create config for new site |
-| DA Admin | `GET /list/scdemos/demo/{path}` | Discover all files recursively |
-| DA Admin | `POST /copy/scdemos/demo/{path}` | Copy each file to new site folder |
-| AEM Admin | `GET /config/scdemos/sites/demo.json` | Fetch baseline site config |
-| AEM Admin | `PUT /config/scdemos/sites/{site}.json` | Create the site config (code = own repo, content = DA folder) |
-| AEM Admin | `GET /config/scdemos/sites/demo/content/query.yaml` | Fetch baseline index config |
-| AEM Admin | `PUT /config/scdemos/sites/{site}/content/query.yaml` | Create index config (or `POST` if 409 = update) |
-| AEM Admin | `POST /code/scdemos/{site}/main/*`, `GET …/scripts/aem.js` | Own repo: full code sync, then wait until code is served |
-| AEM Admin | `POST /preview|live/scdemos/{site}/main/*`, `GET /job/…/details` | Bulk preview + publish of every copied path |
-| DA Admin | `GET/POST /source/scdemos/demo-registry/demos.json` | Registry row (best effort) |
-| CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
-| CloneIt worker | `POST …/standalone` | Own repo: create `scdemos/<site>` from `TEMPLATE_REPO`, add it to the AEM Code Sync installation (auto-discovered), make the requester's GitHub user admin, grant `GITHUB_TEAM` push (if set) |
-| CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the existing `write` rows for `CONFIG` and `/<template>/+**` (skipped when those rows don't exist). Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
-| CloneIt worker | `POST …/` | Readiness ping (the technical account's token never leaves the worker) |
-| CloneIt worker | `POST …/cloneprocess` | **Helix + DA Admin** clone calls — worker adds the technical account's token and forwards to allowlisted paths only (`/config/{org}/sites/…` and `/code|preview|live|job|status/{org}/{site}/…` on Helix; `/list|copy|source/{org}/…` and site configs `/config/{org}/{site}` on DA; never the org config `/config/{org}/`, which holds the permissions sheet). The browser never stores an API token for those requests. |
-
-## Authentication
-
-- **Backward compatible:** while `LEGACY_COMPAT` is `"true"` (default), requests without an `Authorization`
-  header behave like the previous worker (`POST /` returns the technical token, `/cloneprocess` uses the old
-  allowlist), so the currently deployed CloneIt page keeps working. Set it to `"false"` once every page
-  sends a token: the old behavior gives anyone who fakes an allowed `Origin` an admin token.
-- **Who may call (new routes and new paths):** the caller's own Adobe IMS access token (the DA session,
-  read with `DA_SDK` and sent as `Authorization: Bearer …`). The worker validates it with IMS, accepts
-  only `IMS_CLIENT_IDS` (DA = `darkalley`) and `ALLOWED_EMAIL_DOMAINS` (`adobe.com`). The `Origin`
-  check is a browser convenience, not authentication (it can be spoofed outside a browser).
-- **What the worker uses:** a technical account (OAuth **client_credentials**: `ADOBE_CLIENT_ID`,
-  `ADOBE_CLIENT_SECRET`) for Admin/DA calls, and `GITHUB_PROVISION_TOKEN` (classic PAT of an `scdemos`
-  org owner/bot; scopes `repo`, `read:org`, plus `admin:org` only when `GITHUB_TEAM` is set) to create demo repos. Adding a repo to the AEM Code Sync
-  installation requires that user token; the installation id is discovered automatically.
-  Without `GITHUB_PROVISION_TOKEN`, CloneIt says demo creation isn't enabled yet.
-- The browser reads the user's IMS token with **DA_SDK** (`https://da.live/nx/utils/sdk.js`); nothing else is stored.
-
-## Worker setup (admins)
-
-```bash
-wrangler secret put ADOBE_CLIENT_ID --config workers/cloneit_token/wrangler.toml
-wrangler secret put ADOBE_CLIENT_SECRET --config workers/cloneit_token/wrangler.toml
-wrangler secret put GITHUB_PROVISION_TOKEN --config workers/cloneit_token/wrangler.toml   # required to create demos
-```
-`GITHUB_TEAM` in `wrangler.toml` (`sc-team`) is the demo's GitHub group: the requester must be in it (people join through the access app) and it gets push on every new demo repo
-(without it, `scdemos` org membership is checked and only the requester gets access, as admin). The technical account must keep a role on new sites:
-CloneIt copies `scdemos/demo`'s `@techacct.adobe.com` role entries into each new site config.
-
-## Local testing
-
-```bash
-# worker: .dev.vars holds the secrets (git-ignored)
-npx wrangler dev --config workers/cloneit_token/wrangler.toml --port 8797 --var "PATH_PREFIX:" --var "ALLOWED_ORIGINS:https://da.live,http://localhost:3000"
-node workers/cloneit_token/index.test.mjs        # offline tests
-# app: open CloneIt from DA with ?ref=local&worker=http://localhost:8797
-```
+The clone runs in the CloneIt worker. Its API (which other apps can use too), authentication, setup, local
+testing and branch Previews are in [`workers/cloneit_token/README.md`](../../workers/cloneit_token/README.md).
 
 ## References
 

@@ -634,6 +634,10 @@ body.cloneit-app {
   min-width: 0;
 }
 
+.cloneit-config-inline[hidden] {
+  display: none;
+}
+
 .cloneit-baseline-select {
   box-sizing: border-box;
   flex: 1 1 auto;

@@ -101,10 +101,17 @@
               <span class="surface-eyebrow">Site identity</span>
               <h2 class="card-title">Customer site and site name</h2>
               <p class="card-desc">
-                Every demo gets its own repo and DA folder, starting from the scdemos demo site (code and content). The customer site is optional: if you enter it, the site name is suggested from its domain (change it if you like). CloneIt doesn't copy the customer's website: it's used for the ready-to-paste AI prompt you get at the end.
+                Every demo gets its own repo and DA folder, starting from a template site in scdemos (code and content). The customer site is optional: if you enter it, the site name is suggested from its domain (change it if you like). CloneIt doesn't copy the customer's website: it's used for the ready-to-paste AI prompt you get at the end.
               </p>
             </div>
             <div class="card-content">
+              <div class="cloneit-config-inline" id="template-field" hidden>
+                <div class="cloneit-config-field">
+                  <label for="template-select" class="cloneit-config-label">Template</label>
+                  <span class="cloneit-config-colon" aria-hidden="true">:</span>
+                  <select id="template-select" class="cloneit-baseline-select"></select>
+                </div>
+              </div>
               <div class="cloneit-config-inline">
                 <div class="cloneit-config-field">
                   <label for="customer-site-input" class="cloneit-config-label">Customer site (optional)</label>
