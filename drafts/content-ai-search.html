@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Content AI Search Preview</title>
+  <link rel="stylesheet" href="/styles/styles.css">
+  <script type="module">
+    import { decorateSections, decorateBlocks, loadSections } from '/scripts/aem.js';
+    const main = document.querySelector('main');
+    decorateSections(main);
+    decorateBlocks(main);
+    await loadSections(main);
+  </script>
+</head>
+<body class="appear light-scheme">
+  <header></header>
+  <main>
+    <div>
+      <h1>Content AI Search Preview</h1>
+      <p>Search the indexed Frescopa demo content, or ask a question in AI Mode.</p>
+      <div class="content-ai-search">
+        <div><div>base-url</div><div>http://localhost:3001</div></div>
+        <div><div>content-source</div><div>demo-bird</div></div>
+        <div><div>content-source-type</div><div>ACQUISITION</div></div>
+        <div><div>ai-search-mode-enabled</div><div>true</div></div>
+        <div><div>placeholder</div><div>Search Frescopa, or ask a question</div></div>
+        <div><div>results-size</div><div>5</div></div>
+        <div><div>results-layout</div><div>list</div></div>
+        <div><div>disclaimer-text</div><div>AI-generated answers may be inaccurate. Verify information using the linked source pages.</div></div>
+        <div><div>id</div><div>cas-hub-content-ai-search</div></div>
+      </div>
+    </div>
+  </main>
+  <footer></footer>
+</body>
+</html>
