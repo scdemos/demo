@@ -160,10 +160,14 @@ export function helix5({ org, adminFetch }) {
 }
 
 const API_ROOT = 'https://api.aem.live';
-const GAP = 200; // ms between requests to one topic of a site: 5 a second (the API allows 10 per org, site and topic)
+// ms between requests to one topic of a site: 4 a second, so two clones of a template stay under the 10 the API
+// allows per org, site and topic (the template's authors share them too)
+const GAP = 250;
 const BUSY = 0.7; // once a response's x-ratelimit-rate is at 70% of x-ratelimit-limit, …
 const BUSY_GAP = 1000; // … the next request waits a second
 const PENALTY = 60000; // a 429 without retry-after: the API refuses requests for a minute
+const FAILED = [500, 502, 503, 504]; // the API failing for now: the clone tries again later (clone.js backs off)
+const RETRY = 5000; // the first of those waits
 const NOT_READY = 5000; // a new site the Source Bus doesn't know yet: write again after 5s
 const TEXT = /\.(html|json)$/i;
 const ABSOLUTE = /^(https?:)?\/\//i;
@@ -216,7 +220,10 @@ export function hlx6({
 }) {
   const base = helix5({ org, adminFetch });
   const pace = new Map(); // "<site> <topic>" → { next: earliest next start, until: no requests before }
-  const limited = (what, ms) => Object.assign(new Error(`rate_limited ${what}`), { upstreamStatus: 429, retryAfter: ms });
+  const limited = (what, ms, status = 429) => Object.assign(new Error(`rate_limited ${what}`), { upstreamStatus: status, retryAfter: ms });
+  const unavailable = (what, status, why = status) => Object.assign(new Error(`unavailable ${what}: ${why}`), {
+    upstreamStatus: status, retryAfter: RETRY, transient: true,
+  });
   const retryAfter = (res) => {
     const value = res.headers.get('x-retry-after') || res.headers.get('retry-after');
     if (!value) return null;
@@ -231,12 +238,18 @@ export function hlx6({
     s.next = start + GAP;
     if (start > now()) await sleep(start - now());
     if (now() < s.until) throw limited(path, s.until - now());
-    const res = await adminFetch('api', `/${org}/sites/${site}/${path}`, init);
-    const wait = retryAfter(res);
-    if (res.status === 429 || (res.status === 503 && wait)) {
-      s.until = now() + (wait ?? PENALTY);
-      throw limited(path, wait ?? PENALTY);
+    let res;
+    try {
+      res = await adminFetch('api', `/${org}/sites/${site}/${path}`, init);
+    } catch (e) {
+      throw unavailable(path, undefined, e.message);
     }
+    const wait = retryAfter(res);
+    if (res.status === 429 || (res.status === 503 && wait != null)) {
+      s.until = now() + (wait ?? PENALTY);
+      throw limited(path, wait ?? PENALTY, res.status);
+    }
+    if (FAILED.includes(res.status)) throw unavailable(path, res.status);
     const limit = Number(res.headers.get('x-ratelimit-limit'));
     if (limit && Number(res.headers.get('x-ratelimit-rate')) >= BUSY * limit) s.next = Math.max(s.next, now() + BUSY_GAP);
     return res;
@@ -244,7 +257,7 @@ export function hlx6({
   const write = async (site, path, body, type) => {
     const res = await api(site, `source/${path}`, { method: 'POST', body, headers: { 'Content-Type': type } });
     // the Source Bus answers 404 for a site whose config it doesn't have yet
-    if (res.status === 404) throw Object.assign(new Error(`not_ready ${path}`), { upstreamStatus: 404, retryAfter: NOT_READY });
+    if (res.status === 404) throw Object.assign(new Error(`not_ready ${path}`), { upstreamStatus: 404, retryAfter: NOT_READY, notReady: true });
     if (!res.ok) throw await failed(`write_failed ${path}`, res);
   };
 
@@ -315,8 +328,6 @@ export function hlx6({
     },
     async bulkJob(site, topic, name) {
       const res = await api(site, `jobs/${name}/details`);
-      // a 5xx is the API's, not the job's: no news yet
-      if (res.status >= 500) return { done: false, processed: null, resources: [] };
       if (!res.ok) throw new Error(`${topic} job: ${res.status} ${res.headers.get('x-error') || ''}`.trim());
       const d = await res.json();
       // a job that failed, was cancelled or expired reports no paths

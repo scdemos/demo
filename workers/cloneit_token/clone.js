@@ -4,9 +4,7 @@
 // after a failure: copies, config writes and bulk jobs are safe to repeat.
 // Phases: repo → config → list → copy → codesync → publish → permissions → registry → done. Code sync starts
 // with the config and runs while the content is copied; files are listed and copied several at a time.
-// It talks to AEM only through deps.platform (platform.js), never with URLs: the platform of the template,
-// helix5 (DA) or hlx6 (Helix 6 Source Bus). When AEM refuses requests for now (rate limit, an error with
-// retryAfter), the slice ends and the job comes back after the wait.
+// It talks to AEM only through deps.platform (platform.js, the template's platform), never with URLs.
 
 import { updateRegistry } from './registry.js';
 import { platformOf } from './platform.js';
@@ -19,6 +17,7 @@ const BULK_POLLS = 180; // job polls, 2s apart
 const CODE_SYNC_TRIES = 40; // code checks, 3s apart
 const RECENT = 60; // progress lines kept for the status (more than a copy slice)
 const RATE_LIMIT_WAIT = 3 * 60 * 1000; // waiting for AEM without getting anywhere: the copy stops, other phases fail
+const RETRY_DELAYS = [5000, 15000, 30000]; // AEM failing for now (5xx, network): tried again 5s, 15s, then 30s later
 // the template's working folders, never copied; a template's sheet row can skip more (its skip column)
 export const ALWAYS_SKIPPED = ['drafts', 'demo-docs'];
 
@@ -31,8 +30,14 @@ const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job', 'demo-registry'];
 
 const codeError = (code, status = 400, extra = {}) => Object.assign(new Error(code), { code, status, ...extra });
-// whether waiting e.retryAfter more would take the job past the time it waits for AEM in a row
-const waitedOut = (job, e) => (job.waited || 0) + e.retryAfter > RATE_LIMIT_WAIT;
+/** How long to wait after an error with retryAfter: what AEM asked for, or the next retry delay when it failed. */
+function waitFor(e, waited = 0) {
+  if (!e.transient) return e.retryAfter;
+  let sum = 0;
+  return RETRY_DELAYS.find((d) => { sum += d; return waited < sum; }) || RETRY_DELAYS.at(-1);
+}
+// whether waiting once more would take the job past the time it waits for AEM in a row
+const waitedOut = (job, e) => (job.waited || 0) + waitFor(e, job.waited) > RATE_LIMIT_WAIT;
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Runs fn on every item, at most `limit` at a time; results in item order. */
@@ -303,6 +308,11 @@ function addLine(job, line) {
   job.lines = (job.lines || 0) + 1;
 }
 
+function busy(job, ms) {
+  const line = `AEM is busy: waiting ${Math.ceil(ms / 1000)}s`;
+  progress(job, job.percent, line, job.count, line);
+}
+
 function next(job, phase) {
   job.phase = phase;
   return 0;
@@ -403,14 +413,17 @@ async function phaseCopy(job, deps) {
     fromBase: deps.platform.contentBase(deps.template),
     toBase: deps.platform.contentBase(job.site),
   };
+  if (!copy.index) await keepOwnConfig(job, deps);
   const batch = copy.files.slice(copy.index, copy.index + COPY_PER_SLICE);
-  // one failing file shouldn't stop the rest of the site from being copied; one AEM refused for now (rate
-  // limit: an error with retryAfter) is copied again after the wait
+  // one failing file shouldn't stop the rest of the site from being copied; one AEM refused or failed for now
+  // (an error with retryAfter) is copied again after the wait
   const ok = await mapLimit(batch, PARALLEL, (file) => copyFile(file, deps, ctx).then(() => true, (e) => {
     deps.log?.(e.message);
-    return e.retryAfter ? e : false;
+    return e.retryAfter != null ? e : false;
   }));
-  const refused = (n) => !!ok[n]?.retryAfter;
+  // the Source Bus doesn't know the site (anymore): AEM Code Sync may have replaced its config
+  if (ok.some((r) => r?.notReady)) await keepOwnConfig(job, deps);
+  const refused = (n) => ok[n]?.retryAfter != null;
   // the refused files go right after the others, so the next slice starts with them
   copy.files.splice(copy.index, batch.length, ...batch.filter((f, n) => !refused(n)), ...batch.filter((f, n) => refused(n)));
   batch.forEach((file, n) => {
@@ -420,13 +433,12 @@ async function phaseCopy(job, deps) {
     copy.index += 1;
     progress(job, 15 + Math.floor((copy.index / copy.files.length) * 45), file, `${copy.index} / ${copy.files.length}`, file);
   });
-  if (ok.includes(true)) copy.waited = 0;
+  if (ok.includes(true)) delete copy.waited;
   if (batch.some((f, n) => refused(n))) {
-    const wait = Math.max(...ok.filter((r) => r?.retryAfter).map((r) => r.retryAfter));
+    const wait = Math.max(...ok.filter((r) => r?.retryAfter != null).map((r) => waitFor(r, copy.waited)));
     copy.waited = (copy.waited || 0) + wait;
     if (copy.waited <= RATE_LIMIT_WAIT) {
-      const busy = `AEM is busy (too many requests): waiting ${Math.ceil(wait / 1000)}s`;
-      progress(job, job.percent, busy, job.count, busy);
+      busy(job, wait);
       return wait;
     }
     // AEM keeps refusing: the demo is incomplete, every file not copied yet counts as failed
@@ -647,7 +659,7 @@ async function phasePublish(job, deps) {
     }
   } catch (e) {
     // AEM refuses requests for now: the job comes back after the wait (advance), until it waited long enough
-    if (e.retryAfter && !waitedOut(job, e)) throw e;
+    if (e.retryAfter != null && !waitedOut(job, e)) throw e;
     // automatic publish is best effort: the result says so and the manual Bulk app is the fallback
     deps.log?.(e.message);
     job.result.publish = { error: e.message };
@@ -744,13 +756,13 @@ export async function advance(job, deps) {
     delay = await run(job, deps);
     delete job.waited;
   } catch (e) {
-    // AEM refuses requests for now (rate limit): the slice runs again after the wait, for a few minutes at most
-    if (!e.retryAfter) throw e;
+    // AEM refuses requests (rate limit) or fails for now (an error with retryAfter): the slice ends and runs
+    // again after the wait, for a few minutes at most
+    if (e.retryAfter == null) throw e;
     if (waitedOut(job, e)) throw codeError('rate_limited', 503, { final: true });
-    job.waited = (job.waited || 0) + e.retryAfter;
-    const busy = `AEM is busy (too many requests): waiting ${Math.ceil(e.retryAfter / 1000)}s`;
-    progress(job, job.percent, busy, job.count, busy);
-    delay = e.retryAfter;
+    delay = waitFor(e, job.waited);
+    job.waited = (job.waited || 0) + delay;
+    busy(job, delay);
   }
   job.updatedAt = new Date(deps.now()).toISOString();
   return job.status === 'running' ? delay : null;
