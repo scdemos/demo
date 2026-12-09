@@ -106,13 +106,12 @@ function rewriteBaselineRefs(value, { org, template, site }) {
 /**
  * Site config for the new site: content from its own folder, code from its own repo. Roles: the requester
  * as admin, *@adobe.com author/publish, plus the template's technical accounts so automation keeps working.
- * Where the roles decide who edits content (rolesEditContent, Helix 6), *@adobe.com gets neither and the
- * template's admins are admins too (in DA, the org-wide permissions row lets them edit every demo). The
- * template's editor config in its site config (Helix 6: editor.da) is copied, pointed at the new site.
+ * Helix 6 (its roles decide who edits): the template's admins instead of *@adobe.com, and its editor config.
  */
 export function buildNewSiteConfig(baselineConfig, {
-  org, template, site, email, contentSource, rolesEditContent = false, now = new Date(),
+  org, template, site, email, contentSource, now = new Date(),
 }) {
+  const hlx6 = platformOf(baselineConfig) === 'hlx6';
   const ts = now.toISOString();
   const config = {
     version: baselineConfig.version ?? 1,
@@ -149,7 +148,7 @@ export function buildNewSiteConfig(baselineConfig, {
     config.public = pub;
   }
   const baseRoles = baselineConfig.access?.admin?.role || {};
-  const role = rolesEditContent
+  const role = hlx6
     ? { admin: [...new Set([email, ...(baseRoles.admin || [])].filter(Boolean))] }
     : { admin: [email].filter(Boolean), author: ['*@adobe.com'], publish: ['*@adobe.com'] };
   Object.entries(baseRoles).forEach(([name, members]) => {
@@ -158,7 +157,7 @@ export function buildNewSiteConfig(baselineConfig, {
     });
   });
   if (role.admin.length) config.access = { admin: { role } };
-  if (baselineConfig.editor?.da) {
+  if (hlx6 && baselineConfig.editor?.da) {
     // apps that take the site as query parameters (?org=scdemos&site=<template>) open the new site too
     const editor = JSON.stringify(baselineConfig.editor.da)
       .replace(new RegExp(`([?&]org=${esc(org)}&site=)${esc(template)}(?=[&#"]|$)`, 'g'), `$1${site}`);
@@ -459,12 +458,22 @@ async function saveSiteConfig(job, deps) {
   const base = await p.siteConfig(template);
   if (!base) throw codeError('template_config_missing', 502, { final: true });
   const config = buildNewSiteConfig(base, {
-    org, template, site: job.site, email: job.email, contentSource: p.contentSource(job.site), rolesEditContent: !!p.rolesEditContent, now: new Date(deps.now()),
+    org, template, site: job.site, email: job.email, contentSource: p.contentSource(job.site), now: new Date(deps.now()),
   });
   await p.saveSiteConfig(job.site, config);
-  // the clone gets the template's stored files only: pages its content overlay makes (json2html) aren't there
-  if (base.content?.overlay) job.result.overlaySkipped = true;
+  // Helix 6: the clone gets the template's stored files, not the pages its content overlay makes (json2html)
+  if (platformOf(base) === 'hlx6' && base.content?.overlay) job.result.overlaySkipped = true;
   return !!config.editor;
+}
+
+/**
+ * Helix 6: AEM Code Sync gives a new repo a default site config (content in DA), sometimes after the clone wrote
+ * its own. Then the clone's goes back, before more is written to or previewed from the wrong place.
+ */
+async function keepOwnConfig(job, deps) {
+  const p = deps.platform;
+  if (p.name !== 'hlx6') return;
+  if (platformOf(await p.siteConfig(job.site).catch(() => null)) !== 'hlx6') await saveSiteConfig(job, deps);
 }
 
 async function phaseConfig(job, deps) {
@@ -530,12 +539,7 @@ async function phaseCodeSync(job, deps) {
     progress(job, 62, `Waiting for AEM Code Sync (${job.codesync.tries * 3}s)`);
     return 3000;
   }
-  // AEM Code Sync gives a new repo a default site config (content in DA), sometimes after the clone wrote its
-  // own: then the clone's goes back, before anything is previewed from the wrong place
-  // (the Admin API may keep a Source Bus source as { type: 'sourcebus' }, without its URL)
-  const source = (await p.siteConfig(job.site).catch(() => null))?.content?.source;
-  const own = p.contentSource(job.site);
-  if (source?.type !== own.type || (source.url && source.url !== own.url)) await saveSiteConfig(job, deps);
+  await keepOwnConfig(job, deps);
   job.result.codeSynced = ready;
   delete job.codesync;
   const { preview, publish } = pubOptions(job);

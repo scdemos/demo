@@ -251,7 +251,6 @@ export function hlx6({
   return {
     ...base,
     name: 'hlx6',
-    rolesEditContent: true,
     listsHiddenFolders: true,
 
     // a Helix 6 site keeps the editor's config in its site config (editor.da), copied with it
