@@ -12,7 +12,7 @@ routes = [
 [vars]
 PATH_PREFIX = "access"
 # Origins of the access app (served from the demo site, opened from da.live).
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.preview.da.live,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://*--demo--scdemos.preview.da.live,https://livedemos.adobe.com"
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.preview.da.live,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://*--demo--scdemos.preview.da.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com"
 # IMS client ids whose user tokens are accepted (DA = darkalley, livedemos.adobe.com = live-demo-system).
 IMS_CLIENT_IDS = "darkalley,live-demo-system"
 # Only emails on these domains may sign up (CloneIt has the same rule); anyone else gets 403 user_not_allowed.
