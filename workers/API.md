@@ -11,7 +11,9 @@ Base URL: `https://demo.bbird.live`
 | `POST /access/whoami` | The signed-in person's email and name | Any Adobe account |
 | `POST /access/status` | Whether a GitHub user is in the demo's team yet (read only) | Any Adobe account |
 | `GET /cloneit/templates` | The sites a demo can be made from | Any Adobe account |
+| `GET /cloneit/names/<site>` | Whether a demo name is free for the signed-in person (read only) | Any Adobe account |
 | `POST /cloneit/clones` | Create a demo | Members of the demo's GitHub team |
+| `GET /cloneit/clones` | The signed-in person's own demos | Any Adobe account |
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
 
@@ -57,6 +59,24 @@ Answers `{ "github": "active" }` (in the team: ready to create demos), `"pending
 yet) or `"none"` (not invited: use the request above). Errors: `400` `invalid_github_user`.
 
 ## 2. Create a demo
+
+Whether a name is free, before creating the demo (it changes nothing):
+
+```bash
+curl https://demo.bbird.live/cloneit/names/acme -H "Authorization: Bearer $IMS_TOKEN"
+```
+
+```json
+{ "site": "acme", "available": true }
+```
+
+When it isn't, `reason` says why, with the same codes `POST /cloneit/clones` would answer:
+`invalid_site_name`, `site_name_is_template`, `site_name_reserved`, `site_name_needs_prefix`,
+`clone_in_progress`, `delete_in_progress`, `site_exists` (another AEM site), `da_folder_exists`,
+`repo_exists_not_a_demo`, `repo_owned_by_someone_else`, `unknown_template` (the person's own failed run, whose
+template is no longer offered), and `already_yours` (the person's own finished demo: a create gives it back). `"resumes": true` means a create picks up the person's
+own earlier run of that name (its repo, or the content a failed run copied). A name can still be taken between
+this check and the create, which checks again.
 
 The sites a demo can be made from:
 
@@ -169,3 +189,20 @@ Errors: `400` `invalid_site_name`; `403` `demo_admins_only` (neither the request
 `site_is_protected` (a template), `not_a_cloneit_demo`; `409` `clone_in_progress`, `delete_in_progress`,
 `content_source_not_the_demo_folder`, `code_not_the_demo_repo` (sites not set up like a CloneIt demo are
 never deleted).
+
+## 5. List your demos
+
+```bash
+curl https://demo.bbird.live/cloneit/clones -H "Authorization: Bearer $IMS_TOKEN"
+```
+
+```json
+{ "clones": [{ "site": "acme", "template": "demo", "customerSite": "https://www.acme.com",
+  "created": "2026-12-08T10:00:00.000Z", "previewUrl": "https://main--acme--scdemos.aem.page/",
+  "liveUrl": "https://main--acme--scdemos.aem.live/", "daUrl": "https://da.live/#/scdemos/acme",
+  "repoUrl": "https://github.com/scdemos/acme" }] }
+```
+
+The demos the signed-in person created, newest first, from the demo registry (`demo-registry/demos.json`, a row
+per demo CloneIt created; a deleted one is dated `deleted` there and isn't listed). A demo appears once its
+create is `done`. Demo admins see every demo in Demo Admin.
