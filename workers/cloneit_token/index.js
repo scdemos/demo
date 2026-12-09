@@ -463,11 +463,15 @@ async function templatesFor(request, env, templates, withTest = true) {
 
 /**
  * The platform a template's demos are made on (platformOf its site config), and the repo they're made from when the
- * template runs another site's code (demo-hlx6 runs demo's). A config that can't be read clones as before (helix5).
+ * template runs another site's code (demo-hlx6 runs demo's). Read again once when it fails: the clone needs the
+ * same config in its config phase anyway.
  */
 async function templatePlatform(template, env) {
   const org = env.ORG || DEFAULT_ORG;
-  const config = await platformFor({ org, adminFetch: techFetch(env) }).siteConfig(template).catch(() => null);
+  const read = () => platformFor({ org, adminFetch: techFetch(env) }).siteConfig(template);
+  const config = await read().catch(read).catch(() => {
+    throw Object.assign(new Error('template_config_read_failed'), { status: 502 });
+  });
   if (platformOf(config) !== 'hlx6') return { platform: 'helix5', templateRepo: '' };
   const { owner, repo } = config.code || {};
   return { platform: 'hlx6', templateRepo: owner === org && repo && repo !== template ? repo : '' };
@@ -520,10 +524,8 @@ async function startClone(request, env, user, cors) {
   if (previous?.status === 'running') return inProgress(previous);
   const gh = githubClient(env);
   await assertMember(githubUser, env, gh);
-  // a run again stays on the platform it was started on: its content is there already
-  const detected = await templatePlatform(template, env);
-  const platform = retry ? (previous.platform || 'helix5') : detected.platform;
-  const templateRepo = platform === 'hlx6' ? detected.templateRepo : '';
+  // a run again keeps the platform and repo it was started with: its content and repo are there already
+  const { platform, templateRepo } = retry ? previous : await templatePlatform(template, env);
   // decided by what exists, not by earlier runs: a deleted demo's name is free again. Someone else's repo
   // is never taken over (provisionStandalone checks its requester); content is allowed only for the
   // requester's own failed run, which is run again over it

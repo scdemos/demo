@@ -286,7 +286,7 @@ export function publicView(job) {
   };
   // a delete names whose demo it was (they may follow it too); a clone, what it was made from
   if (job.action === 'delete') view.demoRequester = job.demoRequester || '';
-  else Object.assign(view, { template: job.template, skip: job.skip || [], platform: job.platform || 'helix5', customerSite: job.customerSite, ...pubOptions(job) });
+  else Object.assign(view, { template: job.template, skip: job.skip || [], platform: job.platform, templateRepo: job.templateRepo, customerSite: job.customerSite, ...pubOptions(job) });
   if (job.status === 'done') view.result = job.result;
   if (job.status === 'failed') Object.assign(view, { error: job.error, details: job.details || {} });
   return view;
