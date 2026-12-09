@@ -1,26 +1,29 @@
 // CloneIt / Demo Creator worker.
 //   POST /whoami        → verified caller { email, standalone }
-//   POST /cloneprocess  → allow-listed Admin API (admin.hlx.page) / DA (admin.da.live) proxy, technical account
+//   POST /clones        → start a clone { site, githubUser, customerSite, template, preview, publish } (runs in CloneJob, clone.js); 202 + status
+//   GET  /clones        → the caller's own demos (from the demo registry)
+//   GET  /names/<site>  → whether POST /clones would take this name for the caller, and if not why
+//   GET  /clones/<site> → status of the caller's clone or delete: phase, percent, recent lines, then result or error
+//   DELETE /clones/<site> → the demo's requester or a demo admin deletes a CloneIt demo (CloneJob, admin.js); 202 + status
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
 //   POST /permissions   → give the requester write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet
-//                         (Helix 6 template: add them to the template's author, publish and config_admin roles)
 //   POST /admin/clones  → demo admins: the CloneIt demos (see admin.js)
-//   POST /admin/delete  → demo admins: one step of deleting a CloneIt demo { site, step, job }
-//   POST /admin/job     → demo admins: state of a bulk job a delete step started { site, topic, name }
 //   GET  /products/<org>/<site>/…/index.json → public: a site's Edge Commerce product index, with CORS
 //   POST /              → readiness ping (never returns a token)
-// New routes require the caller's own Adobe IMS access token (Authorization: Bearer …, as provided by the
-// DA SDK), validated against IMS and restricted to ALLOWED_EMAIL_DOMAINS. CORS origin checks are a browser
-// convenience only; they are not authentication.
-// LEGACY_COMPAT (default on): requests WITHOUT an Authorization header behave exactly like the previous
-// CloneIt worker (POST / returns the technical token, /cloneprocess limited to the old allowlist), so the
-// currently deployed CloneIt page keeps working. Set LEGACY_COMPAT = "false" once every page sends a token.
-// Only ALLOWED_ORIGINS get the legacy routes; IMS_ONLY_ORIGINS always need a token.
+// Every route but /products requires the caller's own Adobe IMS access token (Authorization: Bearer …, as
+// provided by the DA SDK), validated against IMS and restricted to ALLOWED_EMAIL_DOMAINS. CORS origin checks
+// are a browser convenience only; they are not authentication. Callers with a token and no Origin (servers)
+// are let through. The technical account's token never leaves the worker.
 
 import {
-  assertDemoAdmin, listClones, deleteCloneStep, jobState, outsidePrefix,
+  assertDemoAdmin, isDemoAdmin, listClones, assertClone, assertMayDelete, outsidePrefix,
 } from './admin.js';
 import { productIndex } from './commerce.js';
+import { loadTemplates, pickTemplate, visibleTemplates } from './templates.js';
+import { fromResult } from './queue-result.js';
+import { checkNameFree, normalizeCustomerUrl, siteNameError } from './clone.js';
+import { platformFor } from './platform.js';
+import { openDemos, readRegistry } from './registry.js';
 
 const IMS_TOKEN_URL = 'https://ims-na1.adobelogin.com/ims/token/v3';
 const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
@@ -36,19 +39,17 @@ let cachedToken = null;
 let cachedExpiry = 0;
 const userCache = new Map(); // token hash → { email, exp }
 
-/** ALLOWED_ORIGINS, plus IMS_ONLY_ORIGINS unless the request takes a legacy (no-token) route. */
-function getAllowedOrigins(env, legacy) {
-  return [env.ALLOWED_ORIGINS, !legacy && env.IMS_ONLY_ORIGINS].filter(Boolean).join(',')
-    .split(',').map((o) => o.trim()).filter(Boolean);
+function getAllowedOrigins(env) {
+  return (env.ALLOWED_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean);
 }
 
 /**
  * Exact match, or a `*` wildcard for one branch label: `https://*--demo--scdemos.aem.page` allows
  * `https://custdemo--demo--scdemos.aem.page` (branch previews), never extra subdomains or other hosts.
  */
-export function originMatches(origin, env, legacy = false) {
+export function originMatches(origin, env) {
   if (!origin) return false;
-  return getAllowedOrigins(env, legacy).some((allowed) => {
+  return getAllowedOrigins(env).some((allowed) => {
     if (!allowed.includes('*')) return allowed === origin;
     const re = new RegExp(`^${allowed.split('*').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?')}$`);
     return re.test(origin);
@@ -60,15 +61,18 @@ function getCorsHeaders(request, env) {
   const match = originMatches(origin, env) ? origin : '';
   return {
     'Access-Control-Allow-Origin': match,
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Expose-Headers': 'x-error',
     Vary: 'Origin',
   };
 }
 
+/** Browsers must come from an allowed origin; a server sends no Origin and is let through only with a token. */
 function isOriginAllowed(request, env) {
-  return originMatches(request.headers.get('Origin') || '', env);
+  const origin = request.headers.get('Origin');
+  if (!origin) return !!request.headers.get('Authorization');
+  return originMatches(origin, env);
 }
 
 function jsonResponse(cors, body, status = 200) {
@@ -90,32 +94,8 @@ function stripPathPrefix(pathname, env) {
   return pathname;
 }
 
-function isSafePath(path) {
-  return !!path && typeof path === 'string' && path.startsWith('/') && !path.includes('..');
-}
-
-// Allowlist — keep in sync with tools/cloneit/cloneit.js Paths.
-export function isAllowedProxyPath(kind, path, org, legacy = false) {
-  if (!isSafePath(path)) return false;
-  const esc = org.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (kind === 'helix') {
-    return new RegExp(`^/config/${esc}/sites/`).test(path)
-      || (!legacy && new RegExp(`^/(code|preview|live|job|status)/${esc}/[a-z0-9-]+/`).test(path));
-  }
-  if (kind === 'da') {
-    // site configs only: the org config (/config/<org>/) holds the permissions sheet, which only /permissions writes
-    if (path.startsWith('/config/')) return new RegExp(`^/config/${esc}/[a-z0-9-]+/?$`).test(path);
-    return new RegExp(`^/(list|copy|source)/${esc}/`).test(path);
-  }
-  return false;
-}
-
-function base64ToUint8Array(b64) {
-  const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
+/** True when a site name or path is in demo-registry, however it's written. */
+const namesRegistry = (path) => String(path).toLowerCase().includes('demo-registry');
 
 async function sha256(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -174,50 +154,6 @@ async function generateToken(env) {
   return cachedToken;
 }
 
-async function proxyToAdmin(request, env, cors, legacy = false) {
-  let payload;
-  try { payload = await request.json(); } catch { return workerErr(cors, 'Invalid JSON body', 400); }
-
-  const kind = ['da', 'helix'].includes(payload.kind) ? payload.kind : '';
-  const targetPath = typeof payload.path === 'string' ? payload.path : '';
-  const method = (payload.method || 'GET').toUpperCase();
-  const org = env.ORG || DEFAULT_ORG;
-  if (!kind) return workerErr(cors, 'Invalid kind (use helix or da)', 400);
-  if (!['GET', 'PUT', 'POST'].includes(method)) return workerErr(cors, 'Invalid method', 400);
-  if (!isAllowedProxyPath(kind, targetPath, org, legacy)) return workerErr(cors, 'Path not allowed', 400);
-
-  const hasBody = payload.body != null && payload.body !== '';
-  const hasForm = !!(payload.form && typeof payload.form === 'object');
-  const hasFile = !!(payload.file && typeof payload.file === 'object');
-  if ([hasBody, hasForm, hasFile].filter(Boolean).length > 1) return workerErr(cors, 'Use only one of body, form, or file', 400);
-
-  const bearer = `Bearer ${await generateToken(env)}`;
-  const targetUrl = kind === 'helix' ? `${HELIX_ORIGIN}${targetPath}` : `${DA_ORIGIN}${targetPath}`;
-  const headers = kind === 'helix' ? { Authorization: bearer, 'x-content-source-authorization': bearer } : { Authorization: bearer };
-
-  let body;
-  if (hasFile) {
-    const { field, filename, base64, contentType } = payload.file;
-    if (!field || !filename || typeof base64 !== 'string') return workerErr(cors, 'Invalid file payload', 400);
-    body = new FormData();
-    body.append(field, new Blob([base64ToUint8Array(base64)], { type: contentType || 'application/octet-stream' }), filename);
-  } else if (hasForm) {
-    body = new FormData();
-    Object.entries(payload.form).forEach(([k, v]) => { if (typeof v === 'string') body.append(k, v); });
-  } else if (hasBody) {
-    if (payload.contentType) headers['Content-Type'] = payload.contentType;
-    body = typeof payload.body === 'string' ? payload.body : String(payload.body);
-  }
-
-  const init = { method, headers };
-  if (method !== 'GET' && body !== undefined) init.body = body;
-  const upstream = await fetch(targetUrl, init);
-  const out = { ...cors, 'Content-Type': upstream.headers.get('Content-Type') || 'application/octet-stream' };
-  const xError = upstream.headers.get('x-error');
-  if (xError) out['x-error'] = xError;
-  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: out });
-}
-
 /* ---------- standalone: GitHub repo + AEM Code Sync ---------- */
 
 export function githubClient(env, fetchImpl = fetch) {
@@ -242,28 +178,45 @@ export function githubClient(env, fetchImpl = fetch) {
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
-/** Creates scdemos/<site> from the template and adds it to the AEM Code Sync installation. */
-export async function provisionStandalone({ site, githubUser, email, resume }, env, gh, wait = sleep) {
+/** Throws 403 unless the GitHub user is in the demo's team (or the org, when no team is configured). */
+export async function assertMember(githubUser, env, gh) {
   const org = env.ORG || DEFAULT_ORG;
-  const [tOwner, tRepo] = (env.TEMPLATE_REPO || `${org}/demo`).split('/');
+  const m = env.GITHUB_TEAM
+    ? await gh(`/orgs/${org}/teams/${env.GITHUB_TEAM}/memberships/${githubUser}`)
+    : await gh(`/orgs/${org}/members/${githubUser}`);
+  const ok = env.GITHUB_TEAM ? m.ok && m.json?.state === 'active' : m.status === 204;
+  if (!ok) {
+    // people join the team through the Access App: tell the caller where
+    const signUpUrl = env.ACCESS_APP_URL || 'https://da.live/app/scdemos/demo/tools/access/access';
+    throw Object.assign(new Error(`github_user_not_in_${env.GITHUB_TEAM ? `team_${env.GITHUB_TEAM}` : `org_${org}`}`), { status: 403, extra: { signUpUrl } });
+  }
+}
+
+/** Creates scdemos/<site> from the template's repo (scdemos/<template>) and adds it to the AEM Code Sync installation. */
+export async function provisionStandalone({
+  site, githubUser, email, resume, template,
+}, env, gh, wait = sleep) {
+  const org = env.ORG || DEFAULT_ORG;
+  const tOwner = org;
+  const tRepo = template;
   const steps = [];
   const fail = (msg, status = 400, extra = {}) => Object.assign(new Error(msg), { status, extra: { steps, ...extra } });
 
   if (!SITE_RE.test(site || '') || site.length > 50) throw fail('invalid_site_name');
   if (outsidePrefix(site, env)) throw fail('site_name_needs_prefix');
+  if (namesRegistry(site)) throw fail('site_name_reserved');
+  if (!tRepo) throw fail('template_required');
   if (site === tRepo) throw fail('site_name_is_template');
   // the requester becomes admin of the new repo, so their GitHub account is required
   if (!githubUser || !GH_USER_RE.test(githubUser)) throw fail('github_user_required');
 
   // the SC must belong to the team (or the org, when no team is configured)
-  {
-    const m = env.GITHUB_TEAM
-      ? await gh(`/orgs/${org}/teams/${env.GITHUB_TEAM}/memberships/${githubUser}`)
-      : await gh(`/orgs/${org}/members/${githubUser}`);
-    const ok = env.GITHUB_TEAM ? m.ok && m.json?.state === 'active' : m.status === 204;
-    if (!ok) throw fail(`github_user_not_in_${env.GITHUB_TEAM ? `team_${env.GITHUB_TEAM}` : `org_${org}`}`, 403);
-    steps.push('membership verified');
+  try {
+    await assertMember(githubUser, env, gh);
+  } catch (e) {
+    throw fail(e.message, e.status, e.extra);
   }
+  steps.push('membership verified');
 
   const existing = await gh(`/repos/${org}/${site}`);
   let repo = existing.ok ? existing.json : null;
@@ -272,6 +225,9 @@ export async function provisionStandalone({ site, githubUser, email, resume }, e
     // only resume repos this tool created (tagged customer-demo); never take over other scdemos repos
     const topics = await gh(`/repos/${org}/${site}/topics`);
     if (!(topics.json?.names || []).includes('customer-demo')) throw fail('repo_exists_not_a_demo', 409, { repoUrl: repo.html_url });
+    // and only the requester's own: someone else's demo is never handed to another GitHub user
+    const requester = /\(requested by ([^()\s]+)\)$/.exec(String(repo.description || '').trim())?.[1];
+    if (!requester || !sameEmail(requester, email)) throw fail('repo_owned_by_someone_else', 409, { repoUrl: repo.html_url });
   }
   if (!repo) {
     const gen = await gh(`/repos/${tOwner}/${tRepo}/generate`, {
@@ -280,6 +236,8 @@ export async function provisionStandalone({ site, githubUser, email, resume }, e
     });
     if (!gen.ok) throw fail(`repo_create_failed_${gen.status}: ${gen.json?.message || ''}`, 502);
     repo = gen.json;
+    // tag it right away: a run that stops while GitHub is still generating it can resume it
+    await gh(`/repos/${org}/${site}/topics`, { method: 'PUT', body: JSON.stringify({ names: ['customer-demo'] }) });
     steps.push('repository created from template');
   } else {
     steps.push('repository exists (resumed)');
@@ -324,10 +282,9 @@ export async function provisionStandalone({ site, githubUser, email, resume }, e
     const c = await gh(`/repos/${org}/${site}/collaborators/${githubUser}`, { method: 'PUT', body: JSON.stringify({ permission: 'admin' }) });
     steps.push(c.ok || c.status === 204 ? `${githubUser}: admin` : `admin grant failed (${c.status})`);
   }
-  await gh(`/repos/${org}/${site}/topics`, { method: 'PUT', body: JSON.stringify({ names: ['customer-demo'] }) });
-
   return {
     repoUrl: repo.html_url || `https://github.com/${org}/${site}`,
+    repoId: repo.id || null,
     owner: org,
     repo: site,
     codeSync,
@@ -378,16 +335,16 @@ export function addPermissionRows(orgConfig, rows, join = { email: '', paths: []
 /**
  * Proves the caller owns the demo with evidence only this worker writes: /standalone creates
  * scdemos/<site> tagged customer-demo, with "(requested by <email>)" from the verified IMS token in its
- * description. (The AEM site config isn't proof: /cloneprocess lets signed-in users write it.)
+ * description. (The AEM site config isn't proof of ownership.)
  * The template repo is never granted.
  */
-export async function assertOwnsDemo(site, email, env, gh) {
+export async function assertOwnsDemo(site, email, env, gh, templates) {
   const org = env.ORG || DEFAULT_ORG;
-  const tRepo = (env.TEMPLATE_REPO || `${org}/demo`).split('/')[1];
   const fail = (msg, status = 403) => Object.assign(new Error(msg), { status });
   if (!SITE_RE.test(site || '') || site.length > 50) throw fail('invalid_site_name', 400);
   if (outsidePrefix(site, env)) throw fail('site_name_needs_prefix', 400);
-  if (site === tRepo) throw fail('site_name_is_template', 400);
+  if (namesRegistry(site)) throw fail('site_name_reserved', 400);
+  if ([].concat(templates).includes(site)) throw fail('site_name_is_template', 400);
   const repo = await gh(`/repos/${org}/${site}`);
   if (repo.status === 404) throw fail('site_not_found', 404);
   if (!repo.ok) throw fail(`repo_read_failed_${repo.status}`, 502);
@@ -397,52 +354,15 @@ export async function assertOwnsDemo(site, email, env, gh) {
   if (!requester || !sameEmail(requester, email)) throw fail('not_demo_requester');
 }
 
-/** Helix 6 template roles that match the DA rows a requester joins: /<template>/+** (author, publish) and CONFIG. */
-const TEAM_ROLES = ['author', 'publish', 'config_admin'];
-
-/** Adds `email` to the team roles it's missing from. Returns { role, joined } (role null when nothing changes). */
-export function addToTeamRoles(role, email) {
-  const joined = TEAM_ROLES.filter((name) => !(role[name] || []).some((m) => sameEmail(m, email)));
-  if (!joined.length) return { role: null, joined };
-  const next = { ...role };
-  joined.forEach((name) => { next[name] = [...(role[name] || []), email]; });
-  return { role: next, joined };
-}
-
-/**
- * Helix 6 template: the site config's roles decide who edits, not the DA permissions sheet. The requester is
- * already admin of the new site; this adds them to the template's team roles and checks they stuck.
- */
-async function joinTemplateRoles({ site, email, template }, env, adminFetch, wait) {
-  const path = `/config/${env.ORG || DEFAULT_ORG}/sites/${template}/access/admin/role.json`;
-  let joinedRoles = [];
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const res = await adminFetch('helix', path);
-    if (!res.ok) throw Object.assign(new Error(`template_roles_read_failed_${res.status}`), { status: 502 });
-    const { role, joined } = addToTeamRoles(await res.json(), email);
-    if (!role) return { site, email, siteRole: 'admin', template, joined: joinedRoles };
-    if (!joinedRoles.length) joinedRoles = joined;
-    if (attempt === 3) break;
-    const post = await adminFetch('helix', path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(role) });
-    if (!post.ok) throw Object.assign(new Error(`template_roles_write_failed_${post.status}`), { status: 502 });
-    await wait(500);
-  }
-  throw Object.assign(new Error('template_roles_write_not_confirmed'), { status: 502 });
-}
-
-/**
- * Reads the org config, appends the requester's rows, writes it back and checks they stuck (retries lost updates).
- * For a clone of the Helix 6 template (`template` === HLX6_TEMPLATE) it joins the template's roles instead.
- */
+/** Reads the org config, appends the requester's rows, writes it back and checks they stuck (retries lost updates). */
 export async function grantDemoPermissions({ site, email, template }, env, { adminFetch, gh }, wait = sleep) {
   const org = env.ORG || DEFAULT_ORG;
-  await assertOwnsDemo(site, email, env, gh);
-  if (template && template === env.HLX6_TEMPLATE) return joinTemplateRoles({ site, email, template }, env, adminFetch, wait);
+  if (!template) throw Object.assign(new Error('template_required'), { status: 400 });
+  await assertOwnsDemo(site, email, env, gh, template);
   const rows = permissionRows(site, email);
-  // also join the shared rows: org config (CONFIG) and the template's content, so the requester can
-  // change any site config and the template like the rest of the team
-  const tRepo = (env.TEMPLATE_REPO || `${org}/demo`).split('/')[1];
-  const join = { email, paths: ['CONFIG', `/${tRepo}/+**`] };
+  // also join the template's content row, so the requester can change the template like the rest of the team.
+  // Never the org's CONFIG row: whoever can write it can rewrite every permission, demo-registry's included
+  const join = { email, paths: [`/${template}/+**`] };
   let joinedPaths = [];
   const path = `/config/${org}/`;
   let addedRows = [];
@@ -470,12 +390,202 @@ export async function grantDemoPermissions({ site, email, template }, env, { adm
 }
 
 /** Technical-account fetch against the Admin API or DA. */
-function techFetch(env) {
+export function techFetch(env) {
   return async (kind, path, init = {}) => {
     const bearer = `Bearer ${await generateToken(env)}`;
     const headers = kind === 'helix' ? { Authorization: bearer, 'x-content-source-authorization': bearer } : { Authorization: bearer };
     return fetch(`${kind === 'helix' ? HELIX_ORIGIN : DA_ORIGIN}${path}`, { ...init, headers: { ...(init.headers || {}), ...headers } });
   };
+}
+
+/* ---------- clones: the whole clone in the worker, for CloneIt and any other app ---------- */
+
+// phases a clone reaches only after it began copying content into the site's folder
+const COPIED_PHASES = new Set(['copy', 'config', 'codesync', 'publish', 'permissions', 'registry']);
+
+/**
+ * The templates this caller may use. Test ones only for demo admins, and only when `withTest` (DA is asked
+ * only then, and only when there are any).
+ */
+async function templatesFor(request, env, templates, withTest = true) {
+  const admin = withTest && templates.some((t) => t.status === 'test')
+    && await isDemoAdmin(request.headers.get('Authorization').slice(7).trim(), env);
+  const visible = visibleTemplates(templates, admin);
+  if (!visible.length) throw Object.assign(new Error('templates_not_configured'), { status: 503 });
+  return visible;
+}
+
+/** POST /clones: checks the request, then starts the clone job; 202 with its status. */
+async function startClone(request, env, user, cors) {
+  if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
+  if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
+  const body = await request.json().catch(() => ({}));
+  const site = String(body.site || '').trim().toLowerCase();
+  const githubUser = String(body.githubUser || '').trim();
+  const customerRaw = String(body.customerSite || '').trim();
+  const customerSite = normalizeCustomerUrl(customerRaw);
+  const templates = await loadTemplates(env, techFetch(env));
+  const asked = body.template !== undefined && body.template !== null && body.template !== '';
+  const allowed = await templatesFor(request, env, templates);
+  let template = pickTemplate(allowed, body.template).site;
+  const nameError = siteNameError(site, templates.map((t) => t.site))
+    || (namesRegistry(site) ? 'site_name_reserved' : '') || (outsidePrefix(site, env) ? 'site_name_needs_prefix' : '');
+  if (nameError) return workerErr(cors, nameError, 400);
+  if (!GH_USER_RE.test(githubUser)) return workerErr(cors, 'github_user_required', 400);
+  if (customerRaw && !customerSite) return workerErr(cors, 'invalid_customer_site', 400);
+  // optional, both true by default: preview: false skips preview and publish (the caller does it later with
+  // result.contentPaths), publish: false previews only. Publishing needs the preview.
+  if (body.preview !== undefined && typeof body.preview !== 'boolean') return workerErr(cors, 'invalid_preview', 400);
+  if (body.publish !== undefined && typeof body.publish !== 'boolean') return workerErr(cors, 'invalid_publish', 400);
+  const preview = body.preview !== false;
+  if (!preview && body.publish === true) return workerErr(cors, 'publish_needs_preview', 400);
+  const publish = preview && body.publish !== false;
+
+  const stub = env.CLONE_JOB.getByName(site);
+  const previous = await stub.status();
+  const own = previous?.requester === user.email;
+  // the caller's own failed clone is picked up where it stopped, so it keeps the template it was started
+  // from: its repo was generated from that template's repo
+  if (own && previous.action !== 'delete' && previous.status === 'failed') {
+    // jobs started before templates came from the sheet were all clones of demo
+    const started = previous.template || 'demo';
+    if (asked && template !== started) return workerErr(cors, 'template_differs_from_failed_run', 409, { template: started });
+    if (!allowed.some((t) => t.site === started)) return workerErr(cors, 'unknown_template', 400);
+    template = started;
+  }
+  // a run again keeps the paths its first run left out (jobs from before the skip column had none)
+  const retry = own && previous.action !== 'delete' && previous.status === 'failed';
+  const skip = retry ? (previous.skip || []) : allowed.find((t) => t.site === template).skip;
+  // only the requester sees their job (and can follow it from here)
+  // only those who may see a job get it back (decided on the job returned, which may be someone else's)
+  const inProgress = (job) => workerErr(cors, `${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409, maySee(job, user.email) ? { job } : {});
+  if (previous?.status === 'running') return inProgress(previous);
+  const gh = githubClient(env);
+  await assertMember(githubUser, env, gh);
+  // decided by what exists, not by earlier runs: a deleted demo's name is free again. Someone else's repo
+  // is never taken over (provisionStandalone checks its requester); content is allowed only for the
+  // requester's own failed run, which is run again over it
+  try {
+    await checkNameFree(site, {
+      platform: platformFor({ org: env.ORG || DEFAULT_ORG, adminFetch: techFetch(env) }),
+      allowContent: own && previous.status === 'failed' && COPIED_PHASES.has(previous.phase),
+    });
+  } catch (e) {
+    // the requester's finished demo: show it again (e.g. they closed CloneIt while it ran)
+    if (own && previous.action !== 'delete' && previous.status === 'done' && e.status === 409) return jsonResponse(cors, previous);
+    throw e;
+  }
+
+  const { conflict, job } = await stub.start({
+    site, githubUser, customerSite, email: user.email, preview, publish, template, skip,
+  });
+  if (conflict) return inProgress(job);
+  console.log(JSON.stringify({ clone: site, requester: user.email, started: true }));
+  return jsonResponse(cors, job, 202);
+}
+
+/** Who may see a job: whoever started it, and for a delete also the person whose demo it was. */
+const maySee = (job, email) => job.requester === email || (job.action === 'delete' && job.demoRequester === email);
+
+/** GET /clones/<site>: the latest clone or delete of that name, to those who may see it. */
+async function cloneStatus(site, env, user, cors) {
+  if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
+  if (siteNameError(site, '')) return workerErr(cors, 'not_found', 404);
+  const job = await env.CLONE_JOB.getByName(site).status();
+  if (!job || !maySee(job, user.email)) return workerErr(cors, 'not_found', 404);
+  return jsonResponse(cors, job);
+}
+
+/** GET /clones: the caller's own demos, from the demo registry (the worker adds a row when it creates one). */
+async function myClones(env, user, cors) {
+  const org = env.ORG || DEFAULT_ORG;
+  const platform = platformFor({ org, adminFetch: techFetch(env) });
+  const clones = [...openDemos(await readRegistry(platform))]
+    .filter(([, row]) => sameEmail(String(row.requester || ''), user.email))
+    .map(([site, row]) => ({
+      site,
+      template: row.template || 'demo',
+      customerSite: row.customer || '',
+      created: row.date || '',
+      previewUrl: `https://main--${site}--${org}.aem.page/`,
+      liveUrl: `https://main--${site}--${org}.aem.live/`,
+      daUrl: platform.editorUrl(site),
+      repoUrl: `https://github.com/${org}/${site}`,
+    }))
+    .sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  return jsonResponse(cors, { clones });
+}
+
+/**
+ * GET /names/<site>: whether POST /clones would take this name for the caller, read-only. The same checks a
+ * clone makes before and as it starts: name rules, a running clone or delete, an AEM site or DA folder, and a
+ * GitHub repo of that name that isn't the caller's own CloneIt demo. `resumes`: it picks up the caller's own
+ * earlier run.
+ */
+async function nameStatus(site, request, env, user, cors) {
+  const org = env.ORG || DEFAULT_ORG;
+  const answer = (reason, extra = {}) => jsonResponse(cors, {
+    site, available: !reason, ...(reason ? { reason } : {}), ...extra,
+  });
+  const templates = await loadTemplates(env, techFetch(env));
+  const nameError = siteNameError(site, templates.map((t) => t.site))
+    || (namesRegistry(site) ? 'site_name_reserved' : '') || (outsidePrefix(site, env) ? 'site_name_needs_prefix' : '');
+  if (nameError) return answer(nameError);
+  // as a create: no template the caller may use is an error (503 templates_not_configured), not a free name
+  const allowed = await templatesFor(request, env, templates);
+  const previous = await env.CLONE_JOB.getByName(site).status();
+  if (previous?.status === 'running') return answer(`${previous.action === 'delete' ? 'delete' : 'clone'}_in_progress`);
+  const own = previous?.requester === user.email && previous.action !== 'delete';
+  const ownFailed = own && previous.status === 'failed';
+  // a run again keeps its template: it must still be one the caller may use
+  if (ownFailed && !allowed.some((t) => t.site === (previous.template || 'demo'))) {
+    return answer('unknown_template');
+  }
+  try {
+    await checkNameFree(site, {
+      platform: platformFor({ org, adminFetch: techFetch(env) }),
+      allowContent: ownFailed && COPIED_PHASES.has(previous.phase),
+    });
+  } catch (e) {
+    // the caller's finished demo: a create gives it back rather than making another
+    if (e.status === 409 && own && previous.status === 'done') return answer('already_yours');
+    if (e.status === 409) return answer(e.message);
+    throw e;
+  }
+  const gh = githubClient(env);
+  const repo = await gh(`/repos/${org}/${site}`);
+  if (!repo.ok && repo.status !== 404) throw Object.assign(new Error(`repo_read_failed_${repo.status}`), { status: 502 });
+  if (repo.ok) {
+    // as when the clone starts: only the caller's own CloneIt demo repo is picked up, never anyone else's
+    const topics = await gh(`/repos/${org}/${site}/topics`);
+    if (!topics.ok) throw Object.assign(new Error(`repo_topics_read_failed_${topics.status}`), { status: 502 });
+    if (!(topics.json?.names || []).includes('customer-demo')) return answer('repo_exists_not_a_demo');
+    const requester = /\(requested by ([^()\s]+)\)$/.exec(String(repo.json?.description || '').trim())?.[1];
+    if (!requester || !sameEmail(requester, user.email)) return answer('repo_owned_by_someone_else');
+  }
+  return answer('', ownFailed || repo.ok ? { resumes: true } : {});
+}
+
+/** DELETE /clones/<site>: the demo's requester or a demo admin deletes a CloneIt demo; 202 with its status. */
+async function startDelete(site, request, env, user, cors) {
+  if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
+  if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
+  const gh = githubClient(env);
+  // a demo whose repo is gone (deleted by hand) is deleted too: what's left of it
+  const { repoId, repoGone } = await assertClone(site, 'scan', env, { gh, adminFetch: techFetch(env) });
+  const stub = env.CLONE_JOB.getByName(site);
+  // the recorded owner counts only for the very repo they created (not a later demo of the same name)
+  const owner = await stub.owner();
+  const demoRequester = owner && repoId && owner.repoId === repoId ? owner.email : '';
+  await assertMayDelete(demoRequester, user.email, request.headers.get('Authorization').slice(7).trim(), env);
+  const { conflict, job } = await stub.startDelete({
+    site, email: user.email, demoRequester, repoId, repoGone: !!repoGone,
+  });
+  if (conflict) {
+    return workerErr(cors, `${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409, maySee(job, user.email) ? { job } : {});
+  }
+  console.log(JSON.stringify({ delete: site, by: user.email, demoRequester, started: true }));
+  return jsonResponse(cors, job, 202);
 }
 
 /* ---------- router ---------- */
@@ -488,21 +598,15 @@ export default {
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (request.method === 'GET' && pathname.startsWith('/products/')) return productIndex(pathname, env);
-    if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: cors });
+    const cloneMatch = /^\/clones\/([^/]+)$/.exec(pathname);
+    const isStatus = request.method === 'GET' && !!cloneMatch;
+    const isDelete = request.method === 'DELETE' && !!cloneMatch;
+    const isTemplates = request.method === 'GET' && pathname === '/templates';
+    const isMine = request.method === 'GET' && pathname === '/clones';
+    const nameMatch = request.method === 'GET' ? /^\/names\/([^/]+)$/.exec(pathname) : null;
+    if (request.method !== 'POST' && !isStatus && !isDelete && !isTemplates && !isMine && !nameMatch) return new Response('Method not allowed', { status: 405, headers: cors });
     if (!isOriginAllowed(request, env)) return workerErr(cors, 'origin_not_allowed', 403);
     if (!env.ADOBE_CLIENT_ID || !env.ADOBE_CLIENT_SECRET) return workerErr(cors, 'Worker not configured', 500);
-
-    // previous CloneIt page (no Authorization header): unchanged behavior while LEGACY_COMPAT is on
-    if (!request.headers.get('Authorization') && env.LEGACY_COMPAT !== 'false' && ['/', '/cloneprocess'].includes(pathname)
-      && originMatches(request.headers.get('Origin') || '', env, true)) {
-      try {
-        if (pathname === '/cloneprocess') return await proxyToAdmin(request, env, cors, true);
-        const token = await generateToken(env);
-        return jsonResponse(cors, { access_token: token, expires_in: Math.max(0, Math.floor((cachedExpiry - Date.now()) / 1000)) });
-      } catch (err) {
-        return workerErr(cors, err.message || String(err), 502);
-      }
-    }
 
     let user;
     try {
@@ -515,15 +619,34 @@ export default {
       if (pathname === '/whoami') {
         return jsonResponse(cors, { email: user.email, standalone: !!env.GITHUB_PROVISION_TOKEN, team: env.GITHUB_TEAM || null });
       }
-      if (pathname === '/cloneprocess') return await proxyToAdmin(request, env, cors);
+      if (isTemplates) {
+        // test templates are listed only on request (?include=test), and then only for demo admins
+        const withTest = url.searchParams.get('include') === 'test';
+        return jsonResponse(cors, { templates: await templatesFor(request, env, await loadTemplates(env, techFetch(env)), withTest) });
+      }
+      if (isMine) return await myClones(env, user, cors);
+      if (nameMatch) {
+        if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
+        if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
+        // the name as a create takes it: trimmed and lower case
+        return await nameStatus(decodeURIComponent(nameMatch[1]).trim().toLowerCase(), request, env, user, cors);
+      }
+      if (isStatus) return await cloneStatus(decodeURIComponent(cloneMatch[1]).toLowerCase(), env, user, cors);
+      if (isDelete) return await startDelete(decodeURIComponent(cloneMatch[1]).toLowerCase(), request, env, user, cors);
+      if (pathname === '/clones') return await startClone(request, env, user, cors);
       if (pathname === '/standalone') {
         if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
         const body = await request.json().catch(() => ({}));
+        // these one-step routes work on the default template (POST /clones takes any), and never on a template
+        const templates = await loadTemplates(env, techFetch(env));
+        const template = pickTemplate(await templatesFor(request, env, templates));
+        if (templates.some((t) => t.site === String(body.site || '').toLowerCase())) return workerErr(cors, 'site_name_is_template', 400);
         const result = await provisionStandalone({
           site: String(body.site || '').toLowerCase(),
           githubUser: body.githubUser ? String(body.githubUser).trim() : '',
           email: user.email,
           resume: body.resume === true,
+          template: template.site,
         }, env, githubClient(env));
         return jsonResponse(cors, result);
       }
@@ -531,29 +654,20 @@ export default {
         const body = await request.json().catch(() => ({}));
         // the email always comes from the verified IMS token, never from the request
         if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
-        const result = await grantDemoPermissions(
-          { site: String(body.site || '').toLowerCase(), email: user.email, template: String(body.template || '') },
-          env,
-          { adminFetch: techFetch(env), gh: githubClient(env) },
-        );
+        const templates = await loadTemplates(env, techFetch(env));
+        const template = pickTemplate(await templatesFor(request, env, templates));
+        if (templates.some((t) => t.site === String(body.site || '').toLowerCase())) return workerErr(cors, 'site_name_is_template', 400);
+        const args = { site: String(body.site || '').toLowerCase(), email: user.email, template: template.site };
+        // through the org's queue (OrgConfig) when deployed, like the clone job
+        const result = env.ORG_CONFIG
+          ? fromResult(await env.ORG_CONFIG.getByName(env.ORG || DEFAULT_ORG).grant(args))
+          : await grantDemoPermissions(args, env, { adminFetch: techFetch(env), gh: githubClient(env) });
         return jsonResponse(cors, result);
       }
       if (pathname.startsWith('/admin/')) {
         if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
         await assertDemoAdmin(request.headers.get('Authorization').slice(7).trim(), env);
-        const deps = { gh: githubClient(env), adminFetch: techFetch(env) };
-        const body = await request.json().catch(() => ({}));
-        const site = String(body.site || '').toLowerCase();
-        if (pathname === '/admin/clones') return jsonResponse(cors, { clones: await listClones(env, deps.gh) });
-        if (pathname === '/admin/job') {
-          return jsonResponse(cors, await jobState({ site, topic: String(body.topic || ''), name: String(body.name || '') }, env, deps));
-        }
-        if (pathname === '/admin/delete') {
-          const step = String(body.step || '');
-          const result = await deleteCloneStep({ site, step, job: body.job ? String(body.job) : '' }, env, deps);
-          console.log(JSON.stringify({ admin: user.email, site, step, result }));
-          return jsonResponse(cors, result);
-        }
+        if (pathname === '/admin/clones') return jsonResponse(cors, { clones: await listClones(env, githubClient(env), techFetch(env)) });
         return workerErr(cors, 'not_found', 404);
       }
       if (pathname === '/') {

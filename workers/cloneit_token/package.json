@@ -1,0 +1,11 @@
+{
+  "name": "demo-cloneit-token-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --dir test && for f in *.test.mjs; do node \"$f\" || exit 1; done"
+  },
+  "devDependencies": {
+    "vitest": "^3"
+  }
+}

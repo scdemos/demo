@@ -1,10 +1,15 @@
-// Demo Admin routes (tools/demo-admin): list CloneIt demos and delete one, a step at a time.
-// The app drives the steps in DELETE_STEPS order and shows each result; every step is safe to run again.
-// Only demo admins may call these: DA decides, with the caller's own token, whether they can write the
-// whole org (the permissions sheet's /+** row). Work is done with the technical account and GitHub token.
-// A site is deleted only when it is a CloneIt demo: its own scdemos repo tagged customer-demo, code from
-// that repo, content in content.da.live/<org>/<site>/. Other sites (the template, repoless clones, MSM
-// sites, sites sharing another site's content) are refused.
+// Deleting CloneIt demos, and the Demo Admin list of them (tools/demo-admin).
+// A delete runs as a job (newDeleteJob, advanceDelete) in the site's CloneJob, one step per slice; every step
+// is safe to run again. The demo's requester (as the worker recorded it) or a demo admin may start it: DA
+// decides, with the caller's own token, whether they are an admin (they can write the whole org). Work is done with the technical account
+// and GitHub token. A site is deleted only when it is a CloneIt demo: its own scdemos repo tagged
+// customer-demo, code from that repo, content in content.da.live/<org>/<site>/. Other sites (the templates,
+// repoless clones, MSM sites, sites sharing another site's content) are refused.
+
+import { loadTemplates } from './templates.js';
+import { platformFor } from './platform.js';
+import { markDeleted, openDemos, readRegistry, updateRegistry } from './registry.js';
+import { fromResult } from './queue-result.js';
 
 const DA_ORIGIN = 'https://admin.da.live';
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -12,22 +17,27 @@ const JOB_RE = /^job-[a-z0-9-]+$/i;
 const BULK_MAX = 1000;
 const DEMO_TOPIC = 'customer-demo';
 
-export const DELETE_STEPS = ['scan', 'unpublish', 'unpreview', 'permissions', 'content', 'site', 'repo'];
+export const DELETE_STEPS = ['scan', 'unpublish', 'unpreview', 'permissions', 'content', 'site', 'repo', 'registry'];
 
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const list = (v) => String(v || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 const orgOf = (env) => env.ORG || 'scdemos';
-const templateOf = (env) => (env.TEMPLATE_REPO || `${orgOf(env)}/demo`).split('/')[1];
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /** Branch Previews set SITE_PREFIX (ci-): they only create, grant and delete sites with that prefix. */
 export const outsidePrefix = (site, env) => Boolean(env.SITE_PREFIX) && !String(site).startsWith(env.SITE_PREFIX);
 
-export function isProtected(site, env) {
-  return site === templateOf(env) || list(env.PROTECTED_SITES).includes(site) || outsidePrefix(site, env);
+/** Template sites (every row of the template sheet), PROTECTED_SITES and, on Previews, names outside the prefix. */
+export function isProtected(site, env, templates) {
+  return site === 'demo-registry' || templates.some((t) => t.site === site) || list(env.PROTECTED_SITES).includes(site) || outsidePrefix(site, env);
 }
 
 /** Throws unless DA says the caller can write the whole org (x-da-actions: /=read,write on the org listing). */
+/** True when DA says the caller can write the whole org. */
+export async function isDemoAdmin(userToken, env, fetchImpl = fetch) {
+  return assertDemoAdmin(userToken, env, fetchImpl).then(() => true, () => false);
+}
+
 export async function assertDemoAdmin(userToken, env, fetchImpl = fetch) {
   const res = await fetchImpl(`${DA_ORIGIN}/list/${orgOf(env)}`, { headers: { Authorization: `Bearer ${userToken}` } });
   const [path, actions = ''] = String(res.headers.get('x-da-actions') || '').split('=');
@@ -37,8 +47,9 @@ export async function assertDemoAdmin(userToken, env, fetchImpl = fetch) {
 const requesterOf = (description) => /\(requested by ([^()\s]+)\)$/.exec(String(description || '').trim())?.[1] || '';
 
 /** CloneIt demos: scdemos repos tagged customer-demo, newest first, protected sites left out. */
-export async function listClones(env, gh) {
+export async function listClones(env, gh, adminFetch) {
   const org = orgOf(env);
+  const templates = await loadTemplates(env, adminFetch);
   const clones = [];
   for (let page = 1; page <= 10; page += 1) {
     const res = await gh(`/search/repositories?q=${encodeURIComponent(`org:${org} topic:${DEMO_TOPIC}`)}&per_page=100&page=${page}`);
@@ -46,7 +57,7 @@ export async function listClones(env, gh) {
     const items = res.json?.items || [];
     items.forEach((r) => {
       const site = String(r.name || '').toLowerCase();
-      if (!SITE_RE.test(site) || isProtected(site, env)) return;
+      if (!SITE_RE.test(site) || isProtected(site, env, templates)) return;
       clones.push({
         site,
         requester: requesterOf(r.description),
@@ -58,27 +69,59 @@ export async function listClones(env, gh) {
     });
     if (items.length < 100) break;
   }
+  // demos the registry still has that the search didn't find: their repo is gone (deleted by hand, or a delete
+  // that stopped after it), so they're listed for what's left of them to be deleted too. Search can lag or
+  // stop short, so each one's repo is looked up before it's called gone.
+  const listed = new Set(clones.map((c) => c.site));
+  const unlisted = [...openDemos(await readRegistry(platformFor({ org, adminFetch })))]
+    .filter(([site]) => !listed.has(site) && SITE_RE.test(site) && !isProtected(site, env, templates));
+  const looked = await Promise.all(unlisted.map(async ([site, row]) => {
+    const res = await gh(`/repos/${org}/${site}`);
+    if (!res.ok && res.status !== 404) throw fail(`repo_read_failed_${res.status}`, 502);
+    // a repo that took the name but isn't a CloneIt demo is neither listed nor deleted
+    if (res.ok) {
+      const topics = await gh(`/repos/${org}/${site}/topics`);
+      if (!topics.ok) throw fail(`repo_topics_read_failed_${topics.status}`, 502);
+      if (!(topics.json?.names || []).includes(DEMO_TOPIC)) return null;
+    }
+    return {
+      site,
+      requester: String(row.requester || ''),
+      created: row.date || '',
+      updated: '',
+      repoUrl: res.ok ? (res.json?.html_url || `https://github.com/${org}/${site}`) : '',
+      repoGone: !res.ok,
+      liveUrl: `https://main--${site}--${org}.aem.live/`,
+    };
+  }));
+  clones.push(...looked.filter(Boolean));
   return clones.sort((a, b) => String(b.created).localeCompare(String(a.created)));
 }
 
 /**
- * Proves `site` is a CloneIt demo we may delete. Returns { config } (null once the site config is gone).
- * Once the repo is gone only the repo step may run (it then has nothing left to do).
+ * Proves `site` is a CloneIt demo we may delete: its repo, tagged customer-demo, or once that repo is gone (e.g.
+ * deleted by hand) its open row in the demo registry, which only the worker and demo admins write. Returns
+ * { config, repoGone, repoId } (config null once the site config is gone).
  */
 export async function assertClone(site, step, env, { gh, adminFetch }) {
   const org = orgOf(env);
   if (!SITE_RE.test(site || '') || site.length > 50) throw fail('invalid_site_name');
-  if (isProtected(site, env)) throw fail('site_is_protected', 403);
+  if (isProtected(site, env, await loadTemplates(env, adminFetch))) throw fail('site_is_protected', 403);
   const repo = await gh(`/repos/${org}/${site}`);
+  let repoId = null;
   if (repo.status === 404) {
-    if (step === 'repo') return { config: null, repoGone: true };
-    throw fail('not_a_cloneit_demo', 403);
+    // the last steps only finish up: nothing of the demo is read or deleted anymore
+    if (step === 'repo' || step === 'registry') return { config: null, repoGone: true, repoId: null };
+    if (!openDemos(await readRegistry(platformFor({ org, adminFetch }))).has(site)) throw fail('not_a_cloneit_demo', 403);
+  } else {
+    if (!repo.ok) throw fail(`repo_read_failed_${repo.status}`, 502);
+    const topics = await gh(`/repos/${org}/${site}/topics`);
+    if (!(topics.json?.names || []).includes(DEMO_TOPIC)) throw fail('not_a_cloneit_demo', 403);
+    repoId = repo.json?.id || null;
   }
-  if (!repo.ok) throw fail(`repo_read_failed_${repo.status}`, 502);
-  const topics = await gh(`/repos/${org}/${site}/topics`);
-  if (!(topics.json?.names || []).includes(DEMO_TOPIC)) throw fail('not_a_cloneit_demo', 403);
+  const repoGone = repo.status === 404;
   const res = await adminFetch('helix', `/config/${org}/sites/${site}.json`);
-  if (res.status === 404) return { config: null };
+  if (res.status === 404) return { config: null, repoGone, repoId };
   if (!res.ok) throw fail(`site_config_read_failed_${res.status}`, 502);
   const config = await res.json();
   const source = String(config?.content?.source?.url || '').replace(/\/?$/, '/');
@@ -86,7 +129,7 @@ export async function assertClone(site, step, env, { gh, adminFetch }) {
   // a site that shows another folder's content (e.g. the template's) must never be unpublished from here
   if (source !== `https://content.da.live/${org}/${site}/`) throw fail('content_source_not_the_demo_folder', 409);
   if (owner !== org || codeRepo !== site) throw fail('code_not_the_demo_repo', 409);
-  return { config };
+  return { config, repoGone, repoId };
 }
 
 const helixBase = (env, site) => `/${orgOf(env)}/${site}/main`;
@@ -100,6 +143,15 @@ async function startBulk(adminFetch, path, body) {
   if (!res.ok) throw fail(`bulk_job_failed_${res.status}${res.headers.get('x-error') ? `: ${res.headers.get('x-error')}` : ''}`, 502);
   const { job } = await res.json();
   return { topic: job.topic, name: job.name };
+}
+
+/** How many pages the status job found online (preview or live), not counting redirects. */
+async function scannedCount(env, site, job, adminFetch) {
+  const [preview, live] = await Promise.all([
+    scannedPaths(env, site, job, 'preview', adminFetch),
+    scannedPaths(env, site, job, 'publish', adminFetch),
+  ]);
+  return new Set([...preview, ...live]).size;
 }
 
 /** Paths the status job found with a preview (or live) version, skipping redirects from the redirects sheet. */
@@ -135,7 +187,7 @@ export function withoutSiteRows(orgConfig, site) {
   return { config: { ...orgConfig, permissions: { ...sheet, data, total: data.length, limit: data.length } }, removed };
 }
 
-async function removePermissions(env, site, adminFetch, wait) {
+export async function removePermissions(env, site, adminFetch, wait) {
   const path = `/config/${orgOf(env)}/`;
   const read = async () => {
     const res = await adminFetch('da', path);
@@ -175,10 +227,15 @@ async function removeContent(env, site, adminFetch) {
   return { deleted: false, more: true };
 }
 
-/** Runs one delete step for `site`. */
-export async function deleteCloneStep({ site, step, job }, env, { gh, adminFetch }, wait = sleep) {
+/** Runs one delete step for `site`; with `repoId`, only while the repo is still that very repo. */
+export async function deleteCloneStep({
+  site, step, job, repoId: expected, repoGoneAtStart = false,
+}, env, { gh, adminFetch }, wait = sleep, now = Date.now) {
   if (!DELETE_STEPS.includes(step)) throw fail('invalid_step');
-  const { config, repoGone } = await assertClone(site, step, env, { gh, adminFetch });
+  const { config, repoGone, repoId } = await assertClone(site, step, env, { gh, adminFetch });
+  // the delete was allowed for one repo (or for none left): never go on against one that took its name since
+  if (expected && !repoGone && repoId !== expected) throw fail('repo_changed', 409);
+  if (repoGoneAtStart && !repoGone) throw fail('repo_changed', 409);
   const org = orgOf(env);
   // without a site config the site serves nothing: there is nothing left to scan, unpublish or unpreview
   if (['scan', 'unpublish', 'unpreview'].includes(step) && !config) return { step, skipped: 'site_config_gone' };
@@ -187,7 +244,13 @@ export async function deleteCloneStep({ site, step, job }, env, { gh, adminFetch
   }
   if (step === 'unpublish') return { step, ...(await removeBulk(env, site, job, 'live', adminFetch)) };
   if (step === 'unpreview') return { step, ...(await removeBulk(env, site, job, 'preview', adminFetch)) };
-  if (step === 'permissions') return { step, ...(await removePermissions(env, site, adminFetch, wait)) };
+  if (step === 'permissions') {
+    // through the org's queue (OrgConfig) when deployed, so a clone granting someone can't write back these rows
+    const removed = env.ORG_CONFIG
+      ? fromResult(await env.ORG_CONFIG.getByName(orgOf(env)).remove(site))
+      : await removePermissions(env, site, adminFetch, wait);
+    return { step, ...removed };
+  }
   if (step === 'content') return { step, ...(await removeContent(env, site, adminFetch)) };
   if (step === 'site') {
     if (!config) return { step, skipped: 'site_config_gone' };
@@ -195,8 +258,25 @@ export async function deleteCloneStep({ site, step, job }, env, { gh, adminFetch
     if (!res.ok && res.status !== 404) throw fail(`site_config_delete_failed_${res.status}`, 502);
     return { step, deleted: true };
   }
+  if (step === 'registry') {
+    // the registry is a log: the demo's rows stay, dated deleted, so the demo isn't listed anymore
+    // best effort: the demo is gone by now; if this fails its row stays open, so Demo Admin still lists it
+    // ("repo already deleted") and deleting it again finishes this
+    try {
+      const marked = await updateRegistry(platformFor({ org, adminFetch }), (sheet) => markDeleted(sheet, site, new Date(now()).toISOString()), { wait });
+      return { step, marked };
+    } catch (e) {
+      return { step, marked: false, error: e.message };
+    }
+  }
   // step === 'repo'
   if (repoGone) return { step, skipped: 'repo_gone' };
+  // GitHub deletes by name only: look at the id once more right before, to keep the window to one request
+  if (expected) {
+    const current = await gh(`/repos/${org}/${site}`);
+    if (current.status === 404) return { step, skipped: 'repo_gone' };
+    if (current.json?.id !== expected) throw fail('repo_changed', 409);
+  }
   const res = await gh(`/repos/${org}/${site}`, { method: 'DELETE' });
   if (res.status === 403) throw fail(`github_repo_delete_forbidden${res.json?.message ? `: ${res.json.message}` : ''}`, 502);
   if (!res.ok && res.status !== 404) throw fail(`github_repo_delete_failed_${res.status}`, 502);
@@ -211,4 +291,151 @@ export async function jobState({ site, topic, name }, env, { gh, adminFetch }) {
   if (!res.ok) throw fail(`job_read_failed_${res.status}`, 502);
   const j = await res.json();
   return { state: j.state, progress: j.progress || null };
+}
+
+/* ---------- delete job: the steps above in order, with progress for the caller ---------- */
+
+/**
+ * May `email` delete the demo? Its requester as the worker recorded it for this very repo (`owner`; never the
+ * editable GitHub repo description), or a demo admin. Demos without that record: demo admins only.
+ */
+export async function assertMayDelete(owner, email, userToken, env) {
+  if (!owner || owner !== email) await assertDemoAdmin(userToken, env);
+}
+
+// phase → [percent when it starts, what it is doing, next phase]
+const DELETE_PLAN = {
+  scan: [5, 'Finding its pages', 'unpublish'],
+  unpublish: [20, 'Unpublishing its pages', 'unpreview'],
+  unpreview: [45, 'Unpreviewing its pages', 'permissions'],
+  permissions: [70, 'Removing its permissions', 'content'],
+  content: [75, 'Deleting its content in DA', 'site'],
+  site: [90, 'Deleting the site', 'repo'],
+  repo: [95, 'Deleting the GitHub repo', 'registry'],
+  registry: [98, 'Marking it deleted in the demo registry', null],
+};
+const RECENT = 60;
+const pages = (n) => `${n} page${n === 1 ? '' : 's'}`;
+
+export function newDeleteJob({
+  site, email, demoRequester = '', repoId = null, repoGone = false,
+}, now = Date.now()) {
+  const at = new Date(now).toISOString();
+  return {
+    action: 'delete',
+    site,
+    repoId,
+    repoGone,
+    email,
+    demoRequester,
+    status: 'running',
+    phase: 'scan',
+    percent: DELETE_PLAN.scan[0],
+    message: DELETE_PLAN.scan[1],
+    count: '',
+    recent: [],
+    lines: 0,
+    attempts: 0,
+    startedAt: at,
+    updatedAt: at,
+    result: {},
+    waiting: [],
+  };
+}
+
+function addLine(job, line) {
+  job.recent = [...job.recent, line].slice(-RECENT);
+  job.lines = (job.lines || 0) + 1;
+}
+
+/** Ends the current step with `line` and moves on; the last step ends the job. */
+function finishStep(job, line) {
+  addLine(job, line);
+  job.count = '';
+  const nextPhase = DELETE_PLAN[job.phase][2];
+  if (!nextPhase) {
+    Object.assign(job, { status: 'done', percent: 100, message: `${job.site} is deleted` });
+    addLine(job, job.message);
+    delete job.waiting;
+    return null;
+  }
+  job.phase = nextPhase;
+  [job.percent, job.message] = DELETE_PLAN[nextPhase];
+  return 0;
+}
+
+const finalFail = (msg, details) => Object.assign(fail(msg, 502), { final: true, details });
+
+/**
+ * Runs one slice of a delete (mutates the job): one step, or one look at a bulk job it waits for.
+ * Returns the delay before the next slice, or null once the job has ended. Throws when the slice failed.
+ */
+export async function advanceDelete(job, {
+  env, gh, adminFetch, wait = sleep, now = Date.now,
+}) {
+  if (job.status !== 'running') return null;
+  const deps = { gh, adminFetch };
+  const { site, phase } = job;
+  if (!DELETE_PLAN[phase]) throw finalFail(`unknown_phase_${phase}`);
+  job.updatedAt = new Date(now()).toISOString();
+
+  if (job.waiting?.length) {
+    const [w] = job.waiting;
+    const st = await jobState({ site, topic: w.topic, name: w.name }, env, deps);
+    const p = st.progress;
+    if (p) job.count = `${p.processed} / ${p.total}`;
+    if (st.state !== 'stopped') return 2000;
+    // stop before anything is deleted for good while pages may still be online
+    if (p?.failed) throw finalFail(`${phase}_failed`, { failed: p.failed });
+    job.waiting.shift();
+    if (job.waiting.length) return 0;
+    // a status job's progress doesn't count pages: count what it found
+    if (phase === 'scan') return finishStep(job, `Found ${pages(await scannedCount(env, site, job.scanJob, adminFetch))}`);
+    return finishStep(job, job.stepLine);
+  }
+
+  const result = (key, value) => { job.result[key] = value; };
+  if ((phase === 'unpublish' || phase === 'unpreview') && !job.scanJob) {
+    result(`${phase}ed`, 0);
+    return finishStep(job, `Nothing to ${phase}`);
+  }
+  const r = await deleteCloneStep({
+    site, step: phase, job: job.scanJob || '', repoId: job.repoId, repoGoneAtStart: !!job.repoGone,
+  }, env, deps, wait, now);
+  if (phase === 'scan') {
+    if (r.skipped) return finishStep(job, 'The site has no config, so nothing of it is online');
+    job.scanJob = r.job.name;
+    job.waiting = [r.job];
+    return 0;
+  }
+  if (phase === 'unpublish' || phase === 'unpreview') {
+    result(`${phase}ed`, r.skipped ? 0 : r.count);
+    job.stepLine = `${phase === 'unpublish' ? 'Unpublished' : 'Unpreviewed'} ${pages(r.count || 0)}`;
+    job.waiting = r.jobs || [];
+    return job.waiting.length ? 0 : finishStep(job, job.stepLine);
+  }
+  if (phase === 'permissions') {
+    result('permissionsRemoved', r.removed);
+    return finishStep(job, r.removed.length ? `Removed permissions for ${r.removed.join(', ')}` : 'No permissions to remove');
+  }
+  if (phase === 'content') {
+    if (r.more) {
+      job.contentRounds = (job.contentRounds || 0) + 1;
+      if (job.contentRounds > 20) throw finalFail('content_not_deleted');
+      return 0;
+    }
+    result('content', true);
+    return finishStep(job, 'Deleted its content in DA');
+  }
+  if (phase === 'site') {
+    result('site', true);
+    return finishStep(job, r.skipped ? 'The site was already gone' : 'Deleted the site');
+  }
+  if (phase === 'registry') {
+    result('registry', r.error ? { error: r.error } : r.marked);
+    if (r.error) return finishStep(job, `Couldn't mark it deleted in the demo registry (${r.error}): delete it again to finish that`);
+    return finishStep(job, r.marked ? 'Marked it deleted in the demo registry' : 'It had no open row in the demo registry');
+  }
+  result('repo', true);
+  return finishStep(job, r.skipped ? 'The GitHub repo was already gone' : `Deleted the GitHub repo ${orgOf(env)}/${site}`);
 }

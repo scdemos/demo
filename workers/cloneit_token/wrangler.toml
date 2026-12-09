@@ -1,54 +1,70 @@
 name = "demo-cloneit-token"
-main = "index.js"
+main = "worker.js"
 compatibility_date = "2026-02-16"
 account_id = "ac7ee4615628005dc5ba0a22f0aae2a6"
 
 [vars]
 # Match Worker route path: e.g. demo.bbird.live/cloneit/* → PATH_PREFIX = "cloneit". Omit for *.workers.dev only.
 PATH_PREFIX = "cloneit"
-# Origins allowed for POST /cloneprocess and POST / (IMS ping + Admin API forwarding).
-# Include the origin that serves CloneIt (e.g. https://demo.bbird.live if the tool is hosted there).
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live"
-# Origins allowed only with the caller's IMS token (Authorization): never on the LEGACY_COMPAT routes.
-IMS_ONLY_ORIGINS = "https://*--demo-hlx6--scdemos.preview.da.live,https://*--demo-hlx6--scdemos.aem.page,https://*--demo-hlx6--scdemos.aem.live"
+# Origins of the pages that call the worker from a browser (CloneIt, Demo Admin, other apps). Every call also
+# needs the user's IMS token; servers send no Origin.
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com"
 
-# Previous CloneIt page (no token) keeps working until this is set to "false".
-LEGACY_COMPAT = "true"
 # New routes: callers must present their own Adobe IMS token (DA session); only these email domains are allowed.
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
-# IMS client ids whose user tokens are accepted (DA = darkalley).
-IMS_CLIENT_IDS = "darkalley"
-# Standalone lane: template repo; the requesting SC (GitHub username) becomes repo admin.
-TEMPLATE_REPO = "scdemos/demo"
+# IMS client ids whose user tokens are accepted (DA = darkalley, livedemos.adobe.com = live-demo-system, dev and stage livedemos = lds-Copilot).
+IMS_CLIENT_IDS = "darkalley,live-demo-system,lds-Copilot"
+# Templates: the DA sheet scdemos/demo-registry/templates (see README). The requesting SC (GitHub username) becomes repo admin.
 # The demo's GitHub group (team slug): the requester must be in it (people join through the access app,
 # da.live/app/scdemos/demo/tools/access/access), and it gets push on new repos. When unset, scdemos org membership is enough.
 GITHUB_TEAM = "sc-team"
-# Demo Admin (tools/demo-admin) never lists or deletes these sites (the template repo's site is always protected).
+# Demo Admin (tools/demo-admin) never lists or deletes these sites (template sites are always protected).
 PROTECTED_SITES = ""
 CODE_SYNC_INSTALLATION_ID = "180300339"   # AEM Code Sync on scdemos (org settings → GitHub Apps); auto-discovered when unset
-# Helix 6 template: /permissions adds the requester to its author, publish and config_admin roles.
-HLX6_TEMPLATE = "demo-hlx6"
 # Secrets (wrangler secret put …): ADOBE_CLIENT_ID, ADOBE_CLIENT_SECRET, GITHUB_PROVISION_TOKEN
 #   GITHUB_PROVISION_TOKEN: classic PAT of an scdemos org OWNER/bot (scopes: repo, read:org; + admin:org only with GITHUB_TEAM;
 #   authorize for SSO if enforced; + delete_repo for Demo Admin's clone delete). Without it the
 #   standalone lane is disabled and only repoless clones are offered.
+
+# Clone jobs (POST /clones): one CloneJob Durable Object per site name runs the clone and keeps its status.
+# Branch Previews get their own namespace automatically (the binding is repeated under [previews]).
+[[durable_objects.bindings]]
+name = "CLONE_JOB"
+class_name = "CloneJob"
+
+# One OrgConfig Durable Object makes every change to the org's DA permissions sheet one after another.
+[[durable_objects.bindings]]
+name = "ORG_CONFIG"
+class_name = "OrgConfig"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CloneJob"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["OrgConfig"]
 
 # Branch Previews (`wrangler preview`, run by .github/workflows/preview-cloneit-token.yaml) don't inherit [vars]:
 # keep these in sync with [vars]. SITE_PREFIX limits a Preview to ci-* sites. Previews get production's secrets
 # from the Preview base config (wrangler preview base-config secret put …).
 [previews.vars]
 PATH_PREFIX = "cloneit"
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live"
-IMS_ONLY_ORIGINS = "https://*--demo-hlx6--scdemos.preview.da.live,https://*--demo-hlx6--scdemos.aem.page,https://*--demo-hlx6--scdemos.aem.live"
-LEGACY_COMPAT = "true"
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com"
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
-IMS_CLIENT_IDS = "darkalley"
-TEMPLATE_REPO = "scdemos/demo"
+IMS_CLIENT_IDS = "darkalley,live-demo-system,lds-Copilot"
 GITHUB_TEAM = "sc-team"
 PROTECTED_SITES = ""
 CODE_SYNC_INSTALLATION_ID = "180300339"
-HLX6_TEMPLATE = "demo-hlx6"
 SITE_PREFIX = "ci-"
+
+[[previews.durable_objects.bindings]]
+name = "CLONE_JOB"
+class_name = "CloneJob"
+
+[[previews.durable_objects.bindings]]
+name = "ORG_CONFIG"
+class_name = "OrgConfig"
 
 [observability.logs]
 enabled = true

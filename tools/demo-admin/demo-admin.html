@@ -16,37 +16,72 @@
       <p class="admin-status" id="status" role="status">Checking your Adobe sign-in…</p>
 
       <div id="tools" hidden>
-        <p class="admin-meta">Every backup, reset and delete is recorded in the <a href="https://da.live/sheet#/scdemos/demo/.backup/demo-admin-operations" target="_blank" rel="noopener">operations log</a>.</p>
-        <section class="admin-card" aria-labelledby="backup-title">
-          <h2 id="backup-title">Backup</h2>
-          <p>Updates the backup in <code>/demo/.backup</code> to match the demo: copies what's new or changed since the last backup and removes what's gone. Drafts aren't included.</p>
-          <p>Full backup removes the previous backup and copies every folder again. It takes longer, and it's the only way to pick up files DA doesn't list, such as images with more than one dot in their name (except on top-level pages).</p>
-          <p class="admin-meta" id="backup-info"></p>
-          <button type="button" id="backup">Back up now</button>
-          <button type="button" id="backup-full" class="secondary">Full backup</button>
-          <ol class="admin-log" id="backup-log" aria-live="polite" hidden></ol>
+        <p class="admin-meta">Every backup, reset and delete is recorded in the <a href="https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations" target="_blank" rel="noopener">operations log</a>.</p>
+
+        <div class="admin-tabs" role="tablist" aria-label="Demo admin">
+          <button type="button" role="tab" id="tab-templates" aria-controls="panel-templates" aria-selected="true">Template sites</button>
+          <button type="button" role="tab" id="tab-clones" aria-controls="panel-clones" aria-selected="false" tabindex="-1">CloneIt demos <span class="admin-count" id="clones-count"></span></button>
+        </div>
+
+        <section class="admin-panel" role="tabpanel" id="panel-templates" aria-labelledby="tab-templates">
+          <div class="admin-summary">
+            <p class="admin-template" id="template-field" hidden>
+              <label for="template">Template site</label>
+              <select id="template"></select>
+            </p>
+            <p class="admin-meta" id="backup-info"></p>
+            <p class="admin-meta">Backup folder: <code id="backup-folder"></code></p>
+          </div>
+
+          <div class="admin-actions">
+            <section class="admin-card" aria-labelledby="backup-title">
+              <h2 id="backup-title">Backup</h2>
+              <p>Saves the template as it is now, so you can reset it later. Drafts aren't included.</p>
+              <div class="admin-buttons">
+                <button type="button" id="backup">Back up now</button>
+                <button type="button" id="backup-full" class="secondary">Full backup</button>
+              </div>
+              <details>
+                <summary>More about backups</summary>
+                <p>Back up now copies what's new or changed since the last backup and removes what's gone.</p>
+                <p>Full backup removes the previous backup and copies every folder again. It takes longer, and it's the only way to pick up files DA doesn't list, such as images with more than one dot in their name (except on top-level pages).</p>
+              </details>
+              <ol class="admin-log" id="backup-log" aria-live="polite" hidden></ol>
+            </section>
+
+            <section class="admin-card" aria-labelledby="reset-title">
+              <h2 id="reset-title">Reset</h2>
+              <p>Puts the template back to its backup and publishes it again. Drafts stay as they are.</p>
+              <div class="admin-buttons">
+                <button type="button" id="reset" class="danger">Reset to backup</button>
+                <button type="button" id="reset-full" class="secondary">Full reset</button>
+                <button type="button" id="republish" class="secondary">Republish every page</button>
+              </div>
+              <details>
+                <summary>More about resets</summary>
+                <p>Reset to backup restores changed or deleted files and publishes them again, and unpublishes and removes pages added since. Everything else is left alone, so when nothing changed, a reset is done in seconds.</p>
+                <p>Full reset copies every folder of the backup over the template and publishes every page. It takes much longer, and it's the only way to bring back files DA doesn't list, such as images with more than one dot in their name.</p>
+                <p>Republish every page publishes the whole template as it is, for when the live site is out of step with the content, for example after a page was unpublished in Sidekick.</p>
+              </details>
+              <ol class="admin-log" id="reset-log" aria-live="polite" hidden></ol>
+            </section>
+          </div>
         </section>
 
-        <section class="admin-card" aria-labelledby="reset-title">
-          <h2 id="reset-title">Reset the demo</h2>
-          <p>Puts back what changed since the backup: changed or deleted files are restored and published again, and pages added since are unpublished and removed. Everything else is left alone, so when nothing changed, a reset is done in seconds. Drafts stay as they are.</p>
-          <p>Full reset copies every folder of the backup over the demo and publishes every page. It takes much longer, and it's the only way to bring back files DA doesn't list, such as images with more than one dot in their name. Republish every page publishes the whole demo as it is, for when the live site is out of step with the content, for example after a page was unpublished in Sidekick.</p>
-          <button type="button" id="reset" class="danger">Reset to backup</button>
-          <button type="button" id="reset-full" class="secondary">Full reset</button>
-          <button type="button" id="republish" class="secondary">Republish every page</button>
-          <ol class="admin-log" id="reset-log" aria-live="polite" hidden></ol>
-        </section>
-        <section class="admin-card" aria-labelledby="clones-title">
-          <h2 id="clones-title">CloneIt demos</h2>
+        <section class="admin-panel" role="tabpanel" id="panel-clones" aria-labelledby="tab-clones" hidden>
           <p>Deleting a demo unpublishes and unpreviews its pages, removes its permissions and content, then deletes the site and its GitHub repo.</p>
+          <p class="admin-filter">
+            <label for="clones-filter">Find a demo</label>
+            <input type="search" id="clones-filter" class="admin-filter-input" placeholder="Demo name or requester" autocomplete="off" spellcheck="false">
+          </p>
           <p class="admin-meta" id="clones-status" role="status">Loading…</p>
+          <ol class="admin-log" id="clone-log" aria-live="polite" hidden></ol>
           <table class="admin-table" id="clones" hidden>
             <thead>
               <tr><th scope="col">Demo</th><th scope="col">Requested by</th><th scope="col">Created</th><th scope="col"><span class="admin-sr">Actions</span></th></tr>
             </thead>
             <tbody></tbody>
           </table>
-          <ol class="admin-log" id="clone-log" aria-live="polite" hidden></ol>
         </section>
       </div>
 
