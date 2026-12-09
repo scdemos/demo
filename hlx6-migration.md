@@ -257,8 +257,10 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     counted requests/s, a 2 s wait per listing while `x-ratelimit-rate` is at 70% of the limit or more,
     waits out `retry-after` on a readable 429 and 60 s on `Failed to fetch`, gives up after two pauses and
     names the folders it couldn't load.
-  - Clone it ([scdemos/demo#166](https://github.com/scdemos/demo/pull/166)) retries after 2, 5, 10, 30 and
-    60 s, so it outlasts the penalty. The request publish inbox fix starts at most about 8 requests/s per
+  - Clone it ([scdemos/demo#166](https://github.com/scdemos/demo/pull/166)) now copies in the Clone it
+    worker: at most 4 requests/s per site, a 1 s pause once `x-ratelimit-rate` passes 70%, and after a 429
+    the job comes back after `retry-after`. After 3 minutes of refusals the copy stops and the demo is
+    marked incomplete. The request publish inbox fix starts at most about 8 requests/s per
     tab and backs off on fixed timers. EW chat's local `agnthlx6` paces per site and isn't pushed.
   - Snapshot admin ([adobe/da-nx#1114](https://github.com/adobe/da-nx/pull/1114), open, built on
     [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106)): reads fragments straight from the API through the shared
@@ -467,8 +469,10 @@ These bugs exist on main too. They turned up while the Helix 6 fixes were compar
 
 - [ ] **Clone it: site name check**: [#238](https://github.com/scdemos/demo/pull/238) (draft, `cloneck`),
   [bug on main](https://github.com/scdemos/demo/blob/28f0fa3e1c039750141373569ef518521fc9c090/tools/cloneit/cloneit.js#L463-L475).
-  Stop before creating a repo if the AEM site lookup or DA folder lookup fails. Chromium tests
-  with a simulated 503 covered both checks. Keep both checks when resolving the overlap with #166.
+  Fixed on main by [#243](https://github.com/scdemos/demo/pull/243): the worker checks the name before it
+  creates the repo, only an AEM 404 and an empty DA folder count as free, and any other answer stops the
+  clone with `name_check_failed_*`. [#238](https://github.com/scdemos/demo/pull/238) has nothing left to
+  merge and can be closed.
 
 ---
 
@@ -478,31 +482,25 @@ Most of these came with main since Nov 17. They call `admin.da.live` and admin.h
 only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
 - [ ] **Clone it**: [#166](https://github.com/scdemos/demo/pull/166) (open, in review; branch
-  [demo/clonehx6](https://github.com/scdemos/demo/tree/clonehx6)), redone on main's reworked Clone it
-  ([#115](https://github.com/scdemos/demo/pull/115), [#128](https://github.com/scdemos/demo/pull/128),
-  [#129](https://github.com/scdemos/demo/pull/129), [#132](https://github.com/scdemos/demo/pull/132),
-  [#133](https://github.com/scdemos/demo/pull/133)). On main, "Start clone" stays disabled on demo-hlx6
-  because the worker's CORS allowlist only has demo's origins; the PR adds demo-hlx6's, for calls with the
-  user's IMS token only. Opened from demo-hlx6, it clones demo-hlx6 as an experimental Helix 6 demo: it
-  creates the new site's config first, copies through the source bus with the requester's token, previews
-  and publishes through the Helix 6 API and builds the query index. The requester and demo-hlx6's admins get the
-  `admin` site role, `*@adobe.com` gets none, and the requester joins demo-hlx6's `author`, `publish` and
-  `config_admin` roles. Opened from any other site, it
-  still clones demo as on main. On Nov 26 live test clones from the branch with the worker preview
-  published 194 pages and assets and built the query index; the test sites and repos are deleted again.
-  AEM Code Sync writes a default site config (content in DA) 8-18 s after a new repo is added, which
-  replaced ours on the first live run; Clone it now replaces only that default and checks again after the
-  copy. The classic path from demo isn't tested live from the branch yet. Merging changes
-  `workers/cloneit_token/**`, which deploys the production worker. Demo Admin still can't delete a Helix 6
-  clone (it only accepts `content.da.live` sources). The check that a new site name is free is the
-  separate draft [#238](https://github.com/scdemos/demo/pull/238). Current main was merged into
-  `clonehx6` on Nov 28 without changing the worker. Merge #238 first and keep its name-check guards, but
-  leave the post-copy config read separate. The classic preview clone still needs a live test; it writes
-  to the shared permissions sheet and demo registry.
+  [demo/clonehx6](https://github.com/scdemos/demo/tree/clonehx6)). On Dec 10 it was ported onto the worker
+  clone from [#243](https://github.com/scdemos/demo/pull/243): the Helix 6 steps are a second platform, `hlx6`,
+  in `workers/cloneit_token/platform.js`. `POST /clones` picks it when the template's site config has its
+  content in the source bus, so a `demo-hlx6` row in the template sheet (`scdemos/demo-registry/templates`)
+  clones it as a Helix 6 demo, with its repo made from `scdemos/demo`. The row isn't there yet. The requester
+  and the template's admins get the `admin` site role, `*@adobe.com` gets none, and the requester joins the
+  template's `author` and `publish` roles (no `config_admin` any more, like main's DA grants). The worker
+  writes the clone's site config again when AEM Code Sync replaces it with its default, and builds the query
+  index after the publish. A clone of a DA template makes the same calls as on main (compared in tests). The
+  delete refuses Helix 6 demos with `hlx6_delete_unsupported` before it deletes anything
+  ([#204](https://github.com/scdemos/demo/issues/204)), and the worker allows demo-hlx6's origins again.
+  Tested: worker suite, lint, 75 tests outside the repo, and a live copy, preview, publish and index build
+  between two Helix 6 scratch sites. A full clone from the branch needs the template sheet row. Merging
+  changes `workers/cloneit_token/**`, which deploys the production worker.
 
 - [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): backup and reset still
   target legacy demo. The worker refuses to delete a source-bus clone before it deletes anything.
-  [#166](https://github.com/scdemos/demo/pull/166) has not merged. Document manual cleanup before
+  [#166](https://github.com/scdemos/demo/pull/166) has not merged; it names the refusal
+  `hlx6_delete_unsupported`. Document manual cleanup before
   relying on Helix 6 clones.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
@@ -523,12 +521,13 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#240](https://github.com/scdemos/demo/pull/240) (draft, `srchcors`) adds demo-hlx6 origins to the
   content-search worker. Both live preflights lacked the allow-origin header; the updated config
   passed both locally. Search still uses demo's content. Merge and deploy `workers/content_search`
-  manually. [#166](https://github.com/scdemos/demo/pull/166) covers Clone It and keeps the new origins
-  IMS-only. Page Insights stays separate.
+  manually. [#166](https://github.com/scdemos/demo/pull/166) adds demo-hlx6's origins to the Clone It
+  worker, where every route needs an IMS token since [#243](https://github.com/scdemos/demo/pull/243).
+  Page Insights stays separate.
 
 - [ ] **Customer demos** ([#209](https://github.com/scdemos/demo/issues/209)): the provisioning
-  workflow creates code only. The `customer-demo` skill still assumes legacy DA; #166 warns that it
-  has not been tested on Helix 6. Port and test the skill when a customer needs a Helix 6 clone.
+  workflow creates code only. The `customer-demo` skill still assumes legacy DA and
+  hasn't been tested on Helix 6. Port and test the skill when a customer needs a Helix 6 clone.
 
 ---
 
