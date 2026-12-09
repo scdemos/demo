@@ -141,16 +141,24 @@ Removed permissions for /acme/CONFIG, /acme/**
 Deleted its content in DA
 Deleted the site
 Deleted the GitHub repo scdemos/acme
+Marked it deleted in the demo registry
 acme is deleted
 ```
 
-When it's `done`, `result` lists the same: `{ unpublished, unpreviewed, permissionsRemoved, content, site, repo }`.
+When it's `done`, `result` lists the same: `{ unpublished, unpreviewed, permissionsRemoved, content, site, repo, registry }`.
+The demo registry (`demo-registry/demos.json`) is a log: the demo's row stays, dated in a `deleted` column.
+
+Anything already gone (deleted by hand, or by an earlier delete that stopped) is skipped, and the delete goes on
+with the rest: `The site was already gone`, `The GitHub repo was already gone`, and so on. That includes the
+GitHub repo: without it, the demo's row in the registry (not dated `deleted`) shows it's a CloneIt demo, and
+demo admins can delete what's left of it.
 If pages fail to unpublish or unpreview, it stops with `unpublish_failed` or `unpreview_failed` before
 deleting anything for good; deleting again starts over safely. While a delete runs, calling `DELETE` again
 answers `409 delete_in_progress` with the `job`, so the one who started it can pick up following it. The demo's requester can follow a delete a demo admin
 started.
 
-A delete also stops (`repo_changed`) if the demo's GitHub repo is replaced by another one while it runs.
+A delete also stops (`repo_changed`) if the demo's GitHub repo is replaced by another one while it runs, or if a
+repo of that name shows up while a delete that started without one runs.
 
 Errors: `400` `invalid_site_name`; `403` `demo_admins_only` (neither the requester nor a demo admin),
 `site_is_protected` (a template), `not_a_cloneit_demo`; `409` `clone_in_progress`, `delete_in_progress`,

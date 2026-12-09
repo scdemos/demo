@@ -7,6 +7,8 @@
 // It talks to AEM only through deps.platform (platform.js), never with URLs, so it doesn't change when a
 // site moves to Helix 6.
 
+import { updateRegistry } from './registry.js';
+
 const LIST_PER_SLICE = 40; // DA folder listings per slice
 const COPY_PER_SLICE = 48; // files per slice (up to 3 calls each)
 const PARALLEL = 8; // listings or file copies at a time
@@ -21,7 +23,6 @@ export const ALWAYS_SKIPPED = ['drafts', 'demo-docs'];
 export function isSkipped(path, skip = []) {
   return [...ALWAYS_SKIPPED, ...skip].some((s) => path === s || path.startsWith(`${s}/`));
 }
-const REGISTRY = { site: 'demo-registry', path: 'demos.json' };
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // demo-registry holds the admin-only sheets (templates, demos, backups): never a demo
 const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job', 'demo-registry'];
@@ -594,18 +595,9 @@ async function phasePermissions(job, deps) {
 async function phaseRegistry(job, deps) {
   const p = deps.platform;
   try {
-    const current = await p.readContent(REGISTRY.site, REGISTRY.path);
-    let sheet = {
-      total: 0, limit: 0, offset: 0, data: [], ':type': 'sheet',
-    };
-    if (current) {
-      let j = null;
-      try { j = JSON.parse(current); } catch { /* not a sheet */ }
-      if (Array.isArray(j?.data)) sheet = j;
-      else if (Array.isArray(j?.data?.data)) sheet = j.data;
-    }
-    // a retried slice mustn't add the row twice
-    if (!sheet.data.some((row) => row.site === job.site && row.date === job.startedAt)) {
+    await updateRegistry(p, (sheet) => {
+      // a retried slice mustn't add the row twice
+      if (sheet.data.some((row) => row.site === job.site && row.date === job.startedAt)) return false;
       sheet.data.push({
         date: job.startedAt,
         site: job.site,
@@ -614,10 +606,8 @@ async function phaseRegistry(job, deps) {
         requester: job.email,
         repo: `https://github.com/${deps.org}/${job.site}`,
       });
-      sheet.total = sheet.data.length;
-      sheet.limit = sheet.data.length;
-      await p.writeContent(REGISTRY.site, REGISTRY.path, JSON.stringify(sheet));
-    }
+      return true;
+    }, { wait: deps.sleep });
   } catch (e) {
     deps.log?.(`registry: ${e.message}`);
   }

@@ -30,7 +30,7 @@ const repo = (name, extra = {}) => ({
   name, description: `Customer demo: ${name} (requested by ${name}@adobe.com)`, created_at: `2026-11-0${extra.day || 1}T00:00:00Z`, html_url: `https://github.com/scdemos/${name}`,
 });
 function fakes({
-  repos = { acme: ['customer-demo'] }, config = {}, calls = [], deleteStatuses = [204], ghDelete = 204, details,
+  repos = { acme: ['customer-demo'] }, config = {}, calls = [], deleteStatuses = [204], ghDelete = 204, details, registry = null,
 } = {}) {
   const gh = async (path, init = {}) => {
     calls.push(['gh', init.method || 'GET', path]);
@@ -43,6 +43,7 @@ function fakes({
   const statuses = [...deleteStatuses];
   const adminFetch = async (kind, path, init = {}) => {
     if (path === '/source/scdemos/demo-registry/templates.json') return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
+    if (path === '/source/scdemos/demo-registry/demos.json' && registry) return Response.json({ data: registry });
     calls.push([kind, init.method || 'GET', path, init.body, init.headers]);
     if (path.startsWith('/config/scdemos/sites/')) {
       const site = path.split('/').pop().replace('.json', '');
@@ -79,6 +80,43 @@ await rejects('site on other code refused', () => assertClone('acme', 'scan', en
   config: { acme: { code: { owner: 'scdemos', repo: 'demo' }, content: { source: { url: 'https://content.da.live/scdemos/acme' } } } },
 })), 'code_not_the_demo_repo');
 ok('repo step runs once the repo is gone', (await assertClone('gone', 'repo', env, fakes())).repoGone === true);
+
+// a demo whose repo was deleted by hand: the registry still has it, so what's left of it can be deleted
+{ const registry = [
+    { date: '2026-11-02T00:00:00Z', site: 'orphan', requester: 'o@adobe.com' },
+    { date: '2026-11-03T00:00:00Z', site: 'done', requester: 'd@adobe.com', deleted: '2026-11-04T00:00:00Z' },
+    { date: '2026-11-01T00:00:00Z', site: 'acme', requester: 'acme@adobe.com' },
+    { date: '2026-11-01T00:00:00Z', site: 'demo', requester: 'x@adobe.com' },
+  ];
+  const clones = await listClones(env, ...Object.values(fakes({ registry })).slice(0, 2));
+  ok('list adds registry demos without a repo', clones.map((c) => `${c.site}${c.repoGone ? '!' : ''}`).join() === 'newer,orphan!,acme', JSON.stringify(clones));
+  ok('repoless demo keeps its requester', clones.find((c) => c.site === 'orphan').requester === 'o@adobe.com');
+  // a repo search didn't find (it lags, or stops short) isn't gone: it's looked up
+  const late = await listClones(env, ...Object.values(fakes({ registry, repos: { acme: ['customer-demo'], orphan: ['customer-demo'] } })).slice(0, 2));
+  ok('repo missing from search but there is not called gone', late.find((c) => c.site === 'orphan')?.repoGone === false, JSON.stringify(late));
+  const taken = await listClones(env, ...Object.values(fakes({ registry, repos: { acme: ['customer-demo'], orphan: [] } })).slice(0, 2));
+  ok('a repo that took the name, not a demo, is not listed', !taken.some((c) => c.site === 'orphan'), JSON.stringify(taken));
+  const f = fakes({ registry, config: { orphan: goodConfig('orphan') } });
+  const r = await assertClone('orphan', 'scan', env, f);
+  ok('repoless demo in the registry passes', r.repoGone === true && r.repoId === null && r.config !== null);
+  { const f = fakes({ registry });
+    const { adminFetch } = f;
+    f.adminFetch = async (kind, path, init) => (path.endsWith('/demos.json') ? new Response('', { status: 503 }) : adminFetch(kind, path, init));
+    await rejects('registry down: listing fails, not hides demos', () => listClones(env, f.gh, f.adminFetch), 'read_failed');
+    await rejects('registry down: repoless delete fails on it', () => assertClone('orphan', 'scan', env, f), 'read_failed'); }
+  { const f = fakes({ registry });
+    const { adminFetch } = f;
+    f.adminFetch = async (kind, path, init) => (path.endsWith('/demos.json') ? new Response('not JSON') : adminFetch(kind, path, init));
+    await rejects('registry not a sheet: listing fails', () => listClones(env, f.gh, f.adminFetch), 'registry_not_a_sheet');
+    await rejects('registry not a sheet: repoless delete fails on it', () => assertClone('orphan', 'scan', env, f), 'registry_not_a_sheet'); }
+  { const f = fakes({ registry, repos: { acme: ['customer-demo'], orphan: ['customer-demo'] } });
+    const { gh } = f;
+    f.gh = async (path, init) => (path === '/repos/scdemos/orphan/topics' ? { ok: false, status: 503, json: null } : gh(path, init));
+    await rejects('topics lookup down: listing fails, not hides the demo', () => listClones(env, f.gh, f.adminFetch), 'repo_topics_read_failed_503'); }
+  await rejects('repoless demo dated deleted refused', () => assertClone('done', 'scan', env, fakes({ registry })), 'not_a_cloneit_demo');
+  await rejects('repoless demo on the template folder refused', () => assertClone('orphan', 'scan', env, fakes({
+    registry, config: { orphan: { code: { owner: 'scdemos', repo: 'orphan' }, content: { source: { url: 'https://content.da.live/scdemos/demo/' } } } },
+  })), 'content_source_not_the_demo_folder'); }
 
 // permissions: only the site's own rows go
 { const org = {

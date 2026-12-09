@@ -20,14 +20,25 @@ const orgConfig = {
   },
 };
 
-/** GitHub + Admin API + DA for one demo, acme; records what was deleted. */
-function fakes({ failed = 0, contentRounds = 1 } = {}) {
+const registryRow = {
+  date: '2026-12-01T00:00:00.000Z', site: 'acme', template: 'demo', requester: 'sc@adobe.com', repo: 'https://github.com/scdemos/acme',
+};
+
+/**
+ * GitHub + Admin API + DA for one demo, acme; records what was deleted. `gone` starts it with parts already
+ * deleted by hand (repo, site, content); `registry` is its demo registry rows, written only with If-Match.
+ */
+function fakes({
+  failed = 0, contentRounds = 1, gone = [], registry = [registryRow], conflicts = 0,
+} = {}) {
   const deleted = [];
   const repo = { id: 1 };
-  let repoGone = false;
-  let siteGone = false;
+  let repoGone = gone.includes('repo');
+  let siteGone = gone.includes('site');
+  let contentGone = gone.includes('content');
   let org = JSON.stringify(orgConfig);
   let rounds = contentRounds;
+  const reg = { rows: structuredClone(registry), version: 1, conflicts };
   const gh = async (path, init = {}) => {
     if (path === '/repos/scdemos/acme' && init.method === 'DELETE') { repoGone = true; deleted.push('repo'); return { ok: true, status: 204 }; }
     if (repoGone) return { ok: false, status: 404, json: null };
@@ -38,6 +49,17 @@ function fakes({ failed = 0, contentRounds = 1 } = {}) {
   const adminFetch = async (kind, path, init = {}) => {
     if (path === '/source/scdemos/demo-registry/templates.json') return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
     const method = init.method || 'GET';
+    if (path === '/source/scdemos/demo-registry/demos.json') {
+      if (method === 'POST') {
+        // someone else wrote it in between (as many times as asked)
+        if (reg.conflicts > 0) { reg.conflicts -= 1; reg.version += 1; return new Response('', { status: 412 }); }
+        if (init.headers?.['If-Match'] !== `"v${reg.version}"`) return new Response('', { status: 412 });
+        reg.rows = JSON.parse(await init.body.get('data').text()).data;
+        reg.version += 1;
+        return new Response(null, { status: 201 });
+      }
+      return new Response(JSON.stringify({ data: reg.rows, ':type': 'sheet' }), { headers: { ETag: `W/"v${reg.version}"` } });
+    }
     if (path === '/config/scdemos/sites/acme.json') {
       if (method === 'DELETE') { siteGone = true; deleted.push('site'); return new Response(null, { status: 204 }); }
       return siteGone ? new Response('', { status: 404 }) : Response.json(demoConfig);
@@ -47,9 +69,11 @@ function fakes({ failed = 0, contentRounds = 1 } = {}) {
       return new Response(org);
     }
     if (kind === 'da' && path === '/source/scdemos/acme' && method === 'DELETE') {
+      if (contentGone) return new Response(null, { status: 404 });
       rounds -= 1;
       if (rounds > 0) return new Response(null, { status: 206 });
       deleted.push('content');
+      contentGone = true;
       return new Response(null, { status: 204 });
     }
     if (path.endsWith('/status/job-scan/details')) {
@@ -79,7 +103,7 @@ function fakes({ failed = 0, contentRounds = 1 } = {}) {
     return new Response(`unexpected ${method} ${path}`, { status: 599 });
   };
   return {
-    deleted, repo, deps: { env, gh, adminFetch, wait: async () => {}, now: () => 0 },
+    deleted, repo, reg, deps: { env, gh, adminFetch, wait: async () => {}, now: () => 0 },
   };
 }
 
@@ -103,12 +127,83 @@ describe('delete job', () => {
     expect(view).toMatchObject({ action: 'delete', status: 'done', percent: 100, requester: 'admin@adobe.com' });
     expect(deleted).toEqual(['live:/', 'preview:/,/about', 'permissions', 'content', 'site', 'repo']);
     expect(view.result).toEqual({
-      unpublished: 1, unpreviewed: 2, permissionsRemoved: ['/acme/CONFIG', '/acme/**'], content: true, site: true, repo: true,
+      unpublished: 1, unpreviewed: 2, permissionsRemoved: ['/acme/CONFIG', '/acme/**'], content: true, site: true, repo: true, registry: true,
     });
     expect(view.recent).toEqual([
       'Found 2 pages', 'Unpublished 1 page', 'Unpreviewed 2 pages', 'Removed permissions for /acme/CONFIG, /acme/**',
-      'Deleted its content in DA', 'Deleted the site', 'Deleted the GitHub repo scdemos/acme', 'acme is deleted',
+      'Deleted its content in DA', 'Deleted the site', 'Deleted the GitHub repo scdemos/acme',
+      'Marked it deleted in the demo registry', 'acme is deleted',
     ]);
+  });
+
+  it('keeps the registry row as a log, dated deleted, and retries when someone wrote the registry meanwhile', async () => {
+    const { reg, deps } = fakes({ conflicts: 2 });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 }), deps);
+    expect(view.status).toBe('done');
+    expect(reg.rows).toEqual([{ ...registryRow, deleted: '1970-01-01T00:00:00.000Z' }]);
+  });
+
+  it('finishes when the registry is down at the end, and says to delete again to mark it', async () => {
+    const { deleted, deps } = fakes();
+    const { adminFetch } = deps;
+    deps.adminFetch = async (kind, path, init = {}) => (path.endsWith('/demos.json') && (init.method || 'GET') === 'GET'
+      ? new Response('', { status: 503 })
+      : adminFetch(kind, path, init));
+    const job = newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 });
+    // the registry is only read at the last step (the repo is there before it)
+    const view = await runAll(job, deps);
+    expect(view.status).toBe('done');
+    expect(deleted).toContain('repo');
+    expect(view.result.registry).toMatchObject({ error: expect.stringContaining('read_failed') });
+    expect(view.recent.at(-2)).toMatch(/^Couldn't mark it deleted in the demo registry .*delete it again/);
+  });
+
+  it('deletes what is left when the repo was deleted by hand', async () => {
+    const { deleted, reg, deps } = fakes({ gone: ['repo'] });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'admin@adobe.com', repoGone: true }), deps);
+    expect(view.status).toBe('done');
+    expect(deleted).toEqual(['live:/', 'preview:/,/about', 'permissions', 'content', 'site']);
+    expect(view.recent).toContain('The GitHub repo was already gone');
+    expect(reg.rows[0].deleted).toBeTruthy();
+  });
+
+  it('goes on past anything else already gone: repo, site and DA folder, only the permissions left', async () => {
+    const { deleted, deps } = fakes({ gone: ['repo', 'site', 'content'] });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'admin@adobe.com', repoGone: true }), deps);
+    expect(view.status).toBe('done');
+    expect(deleted).toEqual(['permissions']);
+    expect(view.recent).toEqual([
+      'The site has no config, so nothing of it is online', 'Nothing to unpublish', 'Nothing to unpreview',
+      'Removed permissions for /acme/CONFIG, /acme/**', 'Deleted its content in DA', 'The site was already gone',
+      'The GitHub repo was already gone', 'Marked it deleted in the demo registry', 'acme is deleted',
+    ]);
+  });
+
+  it('goes on when only the DA folder was deleted by hand', async () => {
+    const { deleted, deps } = fakes({ gone: ['content'] });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 }), deps);
+    expect(view.status).toBe('done');
+    expect(deleted).toEqual(['live:/', 'preview:/,/about', 'permissions', 'site', 'repo']);
+  });
+
+  it("without its repo, only deletes a site the registry still has as a demo", async () => {
+    const { deleted, deps } = fakes({ gone: ['repo'], registry: [{ ...registryRow, deleted: '2026-12-02T00:00:00.000Z' }] });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'admin@adobe.com', repoGone: true }), deps);
+    expect(view).toMatchObject({ status: 'failed', error: 'not_a_cloneit_demo' });
+    expect(deleted).toEqual([]);
+  });
+
+  it('stops if a repo of that name shows up during a delete that started without one', async () => {
+    const { deleted, deps } = fakes({ gone: ['repo'] });
+    const job = newDeleteJob({ site: 'acme', email: 'admin@adobe.com', repoGone: true });
+    await advanceDelete(job, deps); // scan started
+    const { gh } = deps;
+    deps.gh = async (path, init) => (path === '/repos/scdemos/acme' && !init?.method
+      ? { ok: true, status: 200, json: { id: 5 } }
+      : (path.endsWith('/topics') ? { ok: true, status: 200, json: { names: ['customer-demo'] } } : gh(path, init)));
+    const view = await runAll(job, deps);
+    expect(view).toMatchObject({ status: 'failed', error: 'repo_changed' });
+    expect(deleted).toEqual([]);
   });
 
   it('stops before deleting anything for good when pages fail to unpublish', async () => {
@@ -175,7 +270,9 @@ const routeEnv = () => ({
 });
 
 /** IMS (email per token), GitHub (acme, requested by sc@adobe.com), Admin API, DA (admin per token). */
-function stubNetwork({ emails = {}, admins = [], topics = ['customer-demo'] } = {}) {
+function stubNetwork({
+  emails = {}, admins = [], topics = ['customer-demo'], repoGone = false,
+} = {}) {
   vi.stubGlobal('fetch', async (url, init = {}) => {
     const u = String(url);
     const auth = (init.headers?.Authorization || '').slice(7);
@@ -183,6 +280,8 @@ function stubNetwork({ emails = {}, admins = [], topics = ['customer-demo'] } = 
     if (u.includes('/ims/profile')) return Response.json({ email: emails[auth] || 'sc@adobe.com' });
     if (u.includes('/ims/token')) return Response.json({ access_token: 'tech', expires_in: 3600 });
     if (u.endsWith('/source/scdemos/demo-registry/templates.json')) return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
+    if (u.endsWith('/source/scdemos/demo-registry/demos.json')) return Response.json({ data: [registryRow] });
+    if (repoGone && u.startsWith('https://api.github.com/repos/scdemos/acme')) return new Response('', { status: 404 });
     if (u === 'https://api.github.com/repos/scdemos/acme') return Response.json({ id: 1, description: 'Customer demo: acme (requested by sc@adobe.com)' });
     if (u === 'https://api.github.com/repos/scdemos/acme/topics') return Response.json({ names: topics });
     if (u === 'https://admin.hlx.page/config/scdemos/sites/acme.json') return Response.json(demoConfig);
@@ -242,6 +341,17 @@ describe('DELETE /clones/<site>', () => {
     const e = routeEnv();
     e.CLONE_JOB.owners.acme = { email: 'sc@adobe.com', repoId: 99 }; // recorded for an earlier acme repo
     expect((await call(e, '/clones/acme')).status).toBe(403);
+  });
+
+  it('lets a demo admin delete what is left of a demo whose repo was deleted by hand', async () => {
+    stubNetwork({ repoGone: true, admins: [token(2)], emails: { [token(2)]: 'admin@adobe.com' } });
+    const e = routeEnv();
+    e.CLONE_JOB.owners.acme = { email: 'sc@adobe.com', repoId: 1 };
+    // the requester's record was for the repo that's gone: only a demo admin may clean up now
+    expect((await call(e, '/clones/acme')).status).toBe(403);
+    const res = await call(e, '/clones/acme', { tok: token(2) });
+    expect(res.status).toBe(202);
+    expect(e.CLONE_JOB.jobs.acme).toMatchObject({ action: 'delete', status: 'running' });
   });
 
   it('refuses the template and sites that are not CloneIt demos', async () => {

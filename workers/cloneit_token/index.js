@@ -493,14 +493,15 @@ async function startDelete(site, request, env, user, cors) {
   if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
   if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
   const gh = githubClient(env);
-  const { repoId } = await assertClone(site, 'scan', env, { gh, adminFetch: techFetch(env) });
+  // a demo whose repo is gone (deleted by hand) is deleted too: what's left of it
+  const { repoId, repoGone } = await assertClone(site, 'scan', env, { gh, adminFetch: techFetch(env) });
   const stub = env.CLONE_JOB.getByName(site);
   // the recorded owner counts only for the very repo they created (not a later demo of the same name)
   const owner = await stub.owner();
   const demoRequester = owner && repoId && owner.repoId === repoId ? owner.email : '';
   await assertMayDelete(demoRequester, user.email, request.headers.get('Authorization').slice(7).trim(), env);
   const { conflict, job } = await stub.startDelete({
-    site, email: user.email, demoRequester, repoId,
+    site, email: user.email, demoRequester, repoId, repoGone: !!repoGone,
   });
   if (conflict) {
     return workerErr(cors, `${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409, maySee(job, user.email) ? { job } : {});
