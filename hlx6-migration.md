@@ -362,9 +362,10 @@ along the way" below.
   [#866](https://github.com/adobe/da-nx/pull/866) has no merge order with this change.
   It waits out the source bus rate limit (60 s pause after a 429 or a network error, one pacer per site)
   and says the site is busy after 3 minutes instead of "Site not found".
-  Next: [adobe/da-nx#1104](https://github.com/adobe/da-nx/pull/1104) merged on Dec 8 and changes the same
-  files, so `mlhlx6` needs main merged in (conflicts in three files). Its new source `HEAD` and worker
-  folder list go through admin.da.live and need this PR's source helpers on Helix 6 sites.
+  It has main merged in with [#1104](https://github.com/adobe/da-nx/pull/1104), whose source `HEAD` and
+  worker folder list now use this PR's source helpers on Helix 6 sites. Open: the name check from
+  [#1104](https://github.com/adobe/da-nx/pull/1104) would remove Helix 6 upload names once the media log
+  records them, since uploads are in the media bus.
 
 - [ ] **Request publish**: [worker #42](https://github.com/cloudadoption/publish-requests-worker/pull/42)
   and [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75) (drafts). The worker reads rules
