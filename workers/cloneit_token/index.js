@@ -1,6 +1,6 @@
 // CloneIt / Demo Creator worker.
 //   POST /whoami        → verified caller { email, standalone }
-//   POST /clones        → start a clone { site, githubUser, customerSite, publish } (runs in CloneJob, clone.js); 202 + status
+//   POST /clones        → start a clone { site, githubUser, customerSite, template, preview, publish } (runs in CloneJob, clone.js); 202 + status
 //   GET  /clones/<site> → status of the caller's clone or delete: phase, percent, recent lines, then result or error
 //   DELETE /clones/<site> → the demo's requester or a demo admin deletes a CloneIt demo (CloneJob, admin.js); 202 + status
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
@@ -429,9 +429,13 @@ async function startClone(request, env, user, cors) {
   if (nameError) return workerErr(cors, nameError, 400);
   if (!GH_USER_RE.test(githubUser)) return workerErr(cors, 'github_user_required', 400);
   if (customerRaw && !customerSite) return workerErr(cors, 'invalid_customer_site', 400);
-  // optional: false skips preview and publish (faster; the caller publishes result.contentPaths itself)
+  // optional, both true by default: preview: false skips preview and publish (the caller does it later with
+  // result.contentPaths), publish: false previews only. Publishing needs the preview.
+  if (body.preview !== undefined && typeof body.preview !== 'boolean') return workerErr(cors, 'invalid_preview', 400);
   if (body.publish !== undefined && typeof body.publish !== 'boolean') return workerErr(cors, 'invalid_publish', 400);
-  const publish = body.publish !== false;
+  const preview = body.preview !== false;
+  if (!preview && body.publish === true) return workerErr(cors, 'publish_needs_preview', 400);
+  const publish = preview && body.publish !== false;
 
   const stub = env.CLONE_JOB.getByName(site);
   const previous = await stub.status();
@@ -469,7 +473,7 @@ async function startClone(request, env, user, cors) {
   }
 
   const { conflict, job } = await stub.start({
-    site, githubUser, customerSite, email: user.email, publish, template, skip,
+    site, githubUser, customerSite, email: user.email, preview, publish, template, skip,
   });
   if (conflict) return inProgress(job);
   console.log(JSON.stringify({ clone: site, requester: user.email, started: true }));

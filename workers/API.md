@@ -85,13 +85,17 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
   new repo `scdemos/<site>`.
 - `template` (optional): the `site` of a template from the list above. Leave it out for the first one.
 - `customerSite` (optional): the customer's website, shown in CloneIt's AI prompt.
-- `publish` (optional, default `true`): `false` skips the bulk preview and publish, the slowest step. The demo
-  then ends with `result.publish` `{ "skipped": true }`, and the app previews and publishes `result.contentPaths`
-  itself when it needs to (the demo's pages, plus the redirects sheet's source paths, so redirects work on preview).
+- `preview` (optional, default `true`): preview every copied page and asset (`aem.page`). `false` skips the bulk
+  preview and the publish, the slowest step. The demo then ends with `result.publish` `{ "skipped": true }`, and
+  the app previews and publishes `result.contentPaths` itself when it needs to (the demo's pages, plus the
+  redirects sheet's source paths, so redirects work on preview).
+- `publish` (optional, default `true`): publish what was previewed (`aem.live`). `false` previews only; the demo
+  ends with `result.publish` `{ previewed, published: 0, failed, publishSkipped: true }`. Publishing needs the
+  preview, so `"preview": false` with `"publish": true` is refused (`publish_needs_preview`).
 
-Answers `202` with the job's status (below), which names its `template` and the template paths it `skip`s. Errors: `400` `invalid_site_name`,
+Answers `202` with the job's status (below), which names its `template`, the template paths it `skip`s, and whether it will `preview` and `publish`. Errors: `400` `invalid_site_name`,
 `site_name_is_template` (any template's name), `unknown_template`,
-`site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_publish`; `403`
+`site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_preview`, `invalid_publish`, `publish_needs_preview`; `403`
 `github_user_not_in_team_<team>` with `signUpUrl`, the access page where they join (or use step 1); `409`
 `site_exists`, `da_folder_exists`, `clone_in_progress` or `delete_in_progress` (with `job` when it's yours);
 `503` `templates_not_configured` (no template sheet, or no rows in it).
@@ -114,7 +118,8 @@ Poll every few seconds while `status` is `running`:
 `status` ends as:
 
 - `done`, with `result`. For a create: `previewUrl`, `liveUrl`, `daUrl`, `repoUrl`, `codeSynced`, `daConfigCopied`,
-  `queryIndex`, `publish` (`{ previewed, published, failed }`, `{ skipped: true }` or `{ error }`), `copyFailed`,
+  `queryIndex`, `publish` (`{ previewed, published, failed }`, with `publishSkipped: true` when only previewed;
+  `{ skipped: true }`; or `{ error }`), `copyFailed`,
   `permissions`, `contentPaths`. For a delete: see below.
 - `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `repo_owned_by_someone_else`,
   `unpublish_failed`) and `details`.
