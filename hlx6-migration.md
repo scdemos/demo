@@ -331,7 +331,7 @@ from both are pushed. When the Helix 6 check fails, the apps use the legacy stor
 main has too are not in these branches. Each is its own small branch and PR, listed under "Fixes found
 along the way" below.
 
-- [ ] **Quick edit**: [da-nx#1080](https://github.com/adobe/da-nx/pull/1080) (draft, `qehlx6`).
+- [ ] **Quick edit**: [da-nx#1080](https://github.com/adobe/da-nx/pull/1080) (open, in review, `qehlx6`).
   The portal opens Helix 6 pages through the source bus and uses legacy DA if the upgrade check fails.
   Overlaps with [#896](https://github.com/adobe/da-nx/pull/896), [#992](https://github.com/adobe/da-nx/pull/992)
   and [#1073](https://github.com/adobe/da-nx/pull/1073). In the combined code, make
@@ -339,9 +339,10 @@ along the way" below.
 
 - [ ] **Translations and rollouts**: [da-nx#1082](https://github.com/adobe/da-nx/pull/1082) (draft, `lochlx6`).
   The translation app, the editor's Rollout panel and the GLaaS image picker use the source bus on Helix 6,
-  translated images go to the media bus, and none of them calls admin.da.live for the site. Open: the GLaaS
-  naming rule disables every Helix 6 image (`media_<hash>` names). Checked the site ping, active folder and
-  config on demo-hlx6. When combining
+  translated images go to the media bus, and none of them calls admin.da.live for the site. The image picker
+  now accepts the `media_<hash>` names of Helix 6 images, and GLaaS gets them under that name (not yet sent
+  through GLaaS end to end). The GLaaS step keeps the `./media_` refs of translated pages. Checked the site
+  ping, active folder and config on demo-hlx6. When combining
   with [#1076](https://github.com/adobe/da-nx/pull/1076), have its failing-read test match `translate.json`,
   not the ping. Keep the response checks from [#1077](https://github.com/adobe/da-nx/pull/1077) and
   [#1079](https://github.com/adobe/da-nx/pull/1079). It has main merged in, so legacy sites keep the
