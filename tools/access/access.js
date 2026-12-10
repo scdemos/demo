@@ -111,29 +111,48 @@ function showResult(r) {
   $('result').hidden = false;
 }
 
-/** Partners: read on the live templates, then on to CloneIt. */
+// where a partner goes next: the site, the demo hub, and CloneIt
+const DEMO_SITE = 'https://demo.bbird.live';
+const DEMO_HUB = 'https://demo.bbird.live/demo';
+
+function button(href, text, primary = false) {
+  const a = link(href, text);
+  a.className = `access-button${primary ? ' primary' : ''}`;
+  if (!primary) {
+    a.target = '_blank';
+    a.rel = 'noopener';
+  }
+  return a;
+}
+
+/** Partners: read on the live templates (in the background), then three places to go. */
 async function showPartner(email) {
   $('adobe-intro').hidden = true;
+  $('start').hidden = true;
   $('partner-who').textContent = email;
-  const gets = $('partner-gets');
+  $('partner-actions').replaceChildren(
+    button(DEMO_SITE, 'Explore Demo'),
+    button(DEMO_HUB, 'Demo Hub'),
+    button(CLONEIT_APP, 'Clone It', true),
+  );
   const next = $('partner-next');
+  const note = document.createElement('p');
   try {
     const { templates } = await post('browse', {}, CLONEIT);
-    templates.forEach((t) => {
-      const item = li('Read ');
-      item.append(link(`https://da.live/#/scdemos/${t}`, `the ${t} site`), ' in Experience Workspace: every page, sheet and its config, to see how it\'s built.');
-      gets.append(item);
-    });
-    if (!templates.length) gets.append(li(`No demo site is open to partners yet: ${PARTNER_HELP}`, false));
+    if (templates.length) {
+      note.append('Curious how it\'s built? You can read ');
+      templates.forEach((t, i) => {
+        if (i) note.append(i === templates.length - 1 ? ' and ' : ', ');
+        note.append(link(`https://da.live/#/scdemos/${t}`, `the ${t} site`));
+      });
+      note.append(' in Experience Workspace. If it asks which account to use, pick the one you signed in with here.');
+    } else {
+      note.textContent = `No demo site is open to partners yet: ${PARTNER_HELP}`;
+    }
   } catch (e) {
-    gets.append(li(`Reading the demo site: not set up (${say(e.message)})`, false));
+    note.textContent = `Reading the demo site isn't set up yet (${say(e.message)}).`;
   }
-  const clone = li('Make your own demo: ');
-  clone.append(link(CLONEIT_APP, 'open CloneIt'), '. A GitHub account is optional; add one there to work on the code too.');
-  gets.append(clone);
-  const p = document.createElement('p');
-  p.textContent = 'Experience Workspace may ask which account to use: pick the one you signed in with here.';
-  next.replaceChildren(p);
+  next.replaceChildren(note);
   setStatus('');
   $('partner').hidden = false;
 }
