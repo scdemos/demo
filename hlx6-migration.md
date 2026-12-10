@@ -544,8 +544,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
 - [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): works per template since
   [#249](https://github.com/scdemos/demo/pull/249). With `?templates=test` it lists demo-hlx6, but backup and
-  reset go through admin.da.live, whose Helix 6 forwarding answers copy and delete with 410 (from its code,
-  not tried): don't use them on demo-hlx6. On main the worker refuses to delete a source-bus clone.
+  reset go through admin.da.live, whose Helix 6 forwarding answers copy and delete with 410 (tried Dec 10 on
+  demo-hlx6): a backup or reset there fails at its first copy and changes nothing. On main the worker refuses to delete a source-bus clone.
   [#166](https://github.com/scdemos/demo/pull/166) adds a Helix 6 delete (Dec 10): it removes the redirects and
   metadata sheets one by one, unpublishes and unpreviews everything under `/` in bulk, moves the Source Bus
   content to the trash and empties it, then deletes the site, repo and registry row as before. Versions,
@@ -556,7 +556,13 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   ([adobe/helix-api-service#628](https://github.com/adobe/helix-api-service/issues/628), fix in
   [adobe/helix-api-service#629](https://github.com/adobe/helix-api-service/pull/629)). On the branch's worker Preview it deleted `ci-hlx6-1210`
   in about a minute, and 65 paths answer 404 on aem.page and aem.live. Once
-  [#166](https://github.com/scdemos/demo/pull/166) merges, backup and reset are what's left here.
+  [#166](https://github.com/scdemos/demo/pull/166) merges, backup and reset are what's left here. Plan (Dec 10):
+  build backup and reset for Helix 6 sites through the source bus, with the backup on a Helix 6 site.
+
+- [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): with a
+  caution that it's a Helix 6 demo and not every tool works there yet. Needs
+  [#166](https://github.com/scdemos/demo/pull/166) merged, the caution in Clone it, and the template row moved
+  from `test` to the status everyone sees. Demo Admin backup and reset don't block it.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
