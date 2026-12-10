@@ -321,6 +321,17 @@ describe('clone job', () => {
     expect(previewed).toEqual(['/redirects.json', '/en/', '/', '/access']);
   });
 
+  it('counts a redirect source that previews as 404 as failed: its redirect is not in place', async () => {
+    const tree = { '': [file('redirects.json', 'redirects.json'), folder('en')], en: [file('index.html', 'en/index.html')] };
+    const sheet = { total: 1, data: [{ source: '/access', destination: 'https://da.live/x' }] };
+    const admin = fakeAdmin({
+      tree, aemSites: { demo: BASE_CONFIG }, sources: { 'demo/redirects.json': JSON.stringify(sheet) }, bulk: { status: (route, p) => (p === '/access' ? 404 : 200) },
+    });
+    const { job } = await runJob(start(), deps(admin));
+    expect(job.status).toBe('done');
+    expect(job.result.publish.failed).toEqual(['preview /access (404)']);
+  });
+
   it('works in small slices and keeps going after a failed file', async () => {
     const many = Array.from({ length: 45 }, (_, i) => file(`p${i}.png`, `p${i}.png`));
     const admin = fakeAdmin({ tree: { '': many }, aemSites: { demo: BASE_CONFIG }, bulk: { copyFails: ['p3.png'] } });
