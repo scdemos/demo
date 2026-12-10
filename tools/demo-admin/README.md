@@ -17,7 +17,7 @@ the same thing again for test templates and for deleting someone else's demo.
 
 - **Template sites**: pick a template, then **Backup** (an incremental copy of its DA content, including the `.da` folder but not the
   top-level `drafts` folder) or **Reset** (puts that content back to its last backup; `drafts` is left as it is). Backups are kept in
-  `scdemos/demo-registry/backup/<template>`.
+  `scdemos/demo-registry/backup/<template>`. See [Helix 6 templates](#helix-6-templates) for templates whose content is in the Source Bus.
 - **CloneIt demos**: every CloneIt demo, found as the scdemos GitHub repos tagged `customer-demo` (template
   sites are never listed), with a filter by name or requester. **Delete** unpublishes and unpreviews the demo's pages, removes its DA permission rows and content,
   then deletes its site config and GitHub repo. You type the demo's name to confirm. Whatever was already deleted by
@@ -27,6 +27,23 @@ the same thing again for test templates and for deleting someone else's demo.
 When a backup, reset or delete finishes, Demo Admin adds it to the
 [operations log](https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations). Keep the tab open until
 then: a delete goes on in the worker if you close it, but isn't logged.
+
+## Helix 6 templates
+
+When the Admin API's ping says a template is on Helix 6 (header `x-api-upgrade-available`), Demo Admin uses the
+[Helix 6 API](https://www.aem.live/docs/api.html) instead of DA and the Admin API:
+
+- The backup is in the Helix 6 site `scdemos/demo-backup`, folder `<template>`. Only demo admins have a role there.
+- The Source Bus can't copy to another site, so Demo Admin reads each file and writes it as it is (`PUT`). Pages
+  keep their `./media_` images, which stay in the template's media bus, so they show again after a reset. A page
+  with an image linked by its full address can't be written that way, and the backup stops at that page.
+- The Helix 6 API allows 10 calls a second per site, preflights included. Demo Admin makes at most 5 a second per
+  site, so the first backup of demo-hlx6 (about 340 files) takes a few minutes, and later ones copy only what changed.
+- Deleted files go to the site's `.trash`, which backup and reset leave alone.
+- A Helix 6 publish doesn't update the query index, so reset and **Republish every page** update it for the pages
+  they published.
+- There's no full backup or full reset: they exist for files DA leaves out of its listings, and the Source Bus lists
+  every file.
 
 ## Testing a new template
 
