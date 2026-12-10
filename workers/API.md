@@ -173,6 +173,9 @@ Marked it deleted in the demo registry
 acme is deleted
 ```
 
+A Helix 6 demo starts with `No scan needed on Helix 6` instead of `Found …`, and its content line is
+`Deleted its content in the Source Bus`.
+
 When it's `done`, `result` lists the same: `{ unpublished, unpreviewed, permissionsRemoved, content, site, repo, registry }`.
 The demo registry (`demo-registry/demos.json`) is a log: the demo's row stays, dated in a `deleted` column.
 
@@ -181,7 +184,8 @@ with the rest: `The site was already gone`, `The GitHub repo was already gone`, 
 GitHub repo: without it, the demo's row in the registry (not dated `deleted`) shows it's a CloneIt demo, and
 demo admins can delete what's left of it.
 If pages fail to unpublish or unpreview, it stops with `unpublish_failed` or `unpreview_failed` before
-deleting anything for good; deleting again starts over safely. While a delete runs, calling `DELETE` again
+deleting anything for good; deleting again starts over safely. When the Helix 6 API refuses requests (429) or
+fails for now (5xx), the delete waits and tries again, and stops with `rate_limited` after 3 minutes of that. While a delete runs, calling `DELETE` again
 answers `409 delete_in_progress` with the `job`, so the one who started it can pick up following it. The demo's requester can follow a delete a demo admin
 started.
 
@@ -191,7 +195,7 @@ repo of that name shows up while a delete that started without one runs.
 Errors: `400` `invalid_site_name`; `403` `demo_admins_only` (neither the requester nor a demo admin),
 `site_is_protected` (a template), `not_a_cloneit_demo`; `409` `clone_in_progress`, `delete_in_progress`,
 `content_source_not_the_demo_folder`, `code_not_the_demo_repo` (sites not set up like a CloneIt demo are
-never deleted), `hlx6_delete_unsupported` (Helix 6 demos can't be deleted yet).
+never deleted).
 
 ## 5. List your demos
 

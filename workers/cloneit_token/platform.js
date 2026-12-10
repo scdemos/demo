@@ -23,7 +23,9 @@
 //   contentBase(site)                → absolute URL prefix authored links to the site's content use (sync)
 //   editorUrl(site)                  → where authors edit the site (sync)
 // hlx6 only: buildIndex(site) builds the query index (a Helix 6 bulk publish updates only the sitemap);
-// listsHiddenFolders: its listings have the dot folders, which DA hides
+// listsHiddenFolders: its listings have the dot folders, which DA hides. For deleting a demo (admin.js):
+//   removeAll(site, topic, sheets)   → { job: { topic, name }, sheets: how many it removed }; topic is preview or publish
+//   removeContent(site)              → { deleted: true }, or { more: true } while files are left
 
 async function failText(res) {
   const text = await res.text().catch(() => '');
@@ -328,6 +330,7 @@ export function hlx6({
       return {
         done: d.state === 'stopped',
         processed: d.progress?.processed ?? null,
+        total: d.progress?.total ?? null,
         resources: (d.data?.resources || []).map((x) => ({ path: x.path, status: x.status })),
       };
     },
@@ -338,6 +341,46 @@ export function hlx6({
         headers: { 'Content-Type': 'application/json' },
       });
       if (!res.ok) throw new Error(`index: ${res.status} ${res.headers.get('x-error') || ''}`.trim());
+    },
+
+    // A bulk remove of /* removes everything in the preview or live partition except the redirects and metadata
+    // sheets: those are removed one by one first, which on preview also removes the redirects the sheet made
+    async removeAll(site, topic, sheets) {
+      const route = topic === 'publish' ? 'live' : 'preview';
+      let removed = 0;
+      for (const sheet of sheets) {
+        const res = await api(site, `${route}${sheet}`, { method: 'DELETE' });
+        if (res.ok) removed += 1;
+        else if (res.status !== 404) throw await failed(`${route}_delete_failed ${sheet}`, res);
+      }
+      const res = await api(site, `${route}/`, {
+        method: 'POST',
+        body: JSON.stringify({ paths: ['/*'], delete: true, forceAsync: true }),
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) throw await failed(`${route}_remove_failed`, res);
+      const { job } = await res.json();
+      if (!job?.name) throw new Error(`${route}: no job`);
+      return { job: { topic: job.topic, name: job.name }, sheets: removed };
+    },
+    // Deleting a file or folder moves it to /.trash (with a version of each file); deleting /.trash/ empties it
+    async removeContent(site) {
+      const names = async () => {
+        const res = await api(site, 'source/');
+        if (res.status === 404) return [];
+        if (!res.ok) throw await failed('list_failed /', res);
+        const entries = await res.json();
+        return (Array.isArray(entries) ? entries : []).map((e) => (e['content-type'] === 'application/folder'
+          ? `${String(e.name).replace(/\/$/, '')}/`
+          : String(e.name)));
+      };
+      for (const name of (await names()).filter((n) => n !== '.trash/')) {
+        const res = await api(site, `source/${name}`, { method: 'DELETE' });
+        if (!res.ok && res.status !== 404) throw await failed(`content_delete_failed ${name}`, res);
+      }
+      const trash = await api(site, 'source/.trash/', { method: 'DELETE' });
+      if (!trash.ok && trash.status !== 404) throw await failed('content_delete_failed .trash/', trash);
+      return (await names()).length ? { deleted: false, more: true } : { deleted: true };
     },
 
     contentSource: (site) => ({ type: 'sourcebus', url: `${API_ROOT}/${org}/sites/${site}/source` }),

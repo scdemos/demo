@@ -404,9 +404,11 @@ describe('hlx6 platform', () => {
     expect(name).toBe('preview/job-1');
     expect(aem.calls).toEqual(['api POST /scdemos/sites/acme/preview/']);
     expect(aem.jobs['job-1'].body).toEqual({ paths: ['/', '/en/'], forceUpdate: true, forceAsync: true });
-    expect(await p.bulkJob('acme', 'preview', name)).toEqual({ done: false, processed: 0, resources: [] });
     expect(await p.bulkJob('acme', 'preview', name)).toEqual({
-      done: true, processed: 2, resources: [{ path: '/', status: 200 }, { path: '/en/', status: 200 }],
+      done: false, processed: 0, total: 2, resources: [],
+    });
+    expect(await p.bulkJob('acme', 'preview', name)).toEqual({
+      done: true, processed: 2, total: 2, resources: [{ path: '/', status: 200 }, { path: '/en/', status: 200 }],
     });
     expect(aem.calls.at(-1)).toBe('api GET /scdemos/sites/acme/jobs/preview/job-1/details');
     // a publish job reports its own topic

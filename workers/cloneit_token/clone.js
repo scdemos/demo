@@ -452,8 +452,11 @@ async function phaseCopy(job, deps) {
   const paths = daPathsToApiPaths(copy.copied);
   // the redirects sheet's sources too: AEM applies a redirect on preview only once its source was previewed
   if (copy.copied.includes('redirects.json')) {
-    const sources = redirectSources(await deps.platform.readContent(job.site, 'redirects.json').catch(() => null));
-    paths.push(...sources.filter((p) => !paths.includes(p)));
+    const sources = redirectSources(await deps.platform.readContent(job.site, 'redirects.json').catch(() => null))
+      .filter((p) => !paths.includes(p));
+    paths.push(...sources);
+    // Helix 6 previews a source without a page as 404, though the redirect works: not a failure
+    job.redirectSources = sources;
   }
   job.result.contentPaths = paths;
   delete job.copy;
@@ -645,8 +648,9 @@ async function phasePublish(job, deps) {
         return 2000;
       }
       const { resources } = d;
+      const redirectOnly = (x) => x.status === 404 && job.redirectSources?.includes(x.path);
       pub.preview.ok.push(...resources.filter((x) => x.status === 200).map((x) => x.path));
-      pub.preview.failed.push(...resources.filter((x) => x.status !== 200).map((x) => ({ path: x.path, status: x.status })));
+      pub.preview.failed.push(...resources.filter((x) => x.status !== 200 && !redirectOnly(x)).map((x) => ({ path: x.path, status: x.status })));
       pub.job = null;
       pub.chunk += 1;
       if (pub.chunk * BULK_CHUNK >= pub.paths.length) {
@@ -755,16 +759,23 @@ export async function advance(job, deps) {
     delay = await run(job, deps);
     delete job.waited;
   } catch (e) {
-    // AEM refuses requests (rate limit) or fails for now (an error with retryAfter): the slice ends and runs
-    // again after the wait, for a few minutes at most
-    if (e.retryAfter == null) throw e;
-    if (waitedOut(job, e)) throw codeError('rate_limited', 503, { final: true });
-    delay = waitFor(e, job.waited);
-    job.waited = (job.waited || 0) + delay;
-    busy(job, delay);
+    delay = retryLater(job, e);
   }
   job.updatedAt = new Date(deps.now()).toISOString();
   return job.status === 'running' ? delay : null;
+}
+
+/**
+ * AEM refuses requests (rate limit) or fails for now (an error with retryAfter): the slice of a clone or delete
+ * ends and runs again after the wait this returns, for a few minutes at most. Any other error is thrown again.
+ */
+export function retryLater(job, e) {
+  if (e.retryAfter == null) throw e;
+  if (waitedOut(job, e)) throw codeError('rate_limited', 503, { final: true });
+  const delay = waitFor(e, job.waited);
+  job.waited = (job.waited || 0) + delay;
+  busy(job, delay);
+  return delay;
 }
 
 /**

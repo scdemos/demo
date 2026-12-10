@@ -340,6 +340,8 @@ describe('delete job', () => {
     await advanceDelete(job, deps); // no scan on Helix 6
     expect(await advanceDelete(job, deps)).toBe(60000);
     expect(job.recent.at(-1)).toBe('AEM is busy: waiting 60s');
+    await advanceDelete(job, deps);
+    expect(job.message).toBe('Unpublishing its pages');
     const view = await runAll(job, deps);
     expect(view.status).toBe('done');
     expect(deleted).toContain('live:/redirects.json');

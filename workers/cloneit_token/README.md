@@ -48,7 +48,14 @@ A template whose content is in the Helix 6 Source Bus (`demo-hlx6`) makes Helix 
 Bus site and a repo made from the one the template's site config names (`scdemos/demo`, so step 1 is that repo).
 The site config's roles decide who edits: the requester and the template's admins are the demo's admins, and the
 requester joins the template's `author` and `publish` roles. The template's editor config (`editor.da` in its site
-config) comes along, the pages its content overlay makes don't. Demo Admin can't delete Helix 6 demos yet.
+config) comes along, the pages its content overlay makes don't.
+
+Demo Admin deletes Helix 6 demos too. The Helix 6 API's bulk jobs unpublish and unpreview everything under `/`, so
+there's no scan. They leave out the redirects and metadata sheets, which the delete removes one by one first. The
+Source Bus content goes to its trash, and then the trash is emptied. Some things stay, none of them served once
+the site config is gone: the versions the Source Bus keeps of each deleted file, the images in the media bus, the
+redirects on live (unpublishing the sheet doesn't remove them on Helix 6), and the requester's place in the
+template's `author` and `publish` roles.
 
 ## How a job runs
 
