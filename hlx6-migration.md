@@ -245,19 +245,19 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   `cache: 'no-store'` (Chrome then skips its preflight cache). Calls without `Authorization` and repeated
   calls to a URL whose preflight Chrome cached (up to 2 h) see the 429. Preflights count against the
   10/s. Since later on Dec 8 every direct API response exposes `x-ratelimit-limit` and `x-ratelimit-rate`.
-  Tested Dec 3 and Dec 8. [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (open).
-  Proposed: Fastly answers OPTIONS with a synthetic 204 during the penalty, apps wait for `retry-after` on
-  a 429. App fixes on Helix 6 sites:
+  Tested Dec 3 and Dec 8. [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (closed Dec
+  10 by the content search fix). Proposed: Fastly answers OPTIONS with a synthetic 204 during the
+  penalty, apps wait for `retry-after` on a 429. App fixes on Helix 6 sites:
   - Media library ([adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944)): one pacer per site at 4
     counted requests/s, a 60 s pause on a readable 429 or `Failed to fetch`, "This site is busy" after 3
     minutes.
   - Translations ([adobe/da-nx#1082](https://github.com/adobe/da-nx/pull/1082), draft) and content search
-    ([adobe/da-live#1849](https://github.com/adobe/da-live/pull/1849)) use the shared site limiter from
-    [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106) (merged Dec 9): at most 5 counted
-    requests/s, a wait of at least 1 s before the next call once `x-ratelimit-rate` reaches 70% of
-    `x-ratelimit-limit`, and a pause for `retry-after` on a 429. Content search, replace, browse list and
-    delete count tell the author the site is busy and, after 3 attempts, that the results are incomplete.
-    Content search and replace now call the API directly, not through admin.da.live.
+    ([adobe/da-live#1849](https://github.com/adobe/da-live/pull/1849), merged Dec 10) use the shared site
+    limiter from [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106) (merged Dec 9): at most 5
+    counted requests/s, a wait of at least 1 s before the next call once `x-ratelimit-rate` reaches 70%
+    of `x-ratelimit-limit`, and a pause for `retry-after` on a 429. Content search, replace, browse list
+    and delete count tell the author the site is busy and, after 3 attempts, that the results are
+    incomplete. Content search and replace now call the API directly, not through admin.da.live.
   - Fragment picker ([adobe-rnd/aem-apps#79](https://github.com/adobe-rnd/aem-apps/pull/79), open): 6
     counted requests/s, a 2 s wait per listing while `x-ratelimit-rate` is at 70% of the limit or more,
     waits out `retry-after` on a readable 429 and 60 s on `Failed to fetch`, gives up after two pauses and
