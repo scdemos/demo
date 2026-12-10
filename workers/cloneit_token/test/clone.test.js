@@ -239,16 +239,6 @@ describe('config rewrites', () => {
       admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['c@techacct.adobe.com'],
     });
   });
-  it('keeps the sheets the template reads as metadata, so the demo reads its own integrations sheet', () => {
-    const contentSource = { type: 'markup', url: 'https://content.da.live/scdemos/acme/' };
-    const c = buildNewSiteConfig({ ...BASE_CONFIG, metadata: { source: ['/metadata.json', '/integrations.json', 'https://evil.test/x.json', 7] } }, {
-      ...CTX, email: 'sc@adobe.com', contentSource, now: new Date(0),
-    });
-    expect(c.metadata).toEqual({ source: ['/metadata.json', '/integrations.json'] });
-    expect(buildNewSiteConfig(BASE_CONFIG, {
-      ...CTX, email: 'sc@adobe.com', contentSource, now: new Date(0),
-    }).metadata).toBeUndefined();
-  });
   it('rewrites the DA config and makes the requester the only approver', () => {
     const cfg = JSON.stringify({
       library: { data: [{ path: 'https://content.da.live/scdemos/demo/library/blocks.json' }, { path: 'scdemos/demo-registry' }] },

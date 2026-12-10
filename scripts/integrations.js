@@ -1,9 +1,9 @@
 // The products a site plugs in: Adobe Web SDK (Analytics, Target, Experience Platform), Adobe tags
-// (Launch), Journey Optimizer, Google Analytics 4 and Google Tag Manager. Each site sets them in its
-// own integrations sheet (Experience Workspace: <site>/integrations, one row with url ** and a column
-// per setting). The site config lists that sheet as a second bulk metadata source, so its values are
-// in every page's head, read here without a request. A cloned demo gets a copy of the base demo's
-// sheet and plugs in its own products by editing its copy: no code change, the base demo untouched.
+// (Launch), Journey Optimizer, Google Analytics 4 and Google Tag Manager. Each site sets them as
+// columns of the url **/** row of its own metadata sheet (Experience Workspace: <site>/metadata),
+// so the values are in every page's head and read here without a request. A cloned demo gets a
+// copy of the base demo's metadata sheet and plugs in its own products by editing its copy and
+// publishing it: no code change, the base demo untouched.
 //   martech-datastream  Web SDK datastream ID
 //   martech-org         IMS org ID (...@AdobeOrg)
 //   target-property     Target property token (optional)
