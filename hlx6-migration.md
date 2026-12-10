@@ -467,12 +467,12 @@ These bugs exist on main too. They turned up while the Helix 6 fixes were compar
 - [ ] **MSM (on top of #1341): one unreadable satellite**: [da-live/msmauth](https://github.com/adobe/da-live/tree/msmauth), [bug on #1341](https://github.com/adobe/da-live/blob/5e8143502a17bc6619deb806557fd67ed5f8779b/blocks/shared/utils.js#L78-L95).
   A 401 from DA sends the whole editor to /not-found.
 
-- [ ] **Clone it: site name check**: [#238](https://github.com/scdemos/demo/pull/238) (draft, `cloneck`),
+- [x] **Clone it: site name check** ([#233](https://github.com/scdemos/demo/issues/233)): [#238](https://github.com/scdemos/demo/pull/238) (closed, `cloneck`),
   [bug on main](https://github.com/scdemos/demo/blob/28f0fa3e1c039750141373569ef518521fc9c090/tools/cloneit/cloneit.js#L463-L475).
   Fixed on main by [#243](https://github.com/scdemos/demo/pull/243): the worker checks the name before it
   creates the repo, only an AEM 404 and an empty DA folder count as free, and any other answer stops the
-  clone with `name_check_failed_*`. [#238](https://github.com/scdemos/demo/pull/238) has nothing left to
-  merge and can be closed.
+  clone with `name_check_failed_*`. [#238](https://github.com/scdemos/demo/pull/238) had nothing left to
+  merge and is closed (Dec 10).
 
 ---
 
