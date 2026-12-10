@@ -1,8 +1,10 @@
 // The sites CloneIt can clone from: a DA sheet, one row per template site (site, title, description, status,
-// skip). Skip lists the template's paths a clone leaves out, comma-separated (e.g. "/de, /en/internal").
+// skip, audience). Skip lists the template's paths a clone leaves out, comma-separated (e.g. "/de, /en/internal").
 // Only Demo Admins can write it (demo-registry), since it decides what may be copied. Status "test" keeps a
 // new template to demo admins until it's ready; blank or "live" is for everyone. The first live row is the
 // default template; every row, test or live, is protected from being overwritten, cloned over or deleted.
+// Audience "public" offers a template to people outside Adobe too (audience.js, when PUBLIC_ACCESS lets them
+// in); blank or "internal" keeps it to Adobe people.
 
 export const TEMPLATES = { site: 'demo-registry', path: 'templates.json' };
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -34,6 +36,7 @@ export function parseTemplates(text) {
     return [{
       site, title: get('title') || site, description: get('description'), status: get('status').toLowerCase() === 'test' ? 'test' : 'live',
       skip: parseSkip(get('skip')),
+      audience: get('audience').toLowerCase() === 'public' ? 'public' : 'internal',
     }];
   });
 }
@@ -56,8 +59,12 @@ export async function loadTemplates(env, adminFetch, now = Date.now()) {
 /** For tests. */
 export function resetTemplatesCache() { cache = null; }
 
-/** The templates a caller may use: the live ones, and for demo admins the ones in test too. */
-export function visibleTemplates(templates, isAdmin) {
+/**
+ * The templates a caller may use: the live ones, and for demo admins the ones in test too. People outside
+ * Adobe (`external`) get only live templates whose audience is public.
+ */
+export function visibleTemplates(templates, isAdmin, external = false) {
+  if (external) return templates.filter((t) => t.status !== 'test' && t.audience === 'public');
   return isAdmin ? templates : templates.filter((t) => t.status !== 'test');
 }
 

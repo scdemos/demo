@@ -24,7 +24,7 @@ Base URL: `https://demo.bbird.live`
 
 Every call sends the signed-in person's own Adobe IMS access token: `Authorization: Bearer <token>`. The
 workers check it with IMS and take the person's email from it, never from the request, so an app always acts
-as the person who is signed in. Only `adobe.com` accounts are accepted.
+as the person who is signed in. Only `adobe.com` accounts are accepted, unless CloneIt is opened up (below).
 
 To let a new app in, an admin adds its IMS client id to `IMS_CLIENT_IDS` in both
 [`access/wrangler.toml`](access/wrangler.toml) and [`cloneit_token/wrangler.toml`](cloneit_token/wrangler.toml)
@@ -32,6 +32,28 @@ To let a new app in, an admin adds its IMS client id to `IMS_CLIENT_IDS` in both
 stage.livedemos.adobe.com). An app that calls from a browser also needs its origin in `ALLOWED_ORIGINS` there (today
 the demo site and `https://livedemos.adobe.com` with its dev and stage hosts). A server
 sends no `Origin` and needs only the token.
+
+### People outside Adobe
+
+CloneIt's `PUBLIC_ACCESS` setting ([`cloneit_token/wrangler.toml`](cloneit_token/wrangler.toml)) opens the
+CloneIt calls to people with any Adobe account (an Adobe ID, or another company's Enterprise or Federated ID):
+
+| `PUBLIC_ACCESS` | Who may call CloneIt |
+|---|---|
+| `off` (today) | `adobe.com` only |
+| `partners` | also the emails and whole domains in `PARTNERS`, e.g. `jane@gmail.com, @partnerco.com` |
+| `on` | anyone with an Adobe account |
+
+Changing it is a config change and a redeploy. For people outside Adobe (`"audience": "external"` in
+`POST /cloneit/whoami`):
+
+- Their Adobe account must have a verified email (`403` `email_not_verified` otherwise).
+- They see and clone only templates whose `audience` is `public` in the templates sheet (none by default).
+- `githubUser` is optional. With one, GitHub invites them to maintain their demo's repo (code, branches,
+  issues; not its settings or secrets). Without one, the repo stays public and they edit the demo in DA.
+- They get their demo only: write on `/<site>/CONFIG` and `/<site>/**`, never on the template.
+- Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
+- Demos can be shared with them (`PUT …/share`) once they're let in.
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
 `token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`
@@ -106,7 +128,7 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
 
 - `site`: the demo's name (lowercase letters, numbers and dashes).
 - `githubUser`: the person's GitHub username. It must be in the demo's GitHub team; they become admin of the
-  new repo `scdemos/<site>`.
+  new repo `scdemos/<site>`. Optional for people outside Adobe, who are invited to maintain it instead.
 - `template` (optional): the `site` of a template from the list above. Leave it out for the first one.
 - `customerSite` (optional): the customer's website, shown in CloneIt's AI prompt.
 - `preview` (optional, default `true`): preview every copied page and asset (`aem.page`). `false` skips the bulk
@@ -236,7 +258,8 @@ curl -X PUT https://demo.bbird.live/cloneit/clones/acme/share -H "Authorization:
   their GitHub access (and an invite they haven't accepted), and `github` says `removed` for that user. Access they
   have through the scdemos org or a team (members of the demo's GitHub team have push on every demo repo) isn't
   the share's: `github` then says `team_access_kept`.
-- Only one person's `adobe.com` email (no wildcards), not the requester's own. There's no limit on how many people
+- Only one person's email (no wildcards), not the requester's own: `adobe.com`, or someone `PUBLIC_ACCESS`
+  lets in. Taking a share away always works. There's no limit on how many people
   a demo is shared with. A GitHub account can be given to one person per demo.
 - Taking GitHub access away comes first: if GitHub doesn't confirm it, the call answers `502
   github_access_not_removed_<status>` and changes nothing, and the same call again finishes it.

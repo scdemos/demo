@@ -281,7 +281,7 @@ describe('clone job', () => {
     // hidden attachments are previewed, not published
     const published = Object.values(admin.jobs).filter((j) => j.route === 'live').flatMap((j) => j.paths);
     expect(published).not.toContain('/.index/a.png');
-    expect(d.grantPermissions).toHaveBeenCalledWith({ site: 'acme', email: 'sc@adobe.com' });
+    expect(d.grantPermissions).toHaveBeenCalledWith({ site: 'acme', email: 'sc@adobe.com', external: false });
     const registry = JSON.parse(admin.written['demo-registry/demos.json']);
     expect(registry.data).toEqual([{
       date: '2026-12-08T10:00:00.000Z', site: 'acme', template: 'demo', customer: 'https://acme.com', requester: 'sc@adobe.com', repo: 'https://github.com/scdemos/acme',

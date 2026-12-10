@@ -14,7 +14,9 @@
 //   GET  /products/<org>/<site>/…/index.json → public: a site's Edge Commerce product index, with CORS
 //   POST /              → readiness ping (never returns a token)
 // Every route but /products requires the caller's own Adobe IMS access token (Authorization: Bearer …, as
-// provided by the DA SDK), validated against IMS and restricted to ALLOWED_EMAIL_DOMAINS. CORS origin checks
+// provided by the DA SDK), validated against IMS and restricted to ALLOWED_EMAIL_DOMAINS, or with PUBLIC_ACCESS
+// also to partners or anyone with an Adobe account (audience.js; external callers clone public templates only,
+// without a GitHub account and without access to the template). CORS origin checks
 // are a browser convenience only; they are not authentication. Callers with a token and no Origin (servers)
 // are let through. The technical account's token never leaves the worker.
 
@@ -30,6 +32,7 @@ import { openDemos, readRegistry } from './registry.js';
 import {
   applyShare, assertNoJobRunning, listShares, shareRequest,
 } from './share.js';
+import { audienceOf, mayShareWith } from './audience.js';
 
 const IMS_TOKEN_URL = 'https://ims-na1.adobelogin.com/ims/token/v3';
 const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
@@ -117,7 +120,7 @@ function decodeJwtPayload(token) {
   }
 }
 
-/** Validates the caller's IMS access token; returns { email } or throws with .status. */
+/** Validates the caller's IMS access token; returns { email, audience } (audience.js) or throws with .status. */
 export async function verifyUser(request, env, fetchImpl = fetch) {
   const fail = (msg, status = 401) => Object.assign(new Error(msg), { status });
   const auth = request.headers.get('Authorization') || '';
@@ -128,7 +131,7 @@ export async function verifyUser(request, env, fetchImpl = fetch) {
   if (!claims?.client_id || !allowedClients.includes(claims.client_id)) throw fail('token_not_accepted');
   const key = await sha256(token);
   const hit = userCache.get(key);
-  if (hit && hit.exp > Date.now()) return { email: hit.email };
+  if (hit && hit.exp > Date.now()) return { email: hit.email, audience: hit.audience };
   const cid = encodeURIComponent(claims.client_id);
   const headers = { Authorization: `Bearer ${token}` };
   const valid = await fetchImpl(`${IMS_ORIGIN}/ims/validate_token/v1?client_id=${cid}&type=access_token`, { headers });
@@ -136,11 +139,11 @@ export async function verifyUser(request, env, fetchImpl = fetch) {
   if (!valid.ok || v.valid !== true) throw fail('token_invalid');
   const prof = await fetchImpl(`${IMS_ORIGIN}/ims/profile/v1?client_id=${cid}`, { headers });
   const p = await prof.json().catch(() => ({}));
-  const email = String(p.email || '').toLowerCase();
-  const domains = (env.ALLOWED_EMAIL_DOMAINS || 'adobe.com').split(',').map((d) => d.trim().toLowerCase());
-  if (!email || !domains.some((d) => email.endsWith(`@${d}`))) throw fail('user_not_allowed', 403);
-  userCache.set(key, { email, exp: Date.now() + 5 * 60 * 1000 });
-  return { email };
+  const email = String(p.email || '').trim().toLowerCase();
+  if (!email || !/^[^@\s]+@[^@\s]+$/.test(email)) throw fail('user_not_allowed', 403);
+  const audience = audienceOf(email, p, env);
+  userCache.set(key, { email, audience, exp: Date.now() + 5 * 60 * 1000 });
+  return { email, audience };
 }
 
 async function generateToken(env) {
@@ -200,7 +203,7 @@ export async function assertMember(githubUser, env, gh) {
 
 /** Creates scdemos/<site> from the template's repo (scdemos/<template>) and adds it to the AEM Code Sync installation. */
 export async function provisionStandalone({
-  site, githubUser, email, resume, template,
+  site, githubUser, email, resume, template, external = false,
 }, env, gh, wait = sleep) {
   const org = env.ORG || DEFAULT_ORG;
   const tOwner = org;
@@ -213,16 +216,20 @@ export async function provisionStandalone({
   if (namesRegistry(site)) throw fail('site_name_reserved');
   if (!tRepo) throw fail('template_required');
   if (site === tRepo) throw fail('site_name_is_template');
-  // the requester becomes admin of the new repo, so their GitHub account is required
-  if (!githubUser || !GH_USER_RE.test(githubUser)) throw fail('github_user_required');
-
-  // the SC must belong to the team (or the org, when no team is configured)
-  try {
-    await assertMember(githubUser, env, gh);
-  } catch (e) {
-    throw fail(e.message, e.status, e.extra);
+  if (external) {
+    // someone outside Adobe: a GitHub account is optional, and they're not in the demo's team
+    if (githubUser && !GH_USER_RE.test(githubUser)) throw fail('invalid_github_user');
+  } else {
+    // the requester becomes admin of the new repo, so their GitHub account is required
+    if (!githubUser || !GH_USER_RE.test(githubUser)) throw fail('github_user_required');
+    // the SC must belong to the team (or the org, when no team is configured)
+    try {
+      await assertMember(githubUser, env, gh);
+    } catch (e) {
+      throw fail(e.message, e.status, e.extra);
+    }
+    steps.push('membership verified');
   }
-  steps.push('membership verified');
 
   const existing = await gh(`/repos/${org}/${site}`);
   let repo = existing.ok ? existing.json : null;
@@ -285,8 +292,11 @@ export async function provisionStandalone({
     steps.push(t.ok || t.status === 204 ? `team ${env.GITHUB_TEAM}: push` : `team access failed (${t.status})`);
   }
   if (githubUser) {
-    const c = await gh(`/repos/${org}/${site}/collaborators/${githubUser}`, { method: 'PUT', body: JSON.stringify({ permission: 'admin' }) });
-    steps.push(c.ok || c.status === 204 ? `${githubUser}: admin` : `admin grant failed (${c.status})`);
+    // someone outside Adobe maintains their repo (code, branches, issues) but can't change its settings or
+    // secrets, delete it or let others in; GitHub sends them an invite
+    const permission = external ? 'maintain' : 'admin';
+    const c = await gh(`/repos/${org}/${site}/collaborators/${githubUser}`, { method: 'PUT', body: JSON.stringify({ permission }) });
+    steps.push(c.ok || c.status === 204 ? `${githubUser}: ${permission}${c.status === 201 ? ' (invited)' : ''}` : `${permission} grant failed (${c.status})`);
   }
   return {
     repoUrl: repo.html_url || `https://github.com/${org}/${site}`,
@@ -361,14 +371,17 @@ export async function assertOwnsDemo(site, email, env, gh, templates) {
 }
 
 /** Reads the org config, appends the requester's rows, writes it back and checks they stuck (retries lost updates). */
-export async function grantDemoPermissions({ site, email, template }, env, { adminFetch, gh }, wait = sleep) {
+export async function grantDemoPermissions({
+  site, email, template, external = false,
+}, env, { adminFetch, gh }, wait = sleep) {
   const org = env.ORG || DEFAULT_ORG;
   if (!template) throw Object.assign(new Error('template_required'), { status: 400 });
   await assertOwnsDemo(site, email, env, gh, template);
   const rows = permissionRows(site, email);
   // also join the template's content row, so the requester can change the template like the rest of the team.
-  // Never the org's CONFIG row: whoever can write it can rewrite every permission, demo-registry's included
-  const join = { email, paths: [`/${template}/+**`] };
+  // Never the org's CONFIG row: whoever can write it can rewrite every permission, demo-registry's included.
+  // Never for someone outside Adobe: they get their demo only
+  const join = { email, paths: external ? [] : [`/${template}/+**`] };
   let joinedPaths = [];
   const path = `/config/${org}/`;
   let addedRows = [];
@@ -411,12 +424,13 @@ const COPIED_PHASES = new Set(['copy', 'config', 'codesync', 'publish', 'permiss
 
 /**
  * The templates this caller may use. Test ones only for demo admins, and only when `withTest` (DA is asked
- * only then, and only when there are any).
+ * only then, and only when there are any); public ones only for people outside Adobe.
  */
-async function templatesFor(request, env, templates, withTest = true) {
-  const admin = withTest && templates.some((t) => t.status === 'test')
+async function templatesFor(request, env, user, templates, withTest = true) {
+  const external = user.audience === 'external';
+  const admin = !external && withTest && templates.some((t) => t.status === 'test')
     && await isDemoAdmin(request.headers.get('Authorization').slice(7).trim(), env);
-  const visible = visibleTemplates(templates, admin);
+  const visible = visibleTemplates(templates, admin, external);
   if (!visible.length) throw Object.assign(new Error('templates_not_configured'), { status: 503 });
   return visible;
 }
@@ -432,12 +446,14 @@ async function startClone(request, env, user, cors) {
   const customerSite = normalizeCustomerUrl(customerRaw);
   const templates = await loadTemplates(env, techFetch(env));
   const asked = body.template !== undefined && body.template !== null && body.template !== '';
-  const allowed = await templatesFor(request, env, templates);
+  const allowed = await templatesFor(request, env, user, templates);
   let template = pickTemplate(allowed, body.template).site;
   const nameError = siteNameError(site, templates.map((t) => t.site))
     || (namesRegistry(site) ? 'site_name_reserved' : '') || (outsidePrefix(site, env) ? 'site_name_needs_prefix' : '');
   if (nameError) return workerErr(cors, nameError, 400);
-  if (!GH_USER_RE.test(githubUser)) return workerErr(cors, 'github_user_required', 400);
+  // people outside Adobe need no GitHub account: with one, they're invited to their demo's repo
+  const external = user.audience === 'external';
+  if (!(external && !githubUser) && !GH_USER_RE.test(githubUser)) return workerErr(cors, external ? 'invalid_github_user' : 'github_user_required', 400);
   if (customerRaw && !customerSite) return workerErr(cors, 'invalid_customer_site', 400);
   // optional, both true by default: preview: false skips preview and publish (the caller does it later with
   // result.contentPaths), publish: false previews only. Publishing needs the preview.
@@ -467,7 +483,8 @@ async function startClone(request, env, user, cors) {
   const inProgress = (job) => workerErr(cors, `${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409, maySee(job, user.email) ? { job } : {});
   if (previous?.status === 'running') return inProgress(previous);
   const gh = githubClient(env);
-  await assertMember(githubUser, env, gh);
+  // Adobe people create demos through the demo's GitHub team (Access); people outside Adobe aren't in it
+  if (!external) await assertMember(githubUser, env, gh);
   // decided by what exists, not by earlier runs: a deleted demo's name is free again. Someone else's repo
   // is never taken over (provisionStandalone checks its requester); content is allowed only for the
   // requester's own failed run, which is run again over it
@@ -483,7 +500,7 @@ async function startClone(request, env, user, cors) {
   }
 
   const { conflict, job } = await stub.start({
-    site, githubUser, customerSite, email: user.email, preview, publish, template, skip,
+    site, githubUser, customerSite, email: user.email, preview, publish, template, skip, external,
   });
   if (conflict) return inProgress(job);
   console.log(JSON.stringify({ clone: site, requester: user.email, started: true }));
@@ -538,7 +555,7 @@ async function nameStatus(site, request, env, user, cors) {
     || (namesRegistry(site) ? 'site_name_reserved' : '') || (outsidePrefix(site, env) ? 'site_name_needs_prefix' : '');
   if (nameError) return answer(nameError);
   // as a create: no template the caller may use is an error (503 templates_not_configured), not a free name
-  const allowed = await templatesFor(request, env, templates);
+  const allowed = await templatesFor(request, env, user, templates);
   const previous = await env.CLONE_JOB.getByName(site).status();
   if (previous?.status === 'running') return answer(`${previous.action === 'delete' ? 'delete' : 'clone'}_in_progress`);
   const own = previous?.requester === user.email && previous.action !== 'delete';
@@ -627,10 +644,9 @@ async function share(site, email, request, env, user, cors) {
   }
   const parsed = request.method === 'PUT' ? await request.json().catch(() => null) : null;
   const body = parsed && typeof parsed === 'object' ? parsed : {};
-  const allowedDomains = (env.ALLOWED_EMAIL_DOMAINS || 'adobe.com').split(',').map((d) => d.trim().toLowerCase());
   const wanted = shareRequest(request.method === 'PUT'
     ? { email: body.email, role: body.role ?? '', githubUser: body.githubUser }
-    : { email }, { requester, allowedDomains });
+    : { email }, { requester, mayShareWith: (e) => mayShareWith(e, env) });
   await assertNoJobRunning(env, site);
   const args = { site, requester, ...wanted };
   const result = env.ORG_CONFIG
@@ -673,12 +689,14 @@ export default {
 
     try {
       if (pathname === '/whoami') {
-        return jsonResponse(cors, { email: user.email, standalone: !!env.GITHUB_PROVISION_TOKEN, team: env.GITHUB_TEAM || null });
+        return jsonResponse(cors, {
+          email: user.email, audience: user.audience, standalone: !!env.GITHUB_PROVISION_TOKEN, team: env.GITHUB_TEAM || null,
+        });
       }
       if (isTemplates) {
         // test templates are listed only on request (?include=test), and then only for demo admins
         const withTest = url.searchParams.get('include') === 'test';
-        return jsonResponse(cors, { templates: await templatesFor(request, env, await loadTemplates(env, techFetch(env)), withTest) });
+        return jsonResponse(cors, { templates: await templatesFor(request, env, user, await loadTemplates(env, techFetch(env)), withTest) });
       }
       if (isMine) return await myClones(env, user, cors);
       if (nameMatch) {
@@ -693,12 +711,14 @@ export default {
       if (isStatus) return await cloneStatus(decodeURIComponent(cloneMatch[1]).toLowerCase(), env, user, cors);
       if (isDelete) return await startDelete(decodeURIComponent(cloneMatch[1]).toLowerCase(), request, env, user, cors);
       if (pathname === '/clones') return await startClone(request, env, user, cors);
+      // the one-step routes from before POST /clones: Adobe people only
+      if ((pathname === '/standalone' || pathname === '/permissions') && user.audience !== 'internal') return workerErr(cors, 'internal_only', 403);
       if (pathname === '/standalone') {
         if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
         const body = await request.json().catch(() => ({}));
         // these one-step routes work on the default template (POST /clones takes any), and never on a template
         const templates = await loadTemplates(env, techFetch(env));
-        const template = pickTemplate(await templatesFor(request, env, templates));
+        const template = pickTemplate(await templatesFor(request, env, user, templates));
         if (templates.some((t) => t.site === String(body.site || '').toLowerCase())) return workerErr(cors, 'site_name_is_template', 400);
         const result = await provisionStandalone({
           site: String(body.site || '').toLowerCase(),
@@ -714,7 +734,7 @@ export default {
         // the email always comes from the verified IMS token, never from the request
         if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
         const templates = await loadTemplates(env, techFetch(env));
-        const template = pickTemplate(await templatesFor(request, env, templates));
+        const template = pickTemplate(await templatesFor(request, env, user, templates));
         if (templates.some((t) => t.site === String(body.site || '').toLowerCase())) return workerErr(cors, 'site_name_is_template', 400);
         const args = { site: String(body.site || '').toLowerCase(), email: user.email, template: template.site };
         // through the org's queue (OrgConfig) when deployed, like the clone job

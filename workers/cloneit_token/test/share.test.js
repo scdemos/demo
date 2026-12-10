@@ -16,7 +16,7 @@ const ownRows = [
 const orgConfig = (rows) => ({ ':type': 'multi-sheet', permissions: { total: rows.length, data: rows } });
 
 describe('shareRequest', () => {
-  const ctx = { requester: REQ, allowedDomains: ['adobe.com'] };
+  const ctx = { requester: REQ, mayShareWith: (e) => e.endsWith('@adobe.com') };
   it('cleans up a valid request', () => {
     expect(shareRequest({ email: ' Ann@Adobe.com ', role: 'editor', githubUser: 'ann-gh' }, ctx))
       .toEqual({ email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh' });

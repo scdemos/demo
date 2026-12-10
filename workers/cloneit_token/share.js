@@ -31,11 +31,15 @@ export async function assertNoJobRunning(env, site) {
   if (job?.status === 'running') throw fail(`${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409);
 }
 
-/** Checks a share request; returns it cleaned up: { email, role, githubUser }. */
-export function shareRequest({ email, role, githubUser }, { requester, allowedDomains }) {
+/**
+ * Checks a share request; returns it cleaned up: { email, role, githubUser }. `mayShareWith(email)`: whether
+ * that person could sign in and use the demo (audience.js).
+ */
+export function shareRequest({ email, role, githubUser }, { requester, mayShareWith }) {
   const who = String(email || '').trim().toLowerCase();
   if (!EMAIL_RE.test(who)) throw fail('invalid_email');
-  if (!allowedDomains.includes(who.split('@')[1])) throw fail('email_domain_not_allowed', 403);
+  // removing a share is always allowed (PUBLIC_ACCESS may have been turned off since it was made)
+  if (role !== undefined && !mayShareWith(who)) throw fail('email_domain_not_allowed', 403);
   if (same(who, requester)) throw fail('cannot_share_with_requester');
   if (role === undefined) return { email: who, role: null, githubUser: '' };
   if (!ROLES.includes(role)) throw fail('invalid_role');

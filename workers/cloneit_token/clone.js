@@ -215,13 +215,15 @@ export function redirectSources(text) {
 /* ---------- job ---------- */
 
 export function newJob({
-  site, githubUser, customerSite = '', email, preview = true, publish = preview, template, skip = [],
+  site, githubUser, customerSite = '', email, preview = true, publish = preview, template, skip = [], external = false,
 }, now = Date.now()) {
   return {
     site,
     template,
     skip,
     githubUser,
+    // a requester outside Adobe (audience.js): no team check, no access to the template
+    external: !!external,
     customerSite,
     email,
     preview,
@@ -283,7 +285,9 @@ function next(job, phase) {
 /* ----- repo ----- */
 
 async function phaseRepo(job, deps) {
-  const args = { site: job.site, githubUser: job.githubUser, email: job.email };
+  const args = {
+    site: job.site, githubUser: job.githubUser, email: job.email, external: !!job.external,
+  };
   let repo;
   let resumed = false;
   try {
@@ -601,7 +605,7 @@ async function phasePublish(job, deps) {
 
 async function phasePermissions(job, deps) {
   try {
-    job.result.permissions = await deps.grantPermissions({ site: job.site, email: job.email });
+    job.result.permissions = await deps.grantPermissions({ site: job.site, email: job.email, external: !!job.external });
   } catch (e) {
     job.result.permissions = { error: e.message };
   }
