@@ -5,6 +5,9 @@
 //   GET  /names/<site>  → whether POST /clones would take this name for the caller, and if not why
 //   GET  /clones/<site> → status of the caller's clone or delete: phase, percent, recent lines, then result or error
 //   DELETE /clones/<site> → the demo's requester or a demo admin deletes a CloneIt demo (CloneJob, admin.js); 202 + status
+//   GET  /clones/<site>/share → the demo's requester: who it's shared with, as editor or viewer (share.js)
+//   PUT  /clones/<site>/share → the demo's requester shares it { email, role: editor | viewer, githubUser }
+//   DELETE /clones/<site>/share/<email> → the demo's requester takes a share away
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
 //   POST /permissions   → give the requester write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet
 //   POST /admin/clones  → demo admins: the CloneIt demos (see admin.js)
@@ -24,6 +27,9 @@ import { fromResult } from './queue-result.js';
 import { checkNameFree, normalizeCustomerUrl, siteNameError } from './clone.js';
 import { platformFor } from './platform.js';
 import { openDemos, readRegistry } from './registry.js';
+import {
+  applyShare, assertNoJobRunning, listShares, shareRequest,
+} from './share.js';
 
 const IMS_TOKEN_URL = 'https://ims-na1.adobelogin.com/ims/token/v3';
 const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
@@ -61,7 +67,7 @@ function getCorsHeaders(request, env) {
   const match = originMatches(origin, env) ? origin : '';
   return {
     'Access-Control-Allow-Origin': match,
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Expose-Headers': 'x-error',
     Vary: 'Origin',
@@ -588,6 +594,54 @@ async function startDelete(site, request, env, user, cors) {
   return jsonResponse(cors, job, 202);
 }
 
+/* ---------- sharing a demo (share.js) ---------- */
+
+/**
+ * The demo's requester, from records only this worker writes: the clone's owner record when it is for the
+ * demo's current repo, else the demo registry. Throws when the site isn't a CloneIt demo with its repo.
+ */
+async function demoRequester(site, env) {
+  const gh = githubClient(env);
+  const adminFetch = techFetch(env);
+  const { repoId, repoGone } = await assertClone(site, 'scan', env, { gh, adminFetch });
+  if (repoGone) throw Object.assign(new Error('repo_gone'), { status: 409 });
+  const owner = await env.CLONE_JOB.getByName(site).owner();
+  if (owner?.email && owner.repoId === repoId) return owner.email;
+  const org = env.ORG || DEFAULT_ORG;
+  const row = openDemos(await readRegistry(platformFor({ org, adminFetch }))).get(site);
+  return String(row?.requester || '');
+}
+
+/** GET, PUT /clones/<site>/share and DELETE /clones/<site>/share/<email>: only the demo's requester. */
+async function share(site, email, request, env, user, cors) {
+  if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
+  if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
+  if (siteNameError(site, '')) return workerErr(cors, 'not_found', 404);
+  const requester = await demoRequester(site, env);
+  if (!requester || !sameEmail(requester, user.email)) return workerErr(cors, 'not_demo_requester', 403);
+  const org = env.ORG || DEFAULT_ORG;
+  if (request.method === 'GET') {
+    const res = await techFetch(env)('da', `/config/${org}/`);
+    if (!res.ok) return workerErr(cors, `org_config_read_failed_${res.status}`, 502);
+    return jsonResponse(cors, { site, requester, shares: listShares(await res.json(), site, requester) });
+  }
+  const parsed = request.method === 'PUT' ? await request.json().catch(() => null) : null;
+  const body = parsed && typeof parsed === 'object' ? parsed : {};
+  const allowedDomains = (env.ALLOWED_EMAIL_DOMAINS || 'adobe.com').split(',').map((d) => d.trim().toLowerCase());
+  const wanted = shareRequest(request.method === 'PUT'
+    ? { email: body.email, role: body.role ?? '', githubUser: body.githubUser }
+    : { email }, { requester, allowedDomains });
+  await assertNoJobRunning(env, site);
+  const args = { site, requester, ...wanted };
+  const result = env.ORG_CONFIG
+    ? fromResult(await env.ORG_CONFIG.getByName(org).share(args))
+    : await applyShare(args, {
+      org, adminFetch: techFetch(env), gh: githubClient(env), platform: platformFor({ org, adminFetch: techFetch(env) }),
+    }, sleep);
+  console.log(JSON.stringify({ share: site, by: user.email, email: result.email, role: result.role }));
+  return jsonResponse(cors, result);
+}
+
 /* ---------- router ---------- */
 
 export default {
@@ -604,7 +658,9 @@ export default {
     const isTemplates = request.method === 'GET' && pathname === '/templates';
     const isMine = request.method === 'GET' && pathname === '/clones';
     const nameMatch = request.method === 'GET' ? /^\/names\/([^/]+)$/.exec(pathname) : null;
-    if (request.method !== 'POST' && !isStatus && !isDelete && !isTemplates && !isMine && !nameMatch) return new Response('Method not allowed', { status: 405, headers: cors });
+    const shareMatch = ['GET', 'PUT'].includes(request.method) ? /^\/clones\/([^/]+)\/share$/.exec(pathname)
+      : request.method === 'DELETE' && /^\/clones\/([^/]+)\/share\/([^/]+)$/.exec(pathname);
+    if (request.method !== 'POST' && !isStatus && !isDelete && !isTemplates && !isMine && !nameMatch && !shareMatch) return new Response('Method not allowed', { status: 405, headers: cors });
     if (!isOriginAllowed(request, env)) return workerErr(cors, 'origin_not_allowed', 403);
     if (!env.ADOBE_CLIENT_ID || !env.ADOBE_CLIENT_SECRET) return workerErr(cors, 'Worker not configured', 500);
 
@@ -630,6 +686,9 @@ export default {
         if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
         // the name as a create takes it: trimmed and lower case
         return await nameStatus(decodeURIComponent(nameMatch[1]).trim().toLowerCase(), request, env, user, cors);
+      }
+      if (shareMatch) {
+        return await share(decodeURIComponent(shareMatch[1]).toLowerCase(), shareMatch[2] ? decodeURIComponent(shareMatch[2]) : '', request, env, user, cors);
       }
       if (isStatus) return await cloneStatus(decodeURIComponent(cloneMatch[1]).toLowerCase(), env, user, cors);
       if (isDelete) return await startDelete(decodeURIComponent(cloneMatch[1]).toLowerCase(), request, env, user, cors);

@@ -16,6 +16,9 @@ Base URL: `https://demo.bbird.live`
 | `GET /cloneit/clones` | The signed-in person's own demos | Any Adobe account |
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
+| `GET /cloneit/clones/<site>/share` | Who a demo is shared with | The person who requested it |
+| `PUT /cloneit/clones/<site>/share` | Share a demo as editor or viewer, or change someone's role | The person who requested it |
+| `DELETE /cloneit/clones/<site>/share/<email>` | Stop sharing a demo with someone | The person who requested it |
 
 ## Signing in
 
@@ -207,3 +210,62 @@ curl https://demo.bbird.live/cloneit/clones -H "Authorization: Bearer $IMS_TOKEN
 The demos the signed-in person created, newest first, from the demo registry (`demo-registry/demos.json`, a row
 per demo CloneIt created; a deleted one is dated `deleted` there and isn't listed). A demo appears once its
 create is `done`. Demo admins see every demo in Demo Admin.
+
+## 6. Share a demo
+
+The person who requested a demo can let other people work on it, as an editor or a viewer:
+
+```bash
+curl -X PUT https://demo.bbird.live/cloneit/clones/acme/share -H "Authorization: Bearer $IMS_TOKEN" \
+  -H "Content-Type: application/json" -d '{"email":"ann@adobe.com","role":"editor","githubUser":"ann-gh"}'
+```
+
+```json
+{ "site": "acme", "email": "ann@adobe.com", "role": "editor", "githubUser": "ann-gh", "github": { "ann-gh": "invited" } }
+```
+
+| Role | DA (`/acme/CONFIG` and everything in `/acme`) | Preview and publish | GitHub `scdemos/acme` |
+|---|---|---|---|
+| `editor` | write | yes (site roles `author` and `publish`) | push, when `githubUser` is given |
+| `viewer` | read | no | none |
+
+- `githubUser` is for editors only. GitHub sends them an invite they have to accept; `github` says what happened:
+  `invited`, `push` (they had access already), `admin_already` (an admin, e.g. the requester's own account, is
+  never changed) or `failed_<status>`. A GitHub failure doesn't undo the share; send the same call again.
+- Sending it again for the same person changes their role: making an editor a viewer takes away their roles and
+  their GitHub access (and an invite they haven't accepted), and `github` says `removed` for that user. Access they
+  have through the scdemos org or a team (members of the demo's GitHub team have push on every demo repo) isn't
+  the share's: `github` then says `team_access_kept`.
+- Only one person's `adobe.com` email (no wildcards), not the requester's own. There's no limit on how many people
+  a demo is shared with. A GitHub account can be given to one person per demo.
+- Taking GitHub access away comes first: if GitHub doesn't confirm it, the call answers `502
+  github_access_not_removed_<status>` and changes nothing, and the same call again finishes it.
+- Preview and publish: demos created before sharing existed let any `*@adobe.com` preview and publish. On those,
+  a viewer can't edit in DA but could still republish what's there with Sidekick. Newer demos allow only the
+  requester and their editors.
+
+Who it's shared with:
+
+```bash
+curl https://demo.bbird.live/cloneit/clones/acme/share -H "Authorization: Bearer $IMS_TOKEN"
+```
+
+```json
+{ "site": "acme", "requester": "sc@adobe.com", "shares": [
+  { "email": "ann@adobe.com", "role": "editor", "githubUser": "ann-gh" },
+  { "email": "bob@adobe.com", "role": "viewer", "githubUser": "" }] }
+```
+
+Stop sharing (DA rows, site roles and GitHub access go):
+
+```bash
+curl -X DELETE https://demo.bbird.live/cloneit/clones/acme/share/ann%40adobe.com -H "Authorization: Bearer $IMS_TOKEN"
+```
+
+The shares are rows in the org's DA permissions sheet (`/acme/CONFIG` and `/acme/**`, one per person). Deleting
+the demo removes them along with the site and the repo.
+
+Errors: `400` `invalid_email`, `invalid_role`, `github_user_only_for_editors`, `invalid_github_user`,
+`cannot_share_with_requester`; `403` `not_demo_requester`, `email_domain_not_allowed`, `site_is_protected`,
+`not_a_cloneit_demo`; `409` `repo_gone`, `site_config_gone`, `github_user_shared_with_someone_else`,
+`content_source_not_the_demo_folder`, `code_not_the_demo_repo`; `502` `github_access_not_removed_<status>`.

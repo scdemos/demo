@@ -234,8 +234,9 @@ describe('config rewrites', () => {
     expect(c.public.xwalk).toBeUndefined();
     expect(c.public.home).toBe('https://main--acme--scdemos.aem.page/');
     expect(c.public.mixerConfig.backends.adobe_productbus.host).toBe('scdemos/demo/');
+    // only the requester (and the template's technical accounts): nobody else previews or publishes it unshared
     expect(c.access.admin.role).toEqual({
-      admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['*@adobe.com', 'c@techacct.adobe.com'], publish: ['*@adobe.com'],
+      admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['c@techacct.adobe.com'],
     });
   });
   it('rewrites the DA config and makes the requester the only approver', () => {
