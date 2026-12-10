@@ -805,6 +805,7 @@ async function publishPages(pages, step, notes, { remove = false } = {}) {
     const s = step('Updating the index');
     await bulk('index', { paths: published }, s, 'Updating the index');
     s(`Updated the index for ${published.length} pages`, 'done');
+    notes.push(`Updated the index for ${published.length} pages.`);
   }
   return [...failed];
 }
