@@ -16,8 +16,8 @@ ALLOWED_EMAIL_DOMAINS = "adobe.com"
 IMS_CLIENT_IDS = "darkalley,live-demo-system,lds-Copilot"
 # Demo hub for people outside Adobe (audience.js): off = Adobe people only; partners = also the emails and
 # domains in the DA sheet scdemos/demo-registry/partners (demo admins edit it, no deploy); on = anyone with an
-# Adobe account and a verified email. They clone templates marked public in the templates sheet (audience
-# column) only. Changing the mode means a deploy; adding a partner doesn't.
+# Adobe account and a verified email. They clone the live templates in the templates sheet, like Adobe
+# people. Changing the mode means a deploy; adding a partner doesn't.
 PUBLIC_ACCESS = "partners"
 # Templates: the DA sheet scdemos/demo-registry/templates (see README). The requesting SC (GitHub username) becomes repo admin.
 # The demo's GitHub group (team slug): the requester must be in it (people join through the access app,

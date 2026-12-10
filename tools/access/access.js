@@ -2,7 +2,7 @@
 // signed-in person is (whoami: audience):
 //   Adobe people enter their GitHub username; the access worker adds them to the scdemos GitHub team and the
 //   CAS Hub group da-demosite-authors (write on the demo site).
-//   Partners (people outside Adobe that CloneIt lets in, see workers/API.md) get read on the public templates
+//   Partners (people outside Adobe that CloneIt lets in, see workers/API.md) get read on the live templates
 //   (CloneIt's /browse) and go on to CloneIt; the access worker stays Adobe-only.
 //   Anyone else is told how to get invited.
 const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
@@ -111,7 +111,7 @@ function showResult(r) {
   $('result').hidden = false;
 }
 
-/** Partners: read on the public templates, then on to CloneIt. */
+/** Partners: read on the live templates, then on to CloneIt. */
 async function showPartner(email) {
   $('adobe-intro').hidden = true;
   $('partner-who').textContent = email;

@@ -43,7 +43,7 @@ export class OrgConfig extends DurableObject {
     return this.serial(() => removePermissions(env, site, techFetch(env), sleep));
   }
 
-  /** Lets someone outside Adobe read the public templates (grantBrowse). */
+  /** Lets someone outside Adobe read the live templates (grantBrowse). */
   browse(args) {
     const { env } = this;
     return this.serial(() => grantBrowse(args, env, techFetch(env), sleep));
