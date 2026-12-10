@@ -6,6 +6,7 @@ import {
   audienceOf, isInternal, isPartner, mayShareWith, publicMode,
 } from '../audience.js';
 import { resetTemplatesCache, visibleTemplates } from '../templates.js';
+import { parsePartners, resetPartnersCache } from '../partners.js';
 import { newJob, publicView } from '../clone.js';
 import worker, { BROWSE_COMMENT, grantDemoPermissions, provisionStandalone } from '../index.js';
 
@@ -22,24 +23,25 @@ describe('audience rules', () => {
     expect(isInternal('sc@adobe.com', {})).toBe(true);
     expect(isInternal('sc@notadobe.com', {})).toBe(false);
     expect(isInternal('sc@adobe.com.evil.com', {})).toBe(false);
-    const env = { PARTNERS: 'Jane@Gmail.com, @partnerco.com' };
-    expect(isPartner('jane@gmail.com', env)).toBe(true);
-    expect(isPartner('bob@partnerco.com', env)).toBe(true);
-    expect(isPartner('bob@gmail.com', env)).toBe(false);
-    expect(isPartner('bob@sub.partnerco.com', env)).toBe(false);
-    expect(isPartner('bob@evilpartnerco.com', env)).toBe(false);
+    const partners = ['jane@gmail.com', '@partnerco.com'];
+    expect(isPartner('jane@gmail.com', partners)).toBe(true);
+    expect(isPartner('bob@partnerco.com', partners)).toBe(true);
+    expect(isPartner('bob@gmail.com', partners)).toBe(false);
+    expect(isPartner('bob@sub.partnerco.com', partners)).toBe(false);
+    expect(isPartner('bob@evilpartnerco.com', partners)).toBe(false);
   });
   it('off: Adobe people only, verified or not', () => {
     expect(audienceOf('sc@adobe.com', {}, {})).toBe('internal');
-    expect(() => audienceOf('jane@gmail.com', VERIFIED, { PARTNERS: 'jane@gmail.com' })).toThrow('user_not_allowed');
+    expect(() => audienceOf('jane@gmail.com', VERIFIED, {}, ['jane@gmail.com'])).toThrow('user_not_allowed');
   });
-  it('partners: also the people PARTNERS lists, with a verified email', () => {
-    const env = { PUBLIC_ACCESS: 'partners', PARTNERS: '@partnerco.com' };
-    expect(audienceOf('bob@partnerco.com', VERIFIED, env)).toBe('external');
-    expect(audienceOf('bob@partnerco.com', { emailVerified: true }, env)).toBe('external');
-    expect(() => audienceOf('bob@partnerco.com', { emailVerified: 'false' }, env)).toThrow('email_not_verified');
-    expect(() => audienceOf('bob@partnerco.com', {}, env)).toThrow('email_not_verified');
-    expect(() => audienceOf('jane@gmail.com', VERIFIED, env)).toThrow('user_not_allowed');
+  it('partners: also the people the partners sheet lists, with a verified email', () => {
+    const env = { PUBLIC_ACCESS: 'partners' };
+    const partners = ['@partnerco.com'];
+    expect(audienceOf('bob@partnerco.com', VERIFIED, env, partners)).toBe('external');
+    expect(audienceOf('bob@partnerco.com', { emailVerified: true }, env, partners)).toBe('external');
+    expect(() => audienceOf('bob@partnerco.com', { emailVerified: 'false' }, env, partners)).toThrow('email_not_verified');
+    expect(() => audienceOf('bob@partnerco.com', {}, env, partners)).toThrow('email_not_verified');
+    expect(() => audienceOf('jane@gmail.com', VERIFIED, env, partners)).toThrow('user_not_allowed');
   });
   it('on: anyone with a verified email', () => {
     const env = { PUBLIC_ACCESS: 'on' };
@@ -49,8 +51,8 @@ describe('audience rules', () => {
   it('shares go to people who could sign in', () => {
     expect(mayShareWith('ann@adobe.com', {})).toBe(true);
     expect(mayShareWith('jane@gmail.com', {})).toBe(false);
-    expect(mayShareWith('jane@gmail.com', { PUBLIC_ACCESS: 'partners', PARTNERS: 'jane@gmail.com' })).toBe(true);
-    expect(mayShareWith('bob@gmail.com', { PUBLIC_ACCESS: 'partners', PARTNERS: 'jane@gmail.com' })).toBe(false);
+    expect(mayShareWith('jane@gmail.com', { PUBLIC_ACCESS: 'partners' }, ['jane@gmail.com'])).toBe(true);
+    expect(mayShareWith('bob@gmail.com', { PUBLIC_ACCESS: 'partners' }, ['jane@gmail.com'])).toBe(false);
     expect(mayShareWith('bob@gmail.com', { PUBLIC_ACCESS: 'on' })).toBe(true);
   });
   it('external callers see live public templates only', () => {
@@ -92,15 +94,29 @@ function fakeDo() {
   };
 }
 
-function stubNetwork({ email = 'jane@gmail.com', profile = VERIFIED } = {}) {
+function stubNetwork({
+  email = 'jane@gmail.com', profile = VERIFIED, partners = null, profileFails = 0,
+} = {}) {
+  let failing = profileFails;
   const calls = [];
   vi.stubGlobal('fetch', async (url) => {
     const u = String(url);
     calls.push(u);
     if (u.includes('/ims/validate_token')) return Response.json({ valid: true });
-    if (u.includes('/ims/profile')) return Response.json({ email, ...profile });
+    if (u.includes('/ims/profile')) {
+      if (failing > 0) {
+        failing -= 1;
+        return new Response('', { status: 503 });
+      }
+      return Response.json({ email, ...profile });
+    }
     if (u.includes('/ims/token')) return Response.json({ access_token: 'tech', expires_in: 3600 });
     if (u === 'https://admin.da.live/source/scdemos/demo-registry/templates.json') return Response.json({ data: TEMPLATES });
+    if (u === 'https://admin.da.live/source/scdemos/demo-registry/partners.json') {
+      if (partners === 'broken') return new Response('', { status: 500 });
+      if (partners === 'down') throw new TypeError('fetch failed');
+      return partners ? Response.json({ data: partners }) : new Response('', { status: 404 });
+    }
     if (u.includes('/teams/sc-team/memberships/')) return Response.json({ state: 'active' });
     if (u.startsWith('https://admin.hlx.page/config/')) return new Response('', { status: 404 });
     if (u.startsWith('https://admin.da.live/list/')) return Response.json([]);
@@ -127,7 +143,10 @@ const call = (e, path, { method = 'POST', body } = {}) => worker.fetch(new Reque
   ...(body ? { body: JSON.stringify(body) } : {}),
 }), e);
 
-beforeEach(() => resetTemplatesCache());
+beforeEach(() => {
+  resetTemplatesCache();
+  resetPartnersCache();
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe('with PUBLIC_ACCESS off (the default)', () => {
@@ -191,12 +210,82 @@ describe('with PUBLIC_ACCESS on', () => {
 });
 
 describe('with PUBLIC_ACCESS partners', () => {
-  it('lets in only the partners listed', async () => {
-    stubNetwork({ email: 'bob@partnerco.com' });
-    const e = env({ PUBLIC_ACCESS: 'partners', PARTNERS: '@partnerco.com' });
+  const sheet = [{ partner: '@partnerco.com', note: 'pilot' }, { partner: 'Jane@Gmail.com' }, { partner: 'not an email' }];
+  it('lets in only the people in the partners sheet', async () => {
+    const e = env({ PUBLIC_ACCESS: 'partners' });
+    stubNetwork({ email: 'bob@partnerco.com', partners: sheet });
     expect((await (await call(e, '/whoami')).json()).audience).toBe('external');
-    stubNetwork({ email: 'jane@gmail.com' });
+    stubNetwork({ email: 'jane@gmail.com', partners: sheet });
+    expect((await (await call(e, '/whoami')).json()).audience).toBe('external');
+    stubNetwork({ email: 'bob@gmail.com', partners: sheet });
     expect((await call(e, '/whoami')).status).toBe(403);
+  });
+  it('picks up a partner added to the sheet within a minute, without a deploy', async () => {
+    const e = env({ PUBLIC_ACCESS: 'partners' });
+    stubNetwork({ email: 'new@partner2.com', partners: sheet });
+    expect((await call(e, '/whoami')).status).toBe(403);
+    resetPartnersCache(); // a minute later
+    stubNetwork({ email: 'new@partner2.com', partners: [...sheet, { partner: 'new@partner2.com' }] });
+    expect((await (await call(e, '/whoami')).json()).audience).toBe('external');
+  });
+  it('turns away a partner taken off the sheet within its minute, even with a token it let in', async () => {
+    const e = env({ PUBLIC_ACCESS: 'partners' });
+    const same = `Bearer ${token()}`;
+    const whoami = () => worker.fetch(new Request('https://w.test/whoami', {
+      method: 'POST', headers: { Origin: 'https://x.test', Authorization: same },
+    }), e);
+    stubNetwork({ email: 'bob@partnerco.com', partners: sheet });
+    expect((await whoami()).status).toBe(200);
+    resetPartnersCache(); // a minute later, the partner's row is gone
+    stubNetwork({ email: 'bob@partnerco.com', partners: [{ partner: 'jane@gmail.com' }] });
+    expect((await whoami()).status).toBe(403);
+  });
+  it('lets no one outside Adobe in without a sheet, and says so when DA fails', async () => {
+    const e = env({ PUBLIC_ACCESS: 'partners' });
+    stubNetwork({ email: 'bob@partnerco.com' });
+    expect((await call(e, '/whoami')).status).toBe(403);
+    resetPartnersCache();
+    stubNetwork({ email: 'bob@partnerco.com', partners: 'broken' });
+    const res = await call(e, '/whoami');
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe('partners_read_failed_500');
+  });
+  it('answers 503 when DA is unreachable, not a sign-in error', async () => {
+    stubNetwork({ email: 'bob@partnerco.com', partners: 'down' });
+    const res = await call(env({ PUBLIC_ACCESS: 'partners' }), '/whoami');
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe('partners_read_failed_network');
+  });
+  it("never reads the sheet for Adobe people, or when it's off", async () => {
+    const calls = stubNetwork({ email: 'sc@adobe.com', partners: sheet });
+    await call(env({ PUBLIC_ACCESS: 'partners' }), '/whoami');
+    const offCalls = stubNetwork({ email: 'jane@gmail.com', partners: sheet });
+    expect((await call(env(), '/whoami')).status).toBe(403);
+    expect([...calls, ...offCalls].some((u) => u.includes('partners.json'))).toBe(false);
+  });
+});
+
+describe('an IMS profile lookup that fails', () => {
+  it("isn't kept: the same token works once IMS answers again", async () => {
+    stubNetwork({ email: 'sc@adobe.com', profile: {}, profileFails: 1 });
+    const same = `Bearer ${token()}`;
+    const whoami = () => worker.fetch(new Request('https://w.test/whoami', {
+      method: 'POST', headers: { Origin: 'https://x.test', Authorization: same },
+    }), env());
+    const failed = await whoami();
+    expect(failed.status).toBe(502);
+    expect((await failed.json()).error).toBe('ims_profile_failed_503');
+    expect((await whoami()).status).toBe(200);
+  });
+});
+
+describe('the partners sheet', () => {
+  it('reads emails and whole domains from the partner column, any case, valid ones once', () => {
+    expect(parsePartners(JSON.stringify({
+      data: [{ Partner: ' Jane@Gmail.com ' }, { partner: '@PartnerCo.com' }, { partner: 'jane@gmail.com' },
+        { partner: '*@gmail.com' }, { partner: '@gmail' }, { partner: 'a,b@x.com' }, { note: 'no partner' }],
+    }))).toEqual(['jane@gmail.com', '@partnerco.com']);
+    expect(parsePartners('not json')).toEqual([]);
   });
 });
 

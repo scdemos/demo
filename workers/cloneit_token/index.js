@@ -32,7 +32,8 @@ import { openDemos, readRegistry } from './registry.js';
 import {
   applyShare, assertNoJobRunning, listShares, shareRequest,
 } from './share.js';
-import { audienceOf, mayShareWith } from './audience.js';
+import { audienceOf, mayShareWith, needsPartners } from './audience.js';
+import { loadPartners } from './partners.js';
 
 const IMS_TOKEN_URL = 'https://ims-na1.adobelogin.com/ims/token/v3';
 const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
@@ -129,20 +130,29 @@ export async function verifyUser(request, env, fetchImpl = fetch) {
   const claims = decodeJwtPayload(token);
   const allowedClients = (env.IMS_CLIENT_IDS || 'darkalley').split(',').map((c) => c.trim());
   if (!claims?.client_id || !allowedClients.includes(claims.client_id)) throw fail('token_not_accepted');
+  // IMS's answer (who the token is) is kept 5 minutes; who may come in is decided on every call, so a partner
+  // taken off the partners sheet is out within its minute
   const key = await sha256(token);
-  const hit = userCache.get(key);
-  if (hit && hit.exp > Date.now()) return { email: hit.email, audience: hit.audience };
-  const cid = encodeURIComponent(claims.client_id);
-  const headers = { Authorization: `Bearer ${token}` };
-  const valid = await fetchImpl(`${IMS_ORIGIN}/ims/validate_token/v1?client_id=${cid}&type=access_token`, { headers });
-  const v = await valid.json().catch(() => ({}));
-  if (!valid.ok || v.valid !== true) throw fail('token_invalid');
-  const prof = await fetchImpl(`${IMS_ORIGIN}/ims/profile/v1?client_id=${cid}`, { headers });
-  const p = await prof.json().catch(() => ({}));
-  const email = String(p.email || '').trim().toLowerCase();
-  if (!email || !/^[^@\s]+@[^@\s]+$/.test(email)) throw fail('user_not_allowed', 403);
-  const audience = audienceOf(email, p, env);
-  userCache.set(key, { email, audience, exp: Date.now() + 5 * 60 * 1000 });
+  let who = userCache.get(key);
+  if (!who || who.exp <= Date.now()) {
+    const cid = encodeURIComponent(claims.client_id);
+    const headers = { Authorization: `Bearer ${token}` };
+    const valid = await fetchImpl(`${IMS_ORIGIN}/ims/validate_token/v1?client_id=${cid}&type=access_token`, { headers });
+    const v = await valid.json().catch(() => ({}));
+    if (!valid.ok || v.valid !== true) throw fail('token_invalid');
+    const prof = await fetchImpl(`${IMS_ORIGIN}/ims/profile/v1?client_id=${cid}`, { headers });
+    if (!prof.ok) throw fail(`ims_profile_failed_${prof.status}`, 502);
+    const p = await prof.json().catch(() => ({}));
+    const email = String(p.email || '').trim().toLowerCase();
+    if (!email || !/^[^@\s]+@[^@\s]+$/.test(email)) throw fail('user_not_allowed', 403);
+    // only a good answer is kept: a failed lookup is asked again on the next call
+    who = { email, profile: { emailVerified: p.emailVerified }, exp: Date.now() + 5 * 60 * 1000 };
+    userCache.set(key, who);
+  }
+  const { email, profile } = who;
+  // the partners sheet is read only for someone outside Adobe while PUBLIC_ACCESS is partners
+  const partners = needsPartners(email, env) ? await loadPartners(env, techFetch(env)) : [];
+  const audience = audienceOf(email, profile, env, partners);
   return { email, audience };
 }
 
@@ -664,9 +674,11 @@ async function share(site, email, request, env, user, cors) {
   }
   const parsed = request.method === 'PUT' ? await request.json().catch(() => null) : null;
   const body = parsed && typeof parsed === 'object' ? parsed : {};
+  const target = String(request.method === 'PUT' ? body.email || '' : email).trim().toLowerCase();
+  const partners = request.method === 'PUT' && needsPartners(target, env) ? await loadPartners(env, techFetch(env)) : [];
   const wanted = shareRequest(request.method === 'PUT'
     ? { email: body.email, role: body.role ?? '', githubUser: body.githubUser }
-    : { email }, { requester, mayShareWith: (e) => mayShareWith(e, env) });
+    : { email }, { requester, mayShareWith: (e) => mayShareWith(e, env, partners) });
   await assertNoJobRunning(env, site);
   const args = { site, requester, ...wanted };
   const result = env.ORG_CONFIG

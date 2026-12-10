@@ -41,10 +41,18 @@ CloneIt calls to people with any Adobe account (an Adobe ID, or another company'
 | `PUBLIC_ACCESS` | Who may call CloneIt |
 |---|---|
 | `off` (today) | `adobe.com` only |
-| `partners` | also the emails and whole domains in `PARTNERS`, e.g. `jane@gmail.com, @partnerco.com` |
+| `partners` | also the people in the partners sheet (below) |
 | `on` | anyone with an Adobe account |
 
-Changing it is a config change and a redeploy. For people outside Adobe (`"audience": "external"` in
+Adobe people keep everything they have in every mode. Changing the mode is a config change and a redeploy.
+
+The partners are the DA sheet `scdemos/demo-registry/partners`, next to the templates: one row per partner,
+with an email (`jane@gmail.com`) or a whole domain (`@partnerco.com`) in a `partner` column. Other columns
+(who, why, until when) are notes. Only demo admins can edit it, and the worker picks changes up within a
+minute, with no deploy. With no sheet, nobody outside Adobe is let in; when DA can't be read, their calls answer
+`503 partners_read_failed_<status>`.
+
+For people outside Adobe (`"audience": "external"` in
 `POST /cloneit/whoami`):
 
 - Their Adobe account must have a verified email (`403` `email_not_verified` otherwise).
@@ -60,7 +68,8 @@ Changing it is a config change and a redeploy. For people outside Adobe (`"audie
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
 `token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`
-(not an Adobe account), `origin_not_allowed` (browser origin not listed).
+(not an Adobe account, or not let in by `PUBLIC_ACCESS`), `origin_not_allowed` (browser origin not listed); `502`
+`ims_profile_failed_<status>` (IMS didn't answer; try again).
 
 ## 1. Demo access
 
