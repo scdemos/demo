@@ -560,8 +560,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   build backup and reset for Helix 6 sites through the source bus, with the backup on a Helix 6 site.
 
 - [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): with a
-  caution that it's a Helix 6 demo and not every tool works there yet. Needs
-  [#166](https://github.com/scdemos/demo/pull/166) merged, the caution in Clone it, and the template row moved
+  caution that it's a Helix 6 demo and not every tool works there yet. Needs a merge of
+  [#166](https://github.com/scdemos/demo/pull/166) (open), the caution in Clone it, and the template row moved
   from `test` to the status everyone sees. Demo Admin backup and reset don't block it.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
