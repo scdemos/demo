@@ -35,7 +35,7 @@ const UI = {
   toastPartnersDown: 'The partner list can\'t be read right now. Reload CloneIt in a minute.',
   toastNotVerified: 'Verify the email address of your Adobe account (account.adobe.com), then reload CloneIt.',
   toastSignIn: 'Sign in to da.live with your Adobe account and open CloneIt from DA.',
-  ghPlaceholderPartner: 'optional: your GitHub username (invited to maintain the repo)',
+  ghPlaceholderPartner: 'optional: added as maintainer',
   toastNoTemplates: `No template sites are set up for CloneIt yet. ${HELP}`,
 };
 

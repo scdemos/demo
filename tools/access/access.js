@@ -65,12 +65,22 @@ function li(text, ok = true) {
   return el;
 }
 
-function link(href, text) {
+function link(href, text, newTab = false) {
   const a = document.createElement('a');
   a.href = href;
-  a.target = '_top';
+  a.target = newTab ? '_blank' : '_top';
+  if (newTab) a.rel = 'noopener';
   a.textContent = text;
   return a;
+}
+
+// first stop for everyone: the demo site and its demo area, to get comfortable with them
+const SITE = 'https://demo.bbird.live/en/';
+const DEMO_AREA = 'https://demo.bbird.live/demo-docs/';
+function exploreItem() {
+  const item = li('Explore ');
+  item.append(link(SITE, 'demo.bbird.live', true), ' and ', link(DEMO_AREA, 'the demo area', true), ' to get comfortable with the site: use cases, guides and how-tos.');
+  return item;
 }
 
 function showResult(r) {
@@ -105,7 +115,7 @@ function showResult(r) {
   next.append(p);
   if (failed.length) {
     const f = document.createElement('p');
-    f.textContent = 'Fix what failed and submit again, or ask a demo admin.';
+    f.textContent = `Fix what failed and submit again. ${HELP}`;
     next.append(f);
   }
   $('result').hidden = false;
@@ -117,6 +127,7 @@ async function showPartner(email) {
   $('partner-who').textContent = email;
   const gets = $('partner-gets');
   const next = $('partner-next');
+  gets.append(exploreItem());
   try {
     const { templates } = await post('browse', {}, CLONEIT);
     templates.forEach((t) => {
