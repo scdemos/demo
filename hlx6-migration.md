@@ -273,9 +273,8 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106)): reads fragments straight from the API through the shared
     limiter, lists the pages it couldn't read and asks "Fragments may be missing" before review and
     publish. Tested live on a Helix 6 test site.
-    A separate fix that isn't specific to Helix 6,
-    [adobe/da-nx#1118](https://github.com/adobe/da-nx/pull/1118) (open): a snapshot made with "Add new"
-    had no org and site until a reload, so "Find Fragments" read `/source/undefined/undefined/`.
+    The "Add new" bug in snapshot admin is a separate side fix
+    ([#259](https://github.com/scdemos/demo/issues/259), under "Fixes found along the way").
   - The schema editor (merged in [adobe/da-nx#936](https://github.com/adobe/da-nx/pull/936)) doesn't pace
     its requests.
 
@@ -474,6 +473,9 @@ These bugs exist on main too. They turned up while the Helix 6 fixes were compar
 - [ ] **Quick edit: failed preview**: [da-nx#1073](https://github.com/adobe/da-nx/pull/1073) (draft, `qepvstat`), [bug on main](https://github.com/adobe/da-nx/blob/d352ce19c3164d947e2caaacc627198ca9cc951b/nx/blocks/quick-edit-portal/src/utils.js#L284-L285).
   The message ends after the colon, because admin.hlx.page answers over HTTP/2, which has no status text. The branch adds the status code.
 
+- [ ] **Snapshot admin: new snapshot** ([#259](https://github.com/scdemos/demo/issues/259)): [da-nx#1118](https://github.com/adobe/da-nx/pull/1118) (open, `snapnew`).
+  A snapshot made with "Add new" has no org and site until a reload, so "Find Fragments" reads `/source/undefined/undefined/` and finds nothing, and the name field gets the wrong length limit. Checked live on a Helix 6 and a legacy DA test site.
+
 - [ ] **Quick edit: failed start**: [da-nx#1075](https://github.com/adobe/da-nx/pull/1075) (draft, `qeretry`), [bug on main](https://github.com/adobe/da-nx/blob/d352ce19c3164d947e2caaacc627198ca9cc951b/nx/blocks/quick-edit-portal/quick-edit-portal.js#L122-L127).
   A network error on the image cookie or the document check is kept for the life of the page, so nothing opens until a reload.
 
@@ -558,15 +560,15 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   (Dec 8) the access worker only accepts adobe.com accounts; the requests sheet write through admin.da.live
   is gone. Adobe sign-ups join `da-demosite-authors`, which has roles on demo-hlx6.
 
-- [ ] **Worker allowlists** ([#208](https://github.com/scdemos/demo/issues/208)):
-  [#240](https://github.com/scdemos/demo/pull/240) (draft, `srchcors`) adds demo-hlx6 origins to the
-  content-search worker. Both live preflights lacked the allow-origin header; the updated config
+- [ ] **Content search worker** ([#208](https://github.com/scdemos/demo/issues/208)):
+  [#240](https://github.com/scdemos/demo/pull/240) (draft, `srchcors`, linked to the issue) adds demo-hlx6 origins
+  to the content-search worker. Both live preflights lacked the allow-origin header; the updated config
   passed both locally. Search still uses demo's content. Merge and deploy `workers/content_search`
-  manually. [#166](https://github.com/scdemos/demo/pull/166) adds demo-hlx6's origins to the Clone It
-  worker, where every route needs an IMS token since [#243](https://github.com/scdemos/demo/pull/243).
-  Page Insights stays separate. The access worker ([#244](https://github.com/scdemos/demo/pull/244)) has no
-  demo-hlx6 origins and doesn't need them: the access app works for the whole org, and Clone It links to it
-  on demo.
+  manually. The other workers are tracked elsewhere: Clone It in [#187](https://github.com/scdemos/demo/issues/187)
+  ([#166](https://github.com/scdemos/demo/pull/166) adds demo-hlx6's origins, and every route needs an IMS token
+  since [#243](https://github.com/scdemos/demo/pull/243)), Page Insights in [#206](https://github.com/scdemos/demo/issues/206).
+  The access worker ([#244](https://github.com/scdemos/demo/pull/244)) doesn't need demo-hlx6's origins: the
+  access app works for the whole org, and Clone It links to it on demo.
 
 - [ ] **Customer demos** ([#209](https://github.com/scdemos/demo/issues/209)): the provisioning
   workflow creates code only. The `customer-demo` skill still assumes legacy DA and
