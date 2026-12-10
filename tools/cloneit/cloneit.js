@@ -659,6 +659,16 @@ function getGithubUser() {
   return (document.getElementById('github-user-input')?.value || '').trim();
 }
 
+/** The signed-in person can't use CloneIt: say why where the form was, and leave it out (not a passing toast). */
+function showBlocked(message) {
+  const note = document.getElementById('blocked-note');
+  const form = document.querySelector('#config-card .card-content');
+  if (!note) { showToast(message, 'error'); return; }
+  note.textContent = message;
+  note.hidden = false;
+  if (form) form.hidden = true;
+}
+
 /** Without the worker's GitHub token, demos can't be created: say so instead of failing later. */
 function applyAvailability() {
   const note = document.getElementById('unavailable-note');
@@ -858,9 +868,9 @@ async function init() {
   } catch (error) {
     console.error('Init failed:', error);
     if (error.message === 'templates_not_configured') showToast(UI.toastNoTemplates, 'error');
-    else if (error.message === 'user_not_allowed') showToast(UI.toastNotAllowed, 'error');
-    else if (error.message === 'email_not_verified') showToast(UI.toastNotVerified, 'error');
-    else if (String(error.message).startsWith('partners_read_failed')) showToast(UI.toastPartnersDown, 'error');
+    else if (error.message === 'user_not_allowed') showBlocked(UI.toastNotAllowed);
+    else if (error.message === 'email_not_verified') showBlocked(UI.toastNotVerified);
+    else if (String(error.message).startsWith('partners_read_failed')) showBlocked(UI.toastPartnersDown);
     else showToast(/sign_in|token/.test(error.message)
       ? UI.toastSignIn
       : 'CloneIt worker unavailable. Check ALLOWED_ORIGINS and deployment.', 'error');
