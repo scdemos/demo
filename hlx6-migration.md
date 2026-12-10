@@ -560,9 +560,12 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   build backup and reset for Helix 6 sites through the source bus, with the backup on a Helix 6 site.
 
 - [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): with a
-  caution that it's a Helix 6 demo and not every tool works there yet. Needs a merge of
-  [#166](https://github.com/scdemos/demo/pull/166) (open), the caution in Clone it, and the template row moved
-  from `test` to the status everyone sees. Demo Admin backup and reset don't block it.
+  caution that it's a Helix 6 demo and not every tool works there yet. The caution goes in the row's
+  description, which Clone it shows under the template choice with
+  [#262](https://github.com/scdemos/demo/pull/262) (open, `tpldesc`); the text is in the issue. Needs a merge of
+  [#166](https://github.com/scdemos/demo/pull/166) (open) and of [#262](https://github.com/scdemos/demo/pull/262)
+  (open), then the row gets the new description and status `live` instead of `test`. Demo Admin backup and
+  reset don't block it.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
