@@ -174,7 +174,7 @@ export async function applyAjoSections(main) {
   const spots = [...main.querySelectorAll(':scope > div')]
     .map((section) => [ajoSpotOf(section), section])
     .filter(([spot, section]) => spot && !servedByCampaign(section));
-  if (!spots.length || !martechReady || !canTarget()) return;
+  if (!spots.length || !AJO_CONFIG.surfaceHost || !martechReady || !canTarget()) return;
   const bySurface = new Map(spots.map(([spot, section]) => [surfaceOf(spot), section]));
   let inTime = true;
   const canGo = () => inTime && canTarget();
