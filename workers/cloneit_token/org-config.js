@@ -8,6 +8,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { techFetch, githubClient, grantDemoPermissions } from './index.js';
 import { removePermissions } from './admin.js';
 import { asResult } from './queue-result.js';
+import { applyShare, assertNoJobRunning } from './share.js';
+import { platformFor } from './platform.js';
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
@@ -37,6 +39,20 @@ export class OrgConfig extends DurableObject {
   remove(site) {
     const { env } = this;
     return this.serial(() => removePermissions(env, site, techFetch(env), sleep));
+  }
+
+  /** Sets one person's share of a demo (applyShare): its permissions rows, site roles and GitHub access. */
+  share(args) {
+    const { env } = this;
+    const org = env.ORG || 'scdemos';
+    const adminFetch = techFetch(env);
+    return this.serial(async () => {
+      // a delete that started since the route checked: its permissions step may have run already
+      await assertNoJobRunning(env, args.site);
+      return applyShare(args, {
+        org, adminFetch, gh: githubClient(env), platform: platformFor({ org, adminFetch }),
+      }, sleep);
+    });
   }
 }
 

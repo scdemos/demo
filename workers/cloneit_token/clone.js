@@ -98,7 +98,8 @@ function rewriteBaselineRefs(value, { org, template, site }) {
 
 /**
  * Site config for the new site: content from its DA folder, code from its own repo. Roles: the requester
- * as admin, *@adobe.com author/publish, plus the template's technical accounts so automation keeps working.
+ * as admin, plus the template's technical accounts so automation keeps working. Nobody else may preview or
+ * publish it until the requester shares it with them as an editor (share.js adds them to author and publish).
  */
 export function buildNewSiteConfig(baselineConfig, {
   org, template, site, email, contentSource, now = new Date(),
@@ -138,7 +139,7 @@ export function buildNewSiteConfig(baselineConfig, {
     delete pub.xwalk;
     config.public = pub;
   }
-  const role = { admin: [email].filter(Boolean), author: ['*@adobe.com'], publish: ['*@adobe.com'] };
+  const role = { admin: [email].filter(Boolean) };
   Object.entries(baselineConfig.access?.admin?.role || {}).forEach(([name, members]) => {
     (members || []).filter((m) => /@techacct\.adobe\.com$/i.test(m)).forEach((m) => {
       role[name] = [...new Set([...(role[name] || []), m])];
