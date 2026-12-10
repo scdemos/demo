@@ -75,8 +75,8 @@ function link(href, text, newTab = false) {
 }
 
 // first stop for everyone: the demo site and its demo area, to get comfortable with them
-const SITE = 'https://demo.bbird.live/en/';
-const DEMO_AREA = 'https://demo.bbird.live/demo-docs/';
+const SITE = 'https://demo.bbird.live';
+const DEMO_AREA = 'https://demo.bbird.live/demo';
 function exploreItem() {
   const item = li('Explore ');
   item.append(link(SITE, 'demo.bbird.live', true), ' and ', link(DEMO_AREA, 'the demo area', true), ' to get comfortable with the site: use cases, guides and how-tos.');
