@@ -65,22 +65,12 @@ function li(text, ok = true) {
   return el;
 }
 
-function link(href, text, newTab = false) {
+function link(href, text) {
   const a = document.createElement('a');
   a.href = href;
-  a.target = newTab ? '_blank' : '_top';
-  if (newTab) a.rel = 'noopener';
+  a.target = '_top';
   a.textContent = text;
   return a;
-}
-
-// first stop for everyone: the demo site and its demo area, to get comfortable with them
-const SITE = 'https://demo.bbird.live';
-const DEMO_AREA = 'https://demo.bbird.live/demo';
-function exploreItem() {
-  const item = li('Explore ');
-  item.append(link(SITE, 'demo.bbird.live', true), ' and ', link(DEMO_AREA, 'the demo area', true), ' to get comfortable with the site: use cases, guides and how-tos.');
-  return item;
 }
 
 function showResult(r) {
@@ -127,7 +117,6 @@ async function showPartner(email) {
   $('partner-who').textContent = email;
   const gets = $('partner-gets');
   const next = $('partner-next');
-  gets.append(exploreItem());
   try {
     const { templates } = await post('browse', {}, CLONEIT);
     templates.forEach((t) => {
