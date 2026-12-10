@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   preview:
-    if: github.event_name == 'push' || github.event.ref_type == 'branch'
+    # only in scdemos/demo itself: demo repos are copies of it and must never run these
+    if: github.repository == 'scdemos/demo' && (github.event_name == 'push' || github.event.ref_type == 'branch')
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

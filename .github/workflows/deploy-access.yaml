@@ -11,7 +11,8 @@ on:
 jobs:
   deploy:
     # production deploys come from main only, also when run by hand
-    if: github.ref == 'refs/heads/main'
+    # only in scdemos/demo itself: demo repos are copies of it and must never run these
+    if: github.repository == 'scdemos/demo' && (github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
