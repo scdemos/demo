@@ -25,16 +25,17 @@ const GH_USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 
 /** User-facing messages (avoid scattering literals). */
+const HELP = 'Adobe employees: ask in #aem-da-scdemos on Slack. Partners: reach out in your partner channel on Slack or Teams.';
 const UI = {
   toastSdkFailed:
     'Sign in to Document Authoring and open CloneIt from DA, then refresh.',
   toastReady: 'CloneIt is ready. Enter a site name and your GitHub username to start.',
   toastReadyPartner: 'CloneIt is ready. Enter a site name to start. A GitHub username is optional: add one to work on the code too.',
-  toastNotAllowed: 'CloneIt is open to Adobe employees and invited partners. Partners: ask your Adobe contact to invite you.',
+  toastNotAllowed: `CloneIt is open to Adobe employees and invited partners. ${HELP}`,
   toastNotVerified: 'Verify the email address of your Adobe account (account.adobe.com), then reload CloneIt.',
   toastSignIn: 'Sign in to da.live with your Adobe account and open CloneIt from DA.',
   ghPlaceholderPartner: 'optional: your GitHub username (invited to maintain the repo)',
-  toastNoTemplates: 'No template sites are set up for CloneIt yet. Ask a demo admin.',
+  toastNoTemplates: `No template sites are set up for CloneIt yet. ${HELP}`,
 };
 
 /** The worker requires the caller's own IMS token (from the DA SDK) on every request. */

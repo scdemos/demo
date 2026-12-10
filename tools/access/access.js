@@ -16,17 +16,22 @@ const CLONEIT_BRANCH = PREVIEW_RE.test(params.get('cloneit') || '') ? params.get
 const CLONEIT = CLONEIT_BRANCH ? `https://${CLONEIT_BRANCH}-demo-cloneit-token.aem-poc-lab.workers.dev/cloneit` : 'https://demo.bbird.live/cloneit';
 const CLONEIT_APP = `https://da.live/app/scdemos/demo/tools/cloneit/cloneit${CLONEIT_BRANCH ? `?worker=${CLONEIT_BRANCH}` : ''}`;
 
+// where to ask for help, shown with every message that needs a person
+const ADOBE_HELP = 'ask in #aem-da-scdemos on Slack.';
+const PARTNER_HELP = 'reach out in your partner channel on Slack or Teams.';
+const HELP = `Adobe employees: ${ADOBE_HELP} Partners: ${PARTNER_HELP}`;
+
 const MESSAGES = {
   sign_in_required: 'Open this page from da.live while signed in with your Adobe account.',
   token_not_accepted: 'Open this page from da.live while signed in with your Adobe account.',
   token_invalid: 'Your Adobe sign-in expired. Reload the page.',
   no_email_on_account: 'Your Adobe account has no email address.',
-  user_not_allowed: 'The demo is open to Adobe employees and invited partners. Adobe employees: sign in to da.live with your @adobe.com account. Partners: ask your Adobe contact to invite you.',
+  user_not_allowed: `The demo is open to Adobe employees and invited partners. Adobe employees: sign in to da.live with your @adobe.com account. Partners: ${PARTNER_HELP}`,
   email_not_verified: 'Verify the email address of your Adobe account (account.adobe.com), then reload this page.',
   ims_profile_failed: 'Adobe sign-in didn\'t answer. Reload the page.',
   invalid_github_user: 'That isn\'t a valid GitHub username.',
   github_user_not_found: 'GitHub has no user with that name. Check the spelling.',
-  not_configured: 'Access requests aren\'t set up yet. Ask a demo admin.',
+  not_configured: `Access requests aren't set up yet. ${HELP}`,
 };
 const say = (code) => MESSAGES[code] || MESSAGES[String(code).replace(/_\d+$/, '')] || code;
 
@@ -118,7 +123,7 @@ async function showPartner(email) {
       item.append(link(`https://da.live/#/scdemos/${t}`, `the ${t} site`), ' in Experience Workspace: every page, sheet and its config, to see how it\'s built.');
       gets.append(item);
     });
-    if (!templates.length) gets.append(li('No demo site is open to partners yet. Ask your Adobe contact.', false));
+    if (!templates.length) gets.append(li(`No demo site is open to partners yet: ${PARTNER_HELP}`, false));
   } catch (e) {
     gets.append(li(`Reading the demo site: not set up (${say(e.message)})`, false));
   }
