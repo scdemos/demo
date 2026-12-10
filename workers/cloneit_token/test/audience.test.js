@@ -99,9 +99,17 @@ function stubNetwork({
 } = {}) {
   let failing = profileFails;
   const calls = [];
-  vi.stubGlobal('fetch', async (url) => {
+  calls.org = { ':type': 'multi-sheet', permissions: { total: 0, data: [] } };
+  calls.writes = 0;
+  vi.stubGlobal('fetch', async (url, init = {}) => {
     const u = String(url);
     calls.push(u);
+    if (u === 'https://admin.da.live/config/scdemos/') {
+      if ((init.method || 'GET') === 'GET') return Response.json(calls.org);
+      calls.org = JSON.parse(init.body.get('config'));
+      calls.writes += 1;
+      return new Response('', { status: 200 });
+    }
     if (u.includes('/ims/validate_token')) return Response.json({ valid: true });
     if (u.includes('/ims/profile')) {
       if (failing > 0) {
@@ -262,6 +270,39 @@ describe('with PUBLIC_ACCESS partners', () => {
     const offCalls = stubNetwork({ email: 'jane@gmail.com', partners: sheet });
     expect((await call(env(), '/whoami')).status).toBe(403);
     expect([...calls, ...offCalls].some((u) => u.includes('partners.json'))).toBe(false);
+  });
+});
+
+describe('POST /browse', () => {
+  it('lets a partner read the public templates, once', async () => {
+    const calls = stubNetwork({ email: 'bob@partnerco.com', partners: [{ partner: '@partnerco.com' }] });
+    const e = env({ PUBLIC_ACCESS: 'partners' });
+    const res = await call(e, '/browse');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ audience: 'external', templates: ['pub'], joined: ['/pub/CONFIG', '/pub/+**'] });
+    expect(calls.org.permissions.data).toEqual([
+      {
+        path: '/pub/CONFIG', groups: 'bob@partnerco.com', actions: 'read', comments: BROWSE_COMMENT,
+      },
+      {
+        path: '/pub/+**', groups: 'bob@partnerco.com', actions: 'read', comments: BROWSE_COMMENT,
+      },
+    ]);
+    // never the internal template
+    expect(calls.org.permissions.data.some((r) => r.path.startsWith('/demo/'))).toBe(false);
+    // again: nothing left to write
+    const { writes } = calls;
+    expect((await (await call(e, '/browse')).json()).joined).toEqual([]);
+    expect(calls.writes).toBe(writes);
+  });
+  it('does nothing for Adobe people (they get access from the Access app)', async () => {
+    const calls = stubNetwork({ email: 'sc@adobe.com', profile: {} });
+    expect(await (await call(env(), '/browse')).json()).toEqual({ audience: 'internal', templates: [], joined: [] });
+    expect(calls.writes).toBe(0);
+  });
+  it('turns away people who are not let in', async () => {
+    stubNetwork({ email: 'jane@gmail.com' });
+    expect((await call(env(), '/browse')).status).toBe(403);
   });
 });
 

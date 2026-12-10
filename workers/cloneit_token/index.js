@@ -10,6 +10,7 @@
 //   DELETE /clones/<site>/share/<email> → the demo's requester takes a share away
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
 //   POST /permissions   → give the requester write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet
+//   POST /browse        → someone outside Adobe: read on the public templates (their content and config)
 //   POST /admin/clones  → demo admins: the CloneIt demos (see admin.js)
 //   GET  /products/<org>/<site>/…/index.json → public: a site's Edge Commerce product index, with CORS
 //   POST /              → readiness ping (never returns a token)
@@ -412,20 +413,26 @@ export async function grantDemoPermissions({
   const join = external
     ? { email, paths: [`/${template}/CONFIG`, `/${template}/+**`], actions: 'read' }
     : { email, paths: [`/${template}/+**`] };
+  const { added, joined } = await writePermissionRows(adminFetch, org, rows, join, wait);
+  return {
+    site, email, rows: rows.map((r) => r.path), added, joined,
+  };
+}
+
+/**
+ * Appends `rows` and joins `join` (addPermissionRows) in the org config's permissions sheet: reads, writes and
+ * re-reads until a read shows them there (if two writes overlap, the last one wins), up to 3 writes. Returns
+ * the paths it { added, joined }.
+ */
+async function writePermissionRows(adminFetch, org, rows, join, wait) {
   let joinedPaths = [];
   const path = `/config/${org}/`;
   let addedRows = [];
-  // append our rows at the end and re-read to check they're there (if two writes overlap, the last one wins)
-  // up to 3 writes, each checked by the next read
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const res = await adminFetch('da', path);
     if (!res.ok) throw Object.assign(new Error(`org_config_read_failed_${res.status}`), { status: 502 });
     const { config, added, joined } = addPermissionRows(await res.json(), rows, join);
-    if (!config) {
-      return {
-        site, email, rows: rows.map((r) => r.path), added: addedRows.map((r) => r.path), joined: joinedPaths,
-      };
-    }
+    if (!config) return { added: addedRows.map((r) => r.path), joined: joinedPaths };
     if (!joinedPaths.length) joinedPaths = joined;
     if (attempt === 3) break;
     if (!addedRows.length) addedRows = added;
@@ -436,6 +443,17 @@ export async function grantDemoPermissions({
     await wait(500);
   }
   throw Object.assign(new Error('org_config_write_not_confirmed'), { status: 502 });
+}
+
+/**
+ * Lets someone outside Adobe read the public templates, their content and config (`templates`: their sites),
+ * through the shared browse rows, so they can look around before they clone. Returns the paths it joined.
+ */
+export async function grantBrowse({ email, templates }, env, adminFetch, wait = sleep) {
+  const paths = templates.flatMap((t) => [`/${t}/CONFIG`, `/${t}/+**`]);
+  if (!email || !paths.length) return { email, joined: [] };
+  const { joined } = await writePermissionRows(adminFetch, env.ORG || DEFAULT_ORG, [], { email, paths, actions: 'read' }, wait);
+  return { email, joined };
 }
 
 /** Technical-account fetch against the Admin API or DA. */
@@ -641,6 +659,22 @@ async function startDelete(site, request, env, user, cors) {
   return jsonResponse(cors, job, 202);
 }
 
+/* ---------- browsing the templates ---------- */
+
+/**
+ * POST /browse: someone outside Adobe gets read on the public templates (grantBrowse) when they sign in, so they
+ * can see how a demo is built before cloning one. Adobe people get their access from the Access app: nothing.
+ */
+async function browse(env, user, cors) {
+  if (user.audience !== 'external') return jsonResponse(cors, { audience: user.audience, templates: [], joined: [] });
+  const templates = visibleTemplates(await loadTemplates(env, techFetch(env)), false, true).map((t) => t.site);
+  const args = { email: user.email, templates };
+  const result = env.ORG_CONFIG
+    ? fromResult(await env.ORG_CONFIG.getByName(env.ORG || DEFAULT_ORG).browse(args))
+    : await grantBrowse(args, env, techFetch(env));
+  return jsonResponse(cors, { audience: user.audience, templates, joined: result.joined });
+}
+
 /* ---------- sharing a demo (share.js) ---------- */
 
 /**
@@ -725,6 +759,7 @@ export default {
           email: user.email, audience: user.audience, standalone: !!env.GITHUB_PROVISION_TOKEN, team: env.GITHUB_TEAM || null,
         });
       }
+      if (pathname === '/browse') return await browse(env, user, cors);
       if (isTemplates) {
         // test templates are listed only on request (?include=test), and then only for demo admins
         const withTest = url.searchParams.get('include') === 'test';

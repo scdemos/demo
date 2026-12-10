@@ -16,6 +16,7 @@ Base URL: `https://demo.bbird.live`
 | `GET /cloneit/clones` | The signed-in person's own demos | Any Adobe account |
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
+| `POST /cloneit/browse` | People outside Adobe: read on the public templates, to look around before cloning | People `PUBLIC_ACCESS` lets in |
 | `GET /cloneit/clones/<site>/share` | Who a demo is shared with | The person who requested it |
 | `PUT /cloneit/clones/<site>/share` | Share a demo as editor or viewer, or change someone's role | The person who requested it |
 | `DELETE /cloneit/clones/<site>/share/<email>` | Stop sharing a demo with someone | The person who requested it |
@@ -64,6 +65,9 @@ For people outside Adobe (`"audience": "external"` in
   built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. They keep it
   after deleting their demo.
 - Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
+  The Access app is still their first step: it asks CloneIt who they are and, for them, calls
+  `POST /cloneit/browse`, which gives them read on every public template (`{ "audience", "templates", "joined" }`;
+  nothing for Adobe people) before they clone.
 - Demos can be shared with them (`PUT …/share`) once they're let in.
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),

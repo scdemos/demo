@@ -29,6 +29,11 @@ const UI = {
   toastSdkFailed:
     'Sign in to Document Authoring and open CloneIt from DA, then refresh.',
   toastReady: 'CloneIt is ready. Enter a site name and your GitHub username to start.',
+  toastReadyPartner: 'CloneIt is ready. Enter a site name to start. A GitHub username is optional: add one to work on the code too.',
+  toastNotAllowed: 'CloneIt is open to Adobe employees and invited partners. Partners: ask your Adobe contact to invite you.',
+  toastNotVerified: 'Verify the email address of your Adobe account (account.adobe.com), then reload CloneIt.',
+  toastSignIn: 'Sign in to da.live with your Adobe account and open CloneIt from DA.',
+  ghPlaceholderPartner: 'optional: your GitHub username (invited to maintain the repo)',
   toastNoTemplates: 'No template sites are set up for CloneIt yet. Ask a demo admin.',
 };
 
@@ -74,6 +79,10 @@ async function ensureWorkerReady() {
   }
   app.userEmail = data.email || '';
   app.standaloneAvailable = !!data.standalone;
+  // partners (people outside Adobe CloneIt lets in) need no GitHub account
+  app.external = data.audience === 'external';
+  const ghInput = document.getElementById('github-user-input');
+  if (app.external && ghInput) ghInput.placeholder = UI.ghPlaceholderPartner;
 }
 
 function wait(ms) {
@@ -90,6 +99,7 @@ const app = {
   imsToken: '',
   userEmail: '',
   standaloneAvailable: false,
+  external: false,
   templates: [],
 };
 
@@ -657,8 +667,9 @@ function updateCloneButtonState() {
   const cloneBtn = document.getElementById('clone-btn');
   const siteInput = document.getElementById('site-name-input');
   const { value } = validateSiteName(siteInput?.value || '', templateNames());
-  // the requester's GitHub username is required: they become admin of the new repo
-  const ghOk = GH_USER_RE.test(getGithubUser());
+  // Adobe people need their GitHub username (they become admin of the new repo); for partners it's optional
+  const gh = getGithubUser();
+  const ghOk = GH_USER_RE.test(gh) || (app.external && !gh);
   const urlOk = getCustomerSite() !== null;
   if (cloneBtn) {
     cloneBtn.disabled = !app.workerReady || !app.sdkReady || !app.standaloneAvailable || !value || !ghOk || !urlOk;
@@ -701,11 +712,13 @@ function setupEventListeners() {
         return;
       }
       const gh = getGithubUser();
-      if (!GH_USER_RE.test(gh)) {
-        showToast('Enter your GitHub username: you become admin of the new repo.', 'error');
+      if (!GH_USER_RE.test(gh) && !(app.external && !gh)) {
+        showToast(app.external ? 'That isn\'t a valid GitHub username. Leave it empty to clone without one.' : 'Enter your GitHub username: you become admin of the new repo.', 'error');
         return;
       }
-      try { localStorage.setItem(GH_USER_KEY, gh); } catch { /* storage unavailable */ }
+      if (gh) {
+        try { localStorage.setItem(GH_USER_KEY, gh); } catch { /* storage unavailable */ }
+      }
       cloneSite(value, { githubUser: gh, customerSite });
     });
   }
@@ -843,15 +856,17 @@ async function init() {
   } catch (error) {
     console.error('Init failed:', error);
     if (error.message === 'templates_not_configured') showToast(UI.toastNoTemplates, 'error');
-    else showToast(/sign_in|token|user_not_allowed/.test(error.message)
-      ? 'Sign in to da.live with your Adobe account and open CloneIt from DA.'
+    else if (error.message === 'user_not_allowed') showToast(UI.toastNotAllowed, 'error');
+    else if (error.message === 'email_not_verified') showToast(UI.toastNotVerified, 'error');
+    else showToast(/sign_in|token/.test(error.message)
+      ? UI.toastSignIn
       : 'CloneIt worker unavailable. Check ALLOWED_ORIGINS and deployment.', 'error');
   }
   if (!app.sdkReady) showToast(UI.toastSdkFailed, 'error');
   applyAvailability();
   updateCloneButtonState();
   if (app.workerReady && app.sdkReady && app.standaloneAvailable) {
-    showToast(UI.toastReady, 'success');
+    showToast(app.external ? UI.toastReadyPartner : UI.toastReady, 'success');
   }
 }
 
