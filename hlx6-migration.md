@@ -92,7 +92,7 @@ Fixed upstream:
   Retested Oct 29: list, search, preview and insert work. Loading takes 20-30s (paced listing) vs ~3s on demo.
 - [x] Schema editor lists, saves and deletes schemas on the source bus: [adobe/da-nx#936](https://github.com/adobe/da-nx/pull/936)
   (merged Nov 25). A new schema's name is checked first (HEAD, then POST), because the source bus has no
-  create-only save.
+  create-only save. Replaced on Dec 10 by the aem-apps schema editor; the old one is being removed.
 - [x] Scheduled publish of canvas pages (`.html` paths were refused at publish time): [adobe/da-live#1436](https://github.com/adobe/da-live/pull/1436).
   Scheduled snapshot publish is untested on Helix 6.
 - [x] YAML site config (`query.yaml`, `sitemap.yaml`) can be written through api.aem.live:
@@ -215,6 +215,14 @@ Known problems that won't be fixed.
   footer draw their icons inline. The logo is already in git. Only old preview pages and drafts refer to
   the missing SVGs; the redesign doesn't need them.
 
+- **Old da-nx schema editor**: it is being removed in favour of the aem-apps schema editor (Slack, Dec 10).
+  Its three side fixes are closed: markup and entities in schema text
+  ([da-nx#1071](https://github.com/adobe/da-nx/pull/1071) closed, [#218](https://github.com/scdemos/demo/issues/218)),
+  sheets that hide a schema ([da-nx#1069](https://github.com/adobe/da-nx/pull/1069) closed,
+  [#219](https://github.com/scdemos/demo/issues/219)) and failed save or delete
+  ([da-nx#1070](https://github.com/adobe/da-nx/pull/1070) closed, [#220](https://github.com/scdemos/demo/issues/220)).
+  The new editor doesn't have these bugs.
+
 ---
 
 ## Pending: Blocked on Helix 6
@@ -275,10 +283,14 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     publish. Tested live on a Helix 6 test site.
     The "Add new" bug in snapshot admin is a separate side fix
     ([#259](https://github.com/scdemos/demo/issues/259), under "Fixes found along the way").
-  - Schema editor ([adobe/da-nx#1122](https://github.com/adobe/da-nx/pull/1122), draft): reads schemas
-    through the shared site limiter from [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106), pauses
-    for `retry-after` on a 429 and 60 s on `Failed to fetch`, and after two retries lists the schemas it read
-    and names the ones it couldn't. Tested live with the limit tripped.
+  - Schema editor: [adobe/da-nx#1122](https://github.com/adobe/da-nx/pull/1122) (closed) went with the old
+    editor. The aem-apps editor gets the pacing in [adobe-rnd/aem-apps#84](https://github.com/adobe-rnd/aem-apps/pull/84)
+    (open): every Helix 6 call goes through nx2's per-site limiter, and a 429 left after the retries shows
+    a busy message. On demo-hlx6 the limiter loads in the app frame.
+  - Form editor (da-live): reads all schemas at once, drops a schema whose read fails without notice and
+    ignores a failed save
+    ([schemas.js#L128](https://github.com/adobe/da-live/blob/ec7c6398a596f4e40ddb25216761cb8a6724fdd6/blocks/form/utils/schemas.js#L128),
+    [persistence.js#L117](https://github.com/adobe/da-live/blob/ec7c6398a596f4e40ddb25216761cb8a6724fdd6/blocks/form/utils/persistence.js#L117)).
 
   Calls through admin.da.live (da-admin forwards them for Helix 6 sites; that's going away) get a readable
   429 with `retry-after: 60`, but no `x-ratelimit-*`, and count in the bucket at the POP da-admin reaches.
@@ -458,15 +470,6 @@ These bugs exist on main too. They turned up while the Helix 6 fixes were compar
 - [ ] **Media library: index lock refresh**: in [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, `mlhlx6`); [da-nx#1074](https://github.com/adobe/da-nx/pull/1074) (closed, `mllockhb`), [bug on main](https://github.com/adobe/da-nx/blob/d352ce19c3164d947e2caaacc627198ca9cc951b/nx/blocks/media-library/indexing/build.js#L271-L318).
   The build stops its 60-second lock refresh only after it deletes the lock, so a late refresh can write the lock again and the next build sees it as held for up to 10 minutes.
 
-- [ ] **Schema editor: markup in schema text**: [da-nx#1071](https://github.com/adobe/da-nx/pull/1071) (open, `schmesc`), [bug on main](https://github.com/adobe/da-nx/blob/87147d4a881441f968b11243d9445a6cb992f551/nx/blocks/schema-editor/utils/utils.js#L53).
-  In the Helix 6 editor, the branch keeps literal `<em>` and `&copy;` in a description after save and reload. Main drops the tags and decodes the entity. #936 already fixed the separate `$&` bug.
-
-- [ ] **Schema editor: files that aren't schemas**: [da-nx#1069](https://github.com/adobe/da-nx/pull/1069) (open, `schmhtml`), [bug on main](https://github.com/adobe/da-nx/blob/87147d4a881441f968b11243d9445a6cb992f551/nx/blocks/schema-editor/utils/utils.js#L106-L108).
-  A sheet in `.da/forms/schemas` can hide a valid schema with the same name. In da.live on legacy DA and Helix 6, main listed the sheets as invalid schemas and the fix opened the `.html` schema without fetching the sheets.
-
-- [ ] **Schema editor: failed save or delete**: [da-nx#1070](https://github.com/adobe/da-nx/pull/1070) (draft, `schmerr`), [bug on main](https://github.com/adobe/da-nx/blob/87147d4a881441f968b11243d9445a6cb992f551/nx/blocks/schema-editor/schema-editor.js#L162-L170).
-  The error goes to a field that only exists when creating a schema. With simulated 500s in da.live, the branch shows a warning for both save and delete.
-
 - [ ] **Translations: unreadable `translate.json`**: [da-nx#1076](https://github.com/adobe/da-nx/pull/1076) (draft, `loccfg`), [bug on main](https://github.com/adobe/da-nx/blob/d352ce19c3164d947e2caaacc627198ca9cc951b/nx/blocks/loc/utils/utils.js#L320).
   A read that throws is cached as an empty config. Validation reports missing languages and translate skips the site's DNT rules. The draft shows the error and retries next time. Merge [da-nx#996](https://github.com/adobe/da-nx/pull/996) first so a config error can't send empty pages for a waiting language.
 
@@ -577,7 +580,9 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
   404 on main and publishes on the branch. The three routes returned 200 on a disposable demo-hlx6
   page, then the page was taken down. DA still handles the app's source and config requests. The phone
-  app still points at demo, and Studio still checks DA permissions for reads and saves.
+  app still points at demo, and Studio still checks DA permissions for reads and saves. Studio also still
+  reads and writes `.html` structured content, which Helix 6 no longer supports
+  ([#272](https://github.com/scdemos/demo/issues/272)).
 
 - [ ] **Page insights** ([#206](https://github.com/scdemos/demo/issues/206)): the worker rejects
   demo-hlx6 at preflight. Do not simply change `SITE`: the write check treats a missing `X-da-actions`
@@ -604,6 +609,12 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 ---
 
 ## Pending: Config and content (our side)
+
+- [ ] **Structured content is JSON-only on Helix 6** ([#272](https://github.com/scdemos/demo/issues/272)): since
+  Dec 10 the form editor and the aem-apps schema editor read and write only `.json` there. demo-hlx6's 5
+  schemas and 8 documents are still `.html`, so the form editor shows "No schemas available". Needs the
+  conversion plus Frescopa Studio, the Frescopa app, the slides presenter and the "Manage Schemas" link
+  switched at the same time. Offline, all 5 schemas upgrade and all 8 documents validate.
 
 - [ ] **Keep the copy current** ([#213](https://github.com/scdemos/demo/issues/213)): the AJO guide,
   two videos and three audience fragments are live on demo-hlx6. The showcase links to all 28 guides.
