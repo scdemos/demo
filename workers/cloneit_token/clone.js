@@ -125,6 +125,10 @@ export function buildNewSiteConfig(baselineConfig, {
     delete config.sidekick.liveHost;
   }
   if (baselineConfig.headers && Object.keys(baselineConfig.headers).length) config.headers = { ...baselineConfig.headers };
+  // the sheets read as bulk metadata, e.g. /metadata.json and /integrations.json (scripts/integrations.js):
+  // site-relative, so the demo reads its own copies
+  const metadataSources = (baselineConfig.metadata?.source || []).filter((src) => typeof src === 'string' && /^\/[a-z0-9/._-]+\.json$/i.test(src));
+  if (metadataSources.length) config.metadata = { source: metadataSources };
   if (baselineConfig.robots?.txt) {
     // never point a demo's robots.txt at the template's sitemap host
     config.robots = { txt: `${baselineConfig.robots.txt.replace(/^Sitemap:.*$/gim, '').trim()}\n` };
