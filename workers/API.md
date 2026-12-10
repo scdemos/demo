@@ -40,8 +40,8 @@ CloneIt calls to people with any Adobe account (an Adobe ID, or another company'
 
 | `PUBLIC_ACCESS` | Who may call CloneIt |
 |---|---|
-| `off` (today) | `adobe.com` only |
-| `partners` | also the people in the partners sheet (below) |
+| `off` | `adobe.com` only |
+| `partners` (today) | also the people in the partners sheet (below) |
 | `on` | anyone with an Adobe account |
 
 Adobe people keep everything they have in every mode. Changing the mode is a config change and a redeploy.
