@@ -212,7 +212,7 @@ async function run(logId, fn, { action, target }) {
 /* ---------- Helix 6 API ---------- */
 
 // The Helix 6 API counts every call to a site, preflights too, and past 10 a second refuses the site's calls
-// for a minute. A call here counts twice: it isn't cached, and Chrome then sends its preflight every time.
+// for a minute. A call here counts twice: it skips the browser cache (no-store), so Chrome sends a preflight each time.
 // So calls to a site start at most 2.5 a second (5 counted).
 const RATE = 5;
 const pace = new Map(); // site -> { next: when the next call may start, until: no calls before (a 429) }
