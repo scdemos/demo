@@ -37,8 +37,10 @@ When the Admin API's ping says a template is on Helix 6 (header `x-api-upgrade-a
 - The Source Bus can't copy to another site, so Demo Admin reads each file and writes it as it is (`PUT`). Pages
   keep their `./media_` images, which stay in the template's media bus, so they show again after a reset. A page
   with an image linked by its full address can't be written that way, and the backup stops at that page.
-- The Helix 6 API allows 10 calls a second per site, preflights included. Demo Admin makes at most 5 a second per
-  site, so the first backup of demo-hlx6 (about 340 files) takes a few minutes, and later ones copy only what changed.
+- The Helix 6 API allows 10 calls a second per site, preflights included, and the browser sends a preflight before
+  each of Demo Admin's calls. So Demo Admin makes at most 2.5 calls a second per site. A call the limit refuses
+  waits a minute and is tried again, and so is a timeout or server error, after a short wait. The first backup of
+  demo-hlx6 (about 340 files) takes a few minutes, and later ones copy only what changed.
 - Deleted files go to the site's `.trash`, which backup and reset leave alone.
 - A Helix 6 publish doesn't update the query index, so reset and **Republish every page** update it for the pages
   they published.

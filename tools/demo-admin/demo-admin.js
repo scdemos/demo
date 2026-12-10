@@ -212,15 +212,14 @@ async function run(logId, fn, { action, target }) {
 /* ---------- Helix 6 API ---------- */
 
 // The Helix 6 API counts every call to a site, preflights too, and past 10 a second refuses the site's calls
-// for a minute. So calls to a site start at most 5 a second, and a call to a URL the page hasn't called yet
-// counts twice (its preflight).
+// for a minute. A call here counts twice: it isn't cached, and Chrome then sends its preflight every time.
+// So calls to a site start at most 2.5 a second (5 counted).
 const RATE = 5;
 const pace = new Map(); // site -> { next: when the next call may start, until: no calls before (a 429) }
-const called = new Set();
 
 /**
  * Calls the Helix 6 API for `site` at that pace. A 429 or a refused preflight waits for the site and tries again.
- * So does a 401: the API answers it now and then for a token it accepts on the next call.
+ * So do a timeout or server error, and a 401: the API answers it now and then for a token it accepts on the next call.
  */
 async function paced(site, url, init = {}) {
   const p = pace.get(site) || { next: 0, until: 0 };
@@ -228,22 +227,23 @@ async function paced(site, url, init = {}) {
   for (let attempt = 0; ; attempt += 1) {
     // other calls take their turn meanwhile, and a 429 can pause the site: look again after each wait
     while (Math.max(p.next, p.until) > Date.now()) await sleep(Math.max(p.next, p.until) - Date.now());
-    p.next = Date.now() + ((called.has(url) ? 1 : 2) * 1000) / RATE;
+    p.next = Date.now() + 2000 / RATE; // the call and its preflight
     let res;
     try {
       res = await fetch(url, { cache: 'no-store', ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } });
-      called.add(url);
     } catch (e) {
       // a preflight the API refused (429) fails the call itself
       if (attempt >= 2) throw e;
     }
-    if (res && ((res.status !== 429 && res.status !== 401) || attempt >= 2)) {
+    const again = !res || [401, 408, 429].includes(res.status) || res.status >= 500;
+    if (!again || attempt >= 2) {
       // close to the limit (other tabs or authors call the site too): slow down
       const limit = Number(res.headers.get('x-ratelimit-limit'));
       if (limit && Number(res.headers.get('x-ratelimit-rate')) >= 0.7 * limit) p.next = Math.max(p.next, Date.now() + 1000);
       return res;
     }
-    p.until = Date.now() + (res?.status === 401 ? 2 : Number(res?.headers.get('retry-after')) || 60) * 1000;
+    // the limit pauses the site for retry-after; anything else is tried again shortly
+    p.until = Date.now() + (!res || res.status === 429 ? Number(res?.headers.get('retry-after')) || 60 : 2) * 1000;
   }
 }
 
@@ -802,15 +802,28 @@ async function publishPages(pages, step, notes, { remove = false } = {}) {
     s(`${label}: ${todo.length - out.failed.length} of ${todo.length}`, out.failed.length ? 'fail' : 'done');
     notes.push(`${label}: ${todo.length - out.failed.length} of ${todo.length}.`, retryComment(label, out));
   }
-  // a Helix 6 bulk publish updates only the sitemap, not the query index
-  const published = pages.filter((p) => !failed.has(p));
-  if (HLX6 && !remove && published.length) {
-    const s = step('Updating the index');
-    await bulk('index', { paths: published }, s, 'Updating the index');
-    s(`Updated the index for ${published.length} pages`, 'done');
-    notes.push(`Updated the index for ${published.length} pages.`);
-  }
   return [...failed];
+}
+
+/**
+ * Updates the query index for published `pages` on a Helix 6 template (its bulk publish updates only the
+ * sitemap). Returns the pages that weren't indexed; a job that doesn't start leaves out all of them.
+ */
+async function indexPages(pages, step, notes) {
+  if (!HLX6 || !pages.length) return [];
+  const label = 'Updating the index';
+  const s = step(label);
+  let failed = pages;
+  try {
+    const out = await bulkPaths('index', pages, s, label);
+    ({ failed } = out);
+    notes.push(retryComment(label, out));
+  } catch (e) {
+    notes.push(say(e.message));
+  }
+  s(`${label}: ${pages.length - failed.length} of ${pages.length}`, failed.length ? 'fail' : 'done');
+  notes.push(`${label}: ${pages.length - failed.length} of ${pages.length}.`);
+  return failed;
 }
 
 /**
@@ -829,11 +842,14 @@ async function reset(step, notes) {
   s(`Backup from ${new Date(info.created).toLocaleString()}`, 'done');
 
   s = step('Comparing the demo with the backup');
-  const demoFolders = [];
+  let demoFolders = [];
   let demo = await allFiles(ROOT, demoFolders);
-  // backups made before .da was included have none: leave the demo's .da alone then
+  // backups made before .da was included have none: leave the demo's .da alone then (the Source Bus lists
+  // the .da folder too)
   if (!saved.some((f) => rel(f.path, BACKUP).startsWith('/.da/'))) {
-    demo = demo.filter((f) => !rel(f.path, ROOT).startsWith('/.da/'));
+    const outsideDa = (f) => !`${rel(f.path, ROOT)}/`.startsWith('/.da/');
+    demo = demo.filter(outsideDa);
+    demoFolders = demoFolders.filter(outsideDa);
   }
   const diff = compare(demo, saved, demoFolders, savedFolders);
   const changed = await contentChanged(diff.edited, (done) => {
@@ -926,11 +942,13 @@ async function reset(step, notes) {
     .filter((page) => !restoredPages.has(page));
   const problems = await publishPages(republish, step, notes);
   const stillOnline = await publishPages(offline, step, notes, { remove: true });
+  const notIndexed = await indexPages(republish.filter((p) => !problems.includes(p)), step, notes);
 
   const advice = [];
   if (problems.length) advice.push(`These pages didn't preview or publish, even on retry: ${problems.join(', ')}. Publish them from Experience Workspace, or reset again.`);
   // their DA pages are gone, so another reset won't find them: name them
   if (stillOnline.length) advice.push(`These added pages may still be online: ${stillOnline.join(', ')}. Unpublish them with Sidekick.`);
+  if (notIndexed.length) advice.push(`The index wasn't updated for ${notIndexed.join(', ')}. Republish every page to update it.`);
   const end = advice.length ? `Reset finished with problems. ${advice.join(' ')}` : 'The demo matches the backup';
   step(end)(end, advice.length ? 'fail' : 'done');
   return { result: advice.length ? 'problems' : 'ok' };
@@ -946,11 +964,13 @@ async function republishAll(step, notes) {
   const pages = (await daWalk(ROOT)).filter((f) => PUBLISHABLE.has(f.ext) && !isHidden(f.path, ROOT)).map(webPath);
   s(`${pages.length} pages and sheets`, 'done');
   const problems = await publishPages(pages, step, notes);
-  const end = problems.length
-    ? `Finished with problems. These pages didn't preview or publish, even on retry: ${problems.join(', ')}.`
-    : `Published all ${pages.length} pages and sheets`;
-  step(end)(end, problems.length ? 'fail' : 'done');
-  return { result: problems.length ? 'problems' : 'ok' };
+  const notIndexed = await indexPages(pages.filter((p) => !problems.includes(p)), step, notes);
+  const advice = [];
+  if (problems.length) advice.push(`These pages didn't preview or publish, even on retry: ${problems.join(', ')}.`);
+  if (notIndexed.length) advice.push(`The index wasn't updated for ${notIndexed.join(', ')}.`);
+  const end = advice.length ? `Finished with problems. ${advice.join(' ')}` : `Published all ${pages.length} pages and sheets`;
+  step(end)(end, advice.length ? 'fail' : 'done');
+  return { result: advice.length ? 'problems' : 'ok' };
 }
 
 /**
