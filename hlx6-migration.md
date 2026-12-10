@@ -275,8 +275,10 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     publish. Tested live on a Helix 6 test site.
     The "Add new" bug in snapshot admin is a separate side fix
     ([#259](https://github.com/scdemos/demo/issues/259), under "Fixes found along the way").
-  - The schema editor (merged in [adobe/da-nx#936](https://github.com/adobe/da-nx/pull/936)) doesn't pace
-    its requests.
+  - Schema editor ([adobe/da-nx#1122](https://github.com/adobe/da-nx/pull/1122), draft): reads schemas
+    through the shared site limiter from [adobe/da-nx#1106](https://github.com/adobe/da-nx/pull/1106), pauses
+    for `retry-after` on a 429 and 60 s on `Failed to fetch`, and after two retries lists the schemas it read
+    and names the ones it couldn't. Tested live with the limit tripped.
 
   Calls through admin.da.live (da-admin forwards them for Helix 6 sites; that's going away) get a readable
   429 with `retry-after: 60`, but no `x-ratelimit-*`, and count in the bucket at the POP da-admin reaches.
