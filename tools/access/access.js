@@ -105,7 +105,7 @@ function showResult(r) {
   next.append(p);
   if (failed.length) {
     const f = document.createElement('p');
-    f.textContent = 'Fix what failed and submit again, or ask a demo admin.';
+    f.textContent = `Fix what failed and submit again. ${HELP}`;
     next.append(f);
   }
   $('result').hidden = false;
