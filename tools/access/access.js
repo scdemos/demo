@@ -169,6 +169,8 @@ async function init() {
     setStatus('');
     $('form').hidden = false;
   } catch (e) {
+    // not let in (or can't be told yet): what signing up gives doesn't apply to them
+    if (['user_not_allowed', 'email_not_verified'].includes(e.message)) $('adobe-intro').hidden = true;
     setStatus(say(e.message), true);
   }
 }

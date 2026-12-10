@@ -1645,6 +1645,17 @@ body.cloneit-app {
   white-space: pre-wrap;
 }
 
+/* shown instead of the form when the signed-in person can't use CloneIt (not let in, unverified email, …) */
+.cloneit-blocked {
+  margin: 0 1.75rem 1.65rem;
+  padding: 16px 20px;
+  border: 2px solid var(--danger);
+  border-radius: 10px;
+  background: rgb(180 35 26 / 8%);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 .cloneit-unavailable {
   margin: 0 0 12px;
   padding: 10px 12px;
