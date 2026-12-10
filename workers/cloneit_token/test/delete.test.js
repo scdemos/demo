@@ -30,7 +30,8 @@ const registryRow = {
  * deleted by hand (repo, site, content); `registry` is its demo registry rows, written only with If-Match.
  */
 function fakes({
-  failed = 0, contentRounds = 1, gone = [], registry = [registryRow], conflicts = 0,
+  failed = 0, contentRounds = 1, gone = [], registry = [registryRow], conflicts = 0, config = demoConfig,
+  failedPath = '', stubborn = 0, limitedOnce = '',
 } = {}) {
   const deleted = [];
   const repo = { id: 1 };
@@ -40,6 +41,11 @@ function fakes({
   let org = JSON.stringify(orgConfig);
   let rounds = contentRounds;
   const reg = { rows: structuredClone(registry), version: 1, conflicts };
+  // Helix 6: the demo's Source Bus root, its sheets on preview and live, and what a rate limit refuses once
+  const source = new Set(['en/', 'index.html']);
+  const sheets = { live: new Set(['/redirects.json', '/metadata.json']), preview: new Set(['/redirects.json', '/metadata.json']) };
+  let limited = limitedOnce;
+  let left = stubborn;
   const gh = async (path, init = {}) => {
     if (path === '/repos/scdemos/acme' && init.method === 'DELETE') { repoGone = true; deleted.push('repo'); return { ok: true, status: 204 }; }
     if (repoGone) return { ok: false, status: 404, json: null };
@@ -63,7 +69,7 @@ function fakes({
     }
     if (path === '/config/scdemos/sites/acme.json') {
       if (method === 'DELETE') { siteGone = true; deleted.push('site'); return new Response(null, { status: 204 }); }
-      return siteGone ? new Response('', { status: 404 }) : Response.json(demoConfig);
+      return siteGone ? new Response('', { status: 404 }) : Response.json(config);
     }
     if (kind === 'da' && path === '/config/scdemos/') {
       if (method === 'POST') { org = init.body.get('config'); deleted.push('permissions'); return new Response(null, { status: 200 }); }
@@ -100,6 +106,43 @@ function fakes({
     if (poll) {
       const progress = poll[1] === 'status' ? { processed: 0, total: 0, failed: 0 } : { processed: 2, total: 2, failed };
       return Response.json({ state: 'stopped', progress });
+    }
+    const api = kind === 'api' && /^\/scdemos\/sites\/acme\/(.*)$/.exec(path)?.[1];
+    if (api && `${method} ${api}` === limited) {
+      limited = '';
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    }
+    if (api === 'source/' && method === 'GET') {
+      return Response.json([...source].map((name) => (name.endsWith('/') ? { name, 'content-type': 'application/folder' } : { name, 'content-type': 'text/html' })));
+    }
+    if (api?.startsWith('source/') && method === 'DELETE') {
+      const name = api.slice('source/'.length);
+      deleted.push(`source:${name}`);
+      // like the API: a deleted file or folder moves to .trash, deleting .trash/ empties it
+      if (name === '.trash/') source.delete(name);
+      else if (left > 0 && name === 'en/') left -= 1;
+      else if (source.delete(name)) source.add('.trash/');
+      return new Response(null, { status: 204 });
+    }
+    const single = /^(live|preview)(\/.+)$/.exec(api || '');
+    if (single && method === 'DELETE') {
+      deleted.push(`${single[1]}:${single[2]}`);
+      return new Response(null, { status: sheets[single[1]].delete(single[2]) ? 204 : 404 });
+    }
+    const bulk = /^(live|preview)\/$/.exec(api || '');
+    if (bulk && method === 'POST') {
+      const body = JSON.parse(init.body);
+      if (!body.delete || !body.forceAsync) return new Response('', { status: 400 });
+      deleted.push(`${bulk[1]}:${body.paths.join(',')}`);
+      return Response.json({ job: { topic: `${bulk[1]}-remove`, name: `job-${bulk[1]}`, state: 'created' } }, { status: 202 });
+    }
+    const removeJob = /^jobs\/(live-remove|preview-remove)\/(job-[a-z]+)\/details$/.exec(api || '');
+    if (removeJob) {
+      const found = removeJob[1] === 'live-remove' ? ['/en/index.md', '/index.md'] : ['/en/index.md', '/index.md', '/about.md'];
+      const resources = found.map((p) => ({ path: p, status: p === failedPath ? 403 : 204 }));
+      return Response.json({
+        topic: removeJob[1], name: removeJob[2], state: 'stopped', progress: { processed: found.length, total: found.length, failed: 0 }, data: { resources },
+      });
     }
     return new Response(`unexpected ${method} ${path}`, { status: 599 });
   };
@@ -238,15 +281,68 @@ describe('delete job', () => {
     expect(deleted).not.toContain('repo');
   });
 
-  it('refuses a Helix 6 demo before deleting anything: its content in the Source Bus would stay', async () => {
-    const { deleted, deps } = fakes();
-    const { adminFetch } = deps;
-    deps.adminFetch = async (kind, path, init = {}) => (path === '/config/scdemos/sites/acme.json' && !init.method
-      ? Response.json(hlx6DemoConfig)
-      : adminFetch(kind, path, init));
+  it('deletes a Helix 6 demo: its pages, the sheets the bulk jobs leave out, its Source Bus content and trash', async () => {
+    // the API stores a site's own Source Bus as type sourcebus without a url
+    const { deleted, deps } = fakes({ config: { ...hlx6DemoConfig, content: { source: { type: 'sourcebus' } } } });
+    const view = await runAll(newDeleteJob({
+      site: 'acme', email: 'admin@adobe.com', demoRequester: 'sc@adobe.com', repoId: 1,
+    }), deps);
+    expect(view).toMatchObject({ action: 'delete', status: 'done', percent: 100 });
+    expect(deleted).toEqual([
+      'live:/redirects.json', 'live:/metadata.json', 'live:/*',
+      'preview:/redirects.json', 'preview:/metadata.json', 'preview:/*',
+      'permissions', 'source:en/', 'source:index.html', 'source:.trash/', 'site', 'repo',
+    ]);
+    expect(view.result).toEqual({
+      unpublished: 4, unpreviewed: 5, permissionsRemoved: ['/acme/CONFIG', '/acme/**'], content: true, site: true, repo: true, registry: true,
+    });
+    expect(view.recent).toEqual([
+      'No scan needed on Helix 6', 'Unpublished 4 pages', 'Unpreviewed 5 pages', 'Removed permissions for /acme/CONFIG, /acme/**',
+      'Deleted its content in the Source Bus', 'Deleted the site', 'Deleted the GitHub repo scdemos/acme',
+      'Marked it deleted in the demo registry', 'acme is deleted',
+    ]);
+  });
+
+  it('removes the metadata sheets the Helix 6 site config names', async () => {
+    const { deleted, deps } = fakes({ config: { ...hlx6DemoConfig, metadata: { source: ['/meta/a.json', '/meta/b.json'] } } });
     const view = await runAll(newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 }), deps);
-    expect(view).toMatchObject({ status: 'failed', error: 'hlx6_delete_unsupported' });
+    expect(view.status).toBe('done');
+    expect(deleted.slice(0, 4)).toEqual(['live:/redirects.json', 'live:/meta/a.json', 'live:/meta/b.json', 'live:/*']);
+    // the job's 2 pages and the redirects sheet: the fake has no such metadata sheets
+    expect(view.result.unpublished).toBe(3);
+  });
+
+  it('stops before deleting anything for good when a Helix 6 page fails to unpublish', async () => {
+    const { deleted, deps } = fakes({ config: hlx6DemoConfig, failedPath: '/index.md' });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 }), deps);
+    expect(view).toMatchObject({ status: 'failed', error: 'unpublish_failed', details: { failed: 1, phase: 'unpublish' } });
+    expect(deleted).toEqual(['live:/redirects.json', 'live:/metadata.json', 'live:/*']);
+  });
+
+  it("refuses a Helix 6 site that shows another site's Source Bus", async () => {
+    const config = { ...hlx6DemoConfig, content: { source: { type: 'sourcebus', url: 'https://api.aem.live/scdemos/sites/demo-hlx6/source' } } };
+    const { deleted, deps } = fakes({ config });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 }), deps);
+    expect(view).toMatchObject({ status: 'failed', error: 'content_source_not_the_demo_folder' });
     expect(deleted).toEqual([]);
+  });
+
+  it('deletes the Source Bus content again until nothing is left', async () => {
+    const { deleted, deps } = fakes({ config: hlx6DemoConfig, stubborn: 1 });
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 }), deps);
+    expect(view.status).toBe('done');
+    expect(deleted.filter((d) => d.startsWith('source:'))).toEqual(['source:en/', 'source:index.html', 'source:.trash/', 'source:en/', 'source:.trash/']);
+  });
+
+  it('waits when the Helix 6 API refuses requests for now, then goes on', async () => {
+    const { deleted, deps } = fakes({ config: hlx6DemoConfig, limitedOnce: 'DELETE live/redirects.json' });
+    const job = newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 });
+    await advanceDelete(job, deps); // no scan on Helix 6
+    expect(await advanceDelete(job, deps)).toBe(60000);
+    expect(job.recent.at(-1)).toBe('AEM is busy: waiting 60s');
+    const view = await runAll(job, deps);
+    expect(view.status).toBe('done');
+    expect(deleted).toContain('live:/redirects.json');
   });
 
   it('a clone view says it is a clone', () => {
@@ -372,7 +468,7 @@ describe('DELETE /clones/<site>', () => {
     expect((await (await call(routeEnv(), '/clones/acme')).json()).error).toBe('not_a_cloneit_demo');
   });
 
-  it('refuses a Helix 6 demo for now, before a delete job starts', async () => {
+  it('starts the delete of a Helix 6 demo', async () => {
     stubNetwork();
     const stubbed = globalThis.fetch;
     vi.stubGlobal('fetch', async (url, init) => (String(url) === 'https://admin.hlx.page/config/scdemos/sites/acme.json'
@@ -380,9 +476,8 @@ describe('DELETE /clones/<site>', () => {
       : stubbed(url, init)));
     const e = routeEnv();
     const res = await call(e, '/clones/acme');
-    expect(res.status).toBe(409);
-    expect((await res.json()).error).toBe('hlx6_delete_unsupported');
-    expect(e.CLONE_JOB.jobs.acme).toBeUndefined();
+    expect(res.status).toBe(202);
+    expect(e.CLONE_JOB.jobs.acme).toMatchObject({ action: 'delete', status: 'running' });
   });
 
   it('hands a running delete back to whoever started it, so they can follow it again', async () => {

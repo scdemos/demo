@@ -78,7 +78,7 @@ const codeSyncDefault = (site) => ({
  */
 function fakeAem({
   files = { 'demo-hlx6': TEMPLATE_FILES }, sites = { 'demo-hlx6': HLX6_CONFIG }, queryYaml = 'indices: {}',
-  override = () => null, codeSync = null, daLists = {}, roles = {}, sourcebusNoUrl = false,
+  override = () => null, codeSync = null, daLists = {}, roles = {}, sourcebusNoUrl = false, statusOf = () => 200,
 } = {}) {
   const calls = [];
   const store = Object.fromEntries(Object.entries(files).map(([s, f]) => [s, { ...f }]));
@@ -139,7 +139,7 @@ function fakeAem({
         j.polls += 1;
         if (j.polls < 2) return json({ topic: j.topic, name: m[3], state: 'running', progress: { processed: 0, total: j.paths.length } });
         return json({
-          topic: j.topic, name: m[3], state: 'stopped', progress: { processed: j.paths.length, total: j.paths.length }, data: { resources: j.paths.map((p) => ({ path: p, status: 200 })) },
+          topic: j.topic, name: m[3], state: 'stopped', progress: { processed: j.paths.length, total: j.paths.length }, data: { resources: j.paths.map((p) => ({ path: p, status: statusOf(j.route, p) })) },
         });
       }
       m = /^\/scdemos\/sites\/([^/]+)\/index\/$/.exec(path);
@@ -497,6 +497,16 @@ describe('Helix 6 clone job', () => {
     expect(job.result.overlaySkipped).toBe(true);
     expect(aem.configs.acme.content.overlay).toBeUndefined();
     expect(publicView(job)).toMatchObject({ platform: 'hlx6', template: 'demo-hlx6' });
+  });
+
+  it("doesn't count a redirect source without a page as failed: Helix 6 previews it as 404, the sheet makes the redirect", async () => {
+    // like the API: a path with no document in the Source Bus previews as 404, redirect or not
+    const { job, aem } = await clone({ statusOf: (route, p) => (['/old', '/nav'].includes(p) ? 404 : 200) });
+    expect(job.status).toBe('done');
+    expect(Object.values(aem.jobs).find((j) => j.route === 'preview').paths).toContain('/old');
+    // /nav is a page that failed to preview: still a failure
+    expect(job.result.publish.failed).toEqual(['preview /nav (404)']);
+    expect(Object.values(aem.jobs).find((j) => j.route === 'live').paths).not.toContain('/old');
   });
 
   it('records the platform and the template repo in the job, for a run again', () => {
