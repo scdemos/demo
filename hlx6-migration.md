@@ -524,8 +524,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   between two Helix 6 scratch sites. On Dec 10 a full clone from the branch's worker Preview (`ci-hlx6-1210`)
   copied every file, previewed and published 197 pages and assets and built the query index in about 2
   minutes; pages, redirects, code and the index answer as on demo-hlx6. Its result listed the 4 redirect
-  sources as not previewed; a second clone after the fix (`ci-hlx6-1210b`, still up) lists nothing failed and
-  answers like the first one on 65 paths. The tests are in the repo now (vitest 192). Merging changes
+  sources as not previewed; a second clone after the fix (`ci-hlx6-1210b`, deleted the same way afterwards)
+  lists nothing failed and answers like the first one on 65 paths. The tests are in the repo now (vitest 192). Merging changes
   `workers/cloneit_token/**`, which deploys the production worker.
 
 - [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): works per template since
@@ -538,7 +538,9 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   media-bus images, snapshots and the live redirects stay. Unpublishing `/redirects.json` on Helix 6 leaves the
   live redirects, because helix-api-service passes the request info where the partition name belongs
   ([unpublish.js#L62](https://github.com/adobe/helix-api-service/blob/2b74a80e28b4b35547dad13c6ccbca48083ebfb2/src/live/unpublish.js#L62)),
-  so a later demo with the same name serves them again. On the branch's worker Preview it deleted `ci-hlx6-1210`
+  so a later demo with the same name serves them again
+  ([adobe/helix-api-service#628](https://github.com/adobe/helix-api-service/issues/628), fix in
+  [adobe/helix-api-service#629](https://github.com/adobe/helix-api-service/pull/629)). On the branch's worker Preview it deleted `ci-hlx6-1210`
   in about a minute, and 65 paths answer 404 on aem.page and aem.live. Once
   [#166](https://github.com/scdemos/demo/pull/166) merges, backup and reset are what's left here.
 
