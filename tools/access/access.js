@@ -32,8 +32,9 @@ const MESSAGES = {
   invalid_github_user: 'That isn\'t a valid GitHub username.',
   github_user_not_found: 'GitHub has no user with that name. Check the spelling.',
   not_configured: `Access requests aren't set up yet. ${HELP}`,
+  partners_read_failed: 'The partner list can\'t be read right now. Reload this page in a minute.',
 };
-const say = (code) => MESSAGES[code] || MESSAGES[String(code).replace(/_\d+$/, '')] || code;
+const say = (code) => MESSAGES[code] || MESSAGES[String(code).replace(/_(\d+|network)$/, '')] || code;
 
 const $ = (id) => document.getElementById(id);
 
@@ -145,17 +146,25 @@ async function init() {
     if (!imsToken) throw new Error('sign_in_required');
     // who is this? CloneIt knows Adobe people and the partners it lets in
     let me = null;
+    let cloneitError = null;
     try {
       me = await post('whoami', {}, CLONEIT);
     } catch (e) {
       // not let in: say why. CloneIt unreachable: Adobe people can still sign up below
       if (['user_not_allowed', 'email_not_verified'].includes(e.message)) throw e;
+      cloneitError = e;
     }
     if (me?.audience === 'external') {
       await showPartner(me.email);
       return;
     }
-    me = await post('whoami');
+    try {
+      me = await post('whoami');
+    } catch (e) {
+      // not an Adobe account, and CloneIt couldn't say whether they're a partner: show why it couldn't
+      if (e.message === 'user_not_allowed' && cloneitError) throw cloneitError;
+      throw e;
+    }
     $('who').textContent = me.name ? `${me.name} (${me.email})` : me.email;
     setStatus('');
     $('form').hidden = false;

@@ -32,6 +32,7 @@ const UI = {
   toastReady: 'CloneIt is ready. Enter a site name and your GitHub username to start.',
   toastReadyPartner: 'CloneIt is ready. Enter a site name to start. A GitHub username is optional: add one to work on the code too.',
   toastNotAllowed: `CloneIt is open to Adobe employees and invited partners. ${HELP}`,
+  toastPartnersDown: 'The partner list can\'t be read right now. Reload CloneIt in a minute.',
   toastNotVerified: 'Verify the email address of your Adobe account (account.adobe.com), then reload CloneIt.',
   toastSignIn: 'Sign in to da.live with your Adobe account and open CloneIt from DA.',
   ghPlaceholderPartner: 'optional: your GitHub username (invited to maintain the repo)',
@@ -859,6 +860,7 @@ async function init() {
     if (error.message === 'templates_not_configured') showToast(UI.toastNoTemplates, 'error');
     else if (error.message === 'user_not_allowed') showToast(UI.toastNotAllowed, 'error');
     else if (error.message === 'email_not_verified') showToast(UI.toastNotVerified, 'error');
+    else if (String(error.message).startsWith('partners_read_failed')) showToast(UI.toastPartnersDown, 'error');
     else showToast(/sign_in|token/.test(error.message)
       ? UI.toastSignIn
       : 'CloneIt worker unavailable. Check ALLOWED_ORIGINS and deployment.', 'error');

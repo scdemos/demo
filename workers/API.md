@@ -63,7 +63,8 @@ For people outside Adobe (`"audience": "external"` in
 - They write their demo only (`/<site>/CONFIG` and `/<site>/**`), never the template. They can read the
   template they cloned, its content and its config (`/<template>/+**`, `/<template>/CONFIG`), to see how it's
   built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. They keep it
-  after deleting their demo.
+  after deleting their demo. Adobe people get exactly the same when they clone: cloning never gives write on the
+  template.
 - Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
   The Access app is still their first step: it asks CloneIt who they are and, for them, calls
   `POST /cloneit/browse`, which gives them read on every public template (`{ "audience", "templates", "joined" }`;

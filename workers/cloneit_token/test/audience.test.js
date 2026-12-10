@@ -372,7 +372,7 @@ describe('provisionStandalone for someone outside Adobe', () => {
   });
 });
 
-describe('grantDemoPermissions for someone outside Adobe', () => {
+describe('grantDemoPermissions: the template is read only for whoever clones it', () => {
   const sheetWith = (rows) => ({ ':type': 'multi-sheet', permissions: { total: rows.length, data: rows } });
   const templateRow = { path: '/pub/+**', groups: 'sc@adobe.com', actions: 'write' };
   async function grant({ external, email = 'jane@gmail.com', rows = [templateRow] }) {
@@ -416,9 +416,20 @@ describe('grantDemoPermissions for someone outside Adobe', () => {
     expect(browseRows(config).map((r) => r.groups)).toEqual(['jane@gmail.com, bob@partnerco.com', 'jane@gmail.com, bob@partnerco.com']);
     expect(config.permissions.data).toContainEqual(other);
   });
-  it('still joins Adobe people to the template row they write, and makes no browse rows', async () => {
-    const { result, config } = await grant({ external: false });
-    expect(result.joined).toEqual(['/pub/+**']);
+  it('treats Adobe people the same: the browse rows, never the template row they could write', async () => {
+    const { result, config } = await grant({ external: false, email: 'ann@adobe.com' });
+    expect(result.joined).toEqual(['/pub/CONFIG', '/pub/+**']);
+    expect(config.permissions.data.find((r) => r.path === '/pub/+**' && r.actions === 'write')).toEqual(templateRow);
+    expect(browseRows(config).map((r) => r.groups)).toEqual(['ann@adobe.com', 'ann@adobe.com']);
+  });
+  it('reuses browse rows made with the earlier comment', async () => {
+    const legacy = 'CloneIt: people outside Adobe who cloned this template can browse it (read only)';
+    const old = ['/pub/CONFIG', '/pub/+**'].map((path) => ({
+      path, groups: 'jane@gmail.com', actions: 'read', comments: legacy,
+    }));
+    const { config } = await grant({ email: 'ann@adobe.com', rows: [templateRow, ...old] });
+    expect(config.permissions.data.filter((r) => r.comments === legacy).map((r) => r.groups))
+      .toEqual(['jane@gmail.com, ann@adobe.com', 'jane@gmail.com, ann@adobe.com']);
     expect(browseRows(config)).toEqual([]);
   });
 });

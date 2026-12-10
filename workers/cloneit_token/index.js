@@ -332,8 +332,10 @@ export function permissionRows(site, email) {
   ];
 }
 
-// the shared rows that let people outside Adobe browse a public template in DA (read only)
-export const BROWSE_COMMENT = 'CloneIt: people outside Adobe who cloned this template can browse it (read only)';
+// the shared rows that let the people who cloned a template browse it in DA (read only)
+export const BROWSE_COMMENT = 'CloneIt: people who cloned this template can browse it (read only)';
+// the same rows, made before Adobe people joined them too
+const BROWSE_COMMENTS = [BROWSE_COMMENT, 'CloneIt: people outside Adobe who cloned this template can browse it (read only)'];
 
 /**
  * Appends the rows missing from the org config's permissions sheet, and adds `join.email` to the existing rows
@@ -351,7 +353,7 @@ export function addPermissionRows(orgConfig, rows, join = { email: '', paths: []
   const joined = [];
   const browse = join.actions === 'read';
   const joins = (x) => join.paths.includes(x.path)
-    && (browse ? x.actions === 'read' && x.comments === BROWSE_COMMENT : x.actions === 'write');
+    && (browse ? x.actions === 'read' && BROWSE_COMMENTS.includes(x.comments) : x.actions === 'write');
   const data = sheet.data.map((x) => {
     if (!join.email || !joins(x) || listed(x, join.email)) return x;
     joined.push(x.path);
@@ -400,19 +402,15 @@ export async function assertOwnsDemo(site, email, env, gh, templates) {
 
 /** Reads the org config, appends the requester's rows, writes it back and checks they stuck (retries lost updates). */
 export async function grantDemoPermissions({
-  site, email, template, external = false,
+  site, email, template,
 }, env, { adminFetch, gh }, wait = sleep) {
   const org = env.ORG || DEFAULT_ORG;
   if (!template) throw Object.assign(new Error('template_required'), { status: 400 });
   await assertOwnsDemo(site, email, env, gh, template);
   const rows = permissionRows(site, email);
-  // also join the template's content row, so the requester can change the template like the rest of the team.
-  // Never the org's CONFIG row: whoever can write it can rewrite every permission, demo-registry's included.
-  // Someone outside Adobe never writes the template: they may read it, its content and config, to see how it's
-  // built (their demo has a copy of that config already)
-  const join = external
-    ? { email, paths: [`/${template}/CONFIG`, `/${template}/+**`], actions: 'read' }
-    : { email, paths: [`/${template}/+**`] };
+  // Nobody gets write on the template by cloning it, Adobe or not (write there is for its admins' groups):
+  // the requester joins its shared read rows, to see how it's built (their demo has a copy of its config already)
+  const join = { email, paths: [`/${template}/CONFIG`, `/${template}/+**`], actions: 'read' };
   const { added, joined } = await writePermissionRows(adminFetch, org, rows, join, wait);
   return {
     site, email, rows: rows.map((r) => r.path), added, joined,
