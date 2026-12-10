@@ -55,15 +55,16 @@ describe('audience rules', () => {
     expect(mayShareWith('bob@gmail.com', { PUBLIC_ACCESS: 'partners' }, ['jane@gmail.com'])).toBe(false);
     expect(mayShareWith('bob@gmail.com', { PUBLIC_ACCESS: 'on' })).toBe(true);
   });
-  it('external callers see live public templates only', () => {
+  it('external callers see the live templates, never the ones in test', () => {
     const t = [
-      { site: 'demo', status: 'live', audience: 'internal' },
-      { site: 'pub', status: 'live', audience: 'public' },
-      { site: 'pubtest', status: 'test', audience: 'public' },
+      { site: 'demo', status: 'live' },
+      { site: 'health', status: 'live' },
+      { site: 'beta', status: 'test' },
     ];
-    expect(visibleTemplates(t, false, true).map((x) => x.site)).toEqual(['pub']);
-    expect(visibleTemplates(t, true, true).map((x) => x.site)).toEqual(['pub']);
-    expect(visibleTemplates(t, false).map((x) => x.site)).toEqual(['demo', 'pub']);
+    expect(visibleTemplates(t, false, true).map((x) => x.site)).toEqual(['demo', 'health']);
+    expect(visibleTemplates(t, true, true).map((x) => x.site)).toEqual(['demo', 'health']);
+    expect(visibleTemplates(t, false).map((x) => x.site)).toEqual(['demo', 'health']);
+    expect(visibleTemplates(t, true).map((x) => x.site)).toEqual(['demo', 'health', 'beta']);
   });
 });
 
@@ -77,7 +78,8 @@ const token = () => {
 };
 const TEMPLATES = [
   { site: 'demo', title: 'Demo', status: 'live' },
-  { site: 'pub', title: 'Public demo', status: 'live', audience: 'public' },
+  { site: 'pub', title: 'Second demo', status: 'live' },
+  { site: 'beta', title: 'New one', status: 'test' },
 ];
 
 function fakeDo() {
@@ -186,25 +188,25 @@ describe('with PUBLIC_ACCESS on', () => {
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('email_not_verified');
   });
-  it('lists only public templates to them', async () => {
+  it('lists the live templates to them, like to Adobe people', async () => {
     stubNetwork();
     const { templates } = await (await call(on(), '/templates', { method: 'GET' })).json();
-    expect(templates.map((t) => t.site)).toEqual(['pub']);
+    expect(templates.map((t) => t.site)).toEqual(['demo', 'pub']);
   });
-  it('clones a public template without a GitHub account or a team check', async () => {
+  it('clones a template without a GitHub account or a team check', async () => {
     const calls = stubNetwork();
     const e = on();
-    const res = await call(e, '/clones', { body: { site: 'acme' } });
+    const res = await call(e, '/clones', { body: { site: 'acme', template: 'pub' } });
     expect(res.status).toBe(202);
     expect(e.CLONE_JOB.started.acme).toMatchObject({
       site: 'acme', template: 'pub', githubUser: '', external: true, email: 'jane@gmail.com',
     });
     expect(calls.some((u) => u.includes('/memberships/'))).toBe(false);
   });
-  it('refuses an internal template or a bad GitHub username', async () => {
+  it('refuses a template in test or a bad GitHub username', async () => {
     stubNetwork();
     const err = async (body) => (await (await call(on(), '/clones', { body })).json()).error;
-    expect(await err({ site: 'acme', template: 'demo' })).toBe('unknown_template');
+    expect(await err({ site: 'acme', template: 'beta' })).toBe('unknown_template');
     expect(await err({ site: 'acme', githubUser: 'bad user' })).toBe('invalid_github_user');
   });
   it('keeps the one-step routes to Adobe people', async () => {
@@ -274,22 +276,19 @@ describe('with PUBLIC_ACCESS partners', () => {
 });
 
 describe('POST /browse', () => {
-  it('lets a partner read the public templates, once', async () => {
+  it('lets a partner read the live templates, once', async () => {
     const calls = stubNetwork({ email: 'bob@partnerco.com', partners: [{ partner: '@partnerco.com' }] });
     const e = env({ PUBLIC_ACCESS: 'partners' });
     const res = await call(e, '/browse');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ audience: 'external', templates: ['pub'], joined: ['/pub/CONFIG', '/pub/+**'] });
-    expect(calls.org.permissions.data).toEqual([
-      {
-        path: '/pub/CONFIG', groups: 'bob@partnerco.com', actions: 'read', comments: BROWSE_COMMENT,
-      },
-      {
-        path: '/pub/+**', groups: 'bob@partnerco.com', actions: 'read', comments: BROWSE_COMMENT,
-      },
-    ]);
-    // never the internal template
-    expect(calls.org.permissions.data.some((r) => r.path.startsWith('/demo/'))).toBe(false);
+    expect(await res.json()).toEqual({
+      audience: 'external', templates: ['demo', 'pub'], joined: ['/demo/CONFIG', '/demo/+**', '/pub/CONFIG', '/pub/+**'],
+    });
+    expect(calls.org.permissions.data).toEqual(['/demo/CONFIG', '/demo/+**', '/pub/CONFIG', '/pub/+**'].map((path) => ({
+      path, groups: 'bob@partnerco.com', actions: 'read', comments: BROWSE_COMMENT,
+    })));
+    // never a template in test
+    expect(calls.org.permissions.data.some((r) => r.path.startsWith('/beta/'))).toBe(false);
     // again: nothing left to write
     const { writes } = calls;
     expect((await (await call(e, '/browse')).json()).joined).toEqual([]);

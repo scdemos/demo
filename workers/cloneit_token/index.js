@@ -10,13 +10,13 @@
 //   DELETE /clones/<site>/share/<email> → the demo's requester takes a share away
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
 //   POST /permissions   → give the requester write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet
-//   POST /browse        → someone outside Adobe: read on the public templates (their content and config)
+//   POST /browse        → someone outside Adobe: read on the live templates (their content and config)
 //   POST /admin/clones  → demo admins: the CloneIt demos (see admin.js)
 //   GET  /products/<org>/<site>/…/index.json → public: a site's Edge Commerce product index, with CORS
 //   POST /              → readiness ping (never returns a token)
 // Every route but /products requires the caller's own Adobe IMS access token (Authorization: Bearer …, as
 // provided by the DA SDK), validated against IMS and restricted to ALLOWED_EMAIL_DOMAINS, or with PUBLIC_ACCESS
-// also to partners or anyone with an Adobe account (audience.js; external callers clone public templates only,
+// also to partners or anyone with an Adobe account (audience.js; external callers clone live templates,
 // without a GitHub account and without access to the template). CORS origin checks
 // are a browser convenience only; they are not authentication. Callers with a token and no Origin (servers)
 // are let through. The technical account's token never leaves the worker.
@@ -444,7 +444,7 @@ async function writePermissionRows(adminFetch, org, rows, join, wait) {
 }
 
 /**
- * Lets someone outside Adobe read the public templates, their content and config (`templates`: their sites),
+ * Lets someone outside Adobe read the live templates, their content and config (`templates`: their sites),
  * through the shared browse rows, so they can look around before they clone. Returns the paths it joined.
  */
 export async function grantBrowse({ email, templates }, env, adminFetch, wait = sleep) {
@@ -660,7 +660,7 @@ async function startDelete(site, request, env, user, cors) {
 /* ---------- browsing the templates ---------- */
 
 /**
- * POST /browse: someone outside Adobe gets read on the public templates (grantBrowse) when they sign in, so they
+ * POST /browse: someone outside Adobe gets read on the live templates (grantBrowse) when they sign in, so they
  * can see how a demo is built before cloning one. Adobe people get their access from the Access app: nothing.
  */
 async function browse(env, user, cors) {

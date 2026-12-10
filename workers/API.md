@@ -16,7 +16,7 @@ Base URL: `https://demo.bbird.live`
 | `GET /cloneit/clones` | The signed-in person's own demos | Any Adobe account |
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
-| `POST /cloneit/browse` | People outside Adobe: read on the public templates, to look around before cloning | People `PUBLIC_ACCESS` lets in |
+| `POST /cloneit/browse` | People outside Adobe: read on the live templates, to look around before cloning | People `PUBLIC_ACCESS` lets in |
 | `GET /cloneit/clones/<site>/share` | Who a demo is shared with | The person who requested it |
 | `PUT /cloneit/clones/<site>/share` | Share a demo as editor or viewer, or change someone's role | The person who requested it |
 | `DELETE /cloneit/clones/<site>/share/<email>` | Stop sharing a demo with someone | The person who requested it |
@@ -57,7 +57,7 @@ For people outside Adobe (`"audience": "external"` in
 `POST /cloneit/whoami`):
 
 - Their Adobe account must have a verified email (`403` `email_not_verified` otherwise).
-- They see and clone only templates whose `audience` is `public` in the templates sheet (none by default).
+- They see and clone the live templates in the templates sheet, like Adobe people (never ones in `test`).
 - `githubUser` is optional. With one, GitHub invites them to maintain their demo's repo (code, branches,
   issues; not its settings or secrets). Without one, the repo stays public and they edit the demo in DA.
 - They write their demo only (`/<site>/CONFIG` and `/<site>/**`), never the template. They can read the
@@ -67,7 +67,7 @@ For people outside Adobe (`"audience": "external"` in
   template.
 - Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
   The Access app is still their first step: it asks CloneIt who they are and, for them, calls
-  `POST /cloneit/browse`, which gives them read on every public template (`{ "audience", "templates", "joined" }`;
+  `POST /cloneit/browse`, which gives them read on every live template (`{ "audience", "templates", "joined" }`;
   nothing for Adobe people) before they clone.
 - Demos can be shared with them (`PUT …/share`) once they're let in.
 

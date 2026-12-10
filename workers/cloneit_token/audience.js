@@ -5,7 +5,7 @@
 //              per jane@gmail.com or @partnerco.com; demo admins edit it, no deploy needed)
 //   on       → anyone with an Adobe account
 // Others ("external") must have a verified email on their Adobe account (anyone can make an Adobe ID with an
-// address that isn't theirs). They clone templates marked public only, get no access to the template itself,
+// address that isn't theirs). They clone the live templates, get read (never write) on the template they clone,
 // and need no GitHub account; Access (sc-team, Admin Console) stays Adobe-only.
 
 const MODES = ['off', 'partners', 'on'];
