@@ -420,6 +420,15 @@ along the way" below.
   the limit tripped). demo-hlx6 still has the Dec 8 test rules, library rows and one pending request. A push
   to the worker branch deploys shared CI, which uses production KV and can send real email.
 
+- [ ] **Manage tags** ([#260](https://github.com/scdemos/demo/issues/260)): [aem-apps #83](https://github.com/adobe-rnd/aem-apps/pull/83)
+  (open, `taghlx6`), stacked on [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82) (`tagfixes`,
+  fixes from the review of [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81)) and on
+  [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81) itself (Sagar Sane's taxonomy location check, approved,
+  not merged). That check refuses source bus taxonomy URLs. The fix accepts them, and on Helix 6 sites the app and the
+  plugin load, save, preview, publish and search pages on the source bus, paced like the fragments plugin. Tested Dec 10
+  on demo-hlx6 and a legacy site. demo-hlx6 has scratch files under `/drafts/taghlx6-test/` (a published taxonomy and
+  two tagged pages) for the PR's test URLs.
+
 - [ ] **EW chat (da-agent)** ([#184](https://github.com/scdemos/demo/issues/184)): keep `agnthlx6`
   local. A branch push replaces the shared CI worker, not the worker da.live uses. The DA bridge can
   forward source reads and saves, but doesn't fix the collab room or the version, copy, move and
