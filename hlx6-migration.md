@@ -543,9 +543,9 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   `workers/cloneit_token/**`, which deploys the production worker.
 
 - [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): works per template since
-  [#249](https://github.com/scdemos/demo/pull/249). With `?templates=test` it lists demo-hlx6, but backup and
+  [#249](https://github.com/scdemos/demo/pull/249). With `?templates=test` it lists demo-hlx6. On main, backup and
   reset go through admin.da.live, whose Helix 6 forwarding answers copy and delete with 410 (tried Dec 10 on
-  demo-hlx6): a backup or reset there fails at its first copy and changes nothing. On main the worker refuses to delete a source-bus clone.
+  demo-hlx6), so a backup or reset there fails at its first copy and changes nothing. On main the worker refuses to delete a source-bus clone.
   [#166](https://github.com/scdemos/demo/pull/166) adds a Helix 6 delete (Dec 10): it removes the redirects and
   metadata sheets one by one, unpublishes and unpreviews everything under `/` in bulk, moves the Source Bus
   content to the trash and empties it, then deletes the site, repo and registry row as before. Versions,
@@ -555,9 +555,15 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   so a later demo with the same name serves them again
   ([adobe/helix-api-service#628](https://github.com/adobe/helix-api-service/issues/628), fix in
   [adobe/helix-api-service#629](https://github.com/adobe/helix-api-service/pull/629)). On the branch's worker Preview it deleted `ci-hlx6-1210`
-  in about a minute, and 65 paths answer 404 on aem.page and aem.live. Once
-  [#166](https://github.com/scdemos/demo/pull/166) merges, backup and reset are what's left here. Plan (Dec 10):
-  build backup and reset for Helix 6 sites through the source bus, with the backup on a Helix 6 site.
+  in about a minute, and 65 paths answer 404 on aem.page and aem.live.
+  Backup and reset: [#263](https://github.com/scdemos/demo/pull/263) (open, `adminhx6`, Dec 10) backs up and resets
+  Helix 6 templates through the Helix 6 API. The backup is in the new Helix 6 site `scdemos/demo-backup` (created
+  Dec 10: site config only, code from `scdemos/demo`, demo-hlx6's admins as its only role), one folder per template.
+  Demo Admin reads each file and writes it with PUT, byte for byte, at 2.5 calls a second per site. Reset restores
+  what differs, moves what was added to `.trash`, republishes the restored pages, unpublishes the added ones and
+  updates the query index. Tested in the browser: a backup of demo-hlx6 (335 files, byte for byte) and a reset of a
+  test clone (source, aem.page, aem.live and query index match the backup). The first backup of demo-hlx6 into `scdemos/demo-backup` ran from da.live with `?ref=adminhx6` (Dec 10): 335 files in about 12 minutes, byte for byte, with its row in the operations log. Done here once
+  [#166](https://github.com/scdemos/demo/pull/166) (open) and [#263](https://github.com/scdemos/demo/pull/263) (open) are merged.
 
 - [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): with a
   caution that it's a Helix 6 demo and not every tool works there yet. The caution goes in the row's
