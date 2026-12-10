@@ -23,7 +23,7 @@ import {
 } from '../plugins/martech/src/index.js';
 import { getMarket, getStoredConsent, isGatedPage } from './shared.js';
 import { runExperimentation, runExperimentationLazy } from './experiment-loader.js';
-import { MARTECH_DATASTREAM_ID } from './ajo-config.js';
+import { INTEGRATIONS, martechConfigured } from './integrations.js';
 import {
   applyAjoSections, setAjoConsent, setAjoMartechReady,
 } from './ajo.js';
@@ -522,34 +522,34 @@ export function isMartechStarted() {
 
 /**
  * Starts martech for a visitor who accepted analytics. Only call it once per page view.
+ * Does nothing on a site that plugs in no Web SDK (integrations.js).
  * @param {{analytics: boolean, targeting: boolean}} consent the visitor's choice
  * @param {boolean} personalization whether Target personalizes this page
- * @returns {Promise<void>} resolves when Web SDK is set up
+ * @returns {Promise<void>|null} resolves when Web SDK is set up; null when it isn't plugged in
  */
 export function startMartech(consent, personalization) {
+  if (!martechConfigured()) return null;
   martechStarted = true;
   setAjoConsent(consent);
   const ready = initMartech(
     {
-      datastreamId: MARTECH_DATASTREAM_ID,
-      orgId: '138A07885EE042D20A495CFA@AdobeOrg',
+      datastreamId: INTEGRATIONS.datastream,
+      orgId: INTEGRATIONS.org,
       thirdPartyCookiesEnabled: false,
       // First-party Edge Network host (Adobe-managed certificate, CNAME to Adobe) so Adobe
       // cookies are set on bbird.live. Other hosts (aem.page/live) keep edge.adobedc.net,
       // where data.bbird.live would be third-party anyway.
       ...(window.location.hostname === 'demo.bbird.live' && { edgeDomain: 'data.bbird.live' }),
-      edgeConfigOverrides: {
-        com_adobe_target: {
-          propertyToken: '2375354b-3ff1-6d5d-1304-7c38fccd590b',
-        },
-      },
+      ...(INTEGRATIONS.targetProperty && {
+        edgeConfigOverrides: { com_adobe_target: { propertyToken: INTEGRATIONS.targetProperty } },
+      }),
     },
     {
       personalization,
       // personalized sections stay hidden, space reserved, until their offer is in place
       holdPersonalizedSections: true,
       beforePersonalizedReveal: waitForOfferBlocks,
-      launchUrls: ['https://assets.adobedtm.com/ace20f3fb313/d4fa519d75cf/launch-452113bfea88.min.js'],
+      launchUrls: INTEGRATIONS.launch,
       // Decision scopes + selector mapping are auto-discovered from section-metadata
       // `mbox` rows (server-rendered as `data-mbox` attributes), so no hardcoded
       // config is needed here. See the plugins/martech README,
