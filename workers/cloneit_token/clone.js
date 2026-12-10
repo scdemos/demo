@@ -455,8 +455,9 @@ async function phaseCopy(job, deps) {
     const sources = redirectSources(await deps.platform.readContent(job.site, 'redirects.json').catch(() => null))
       .filter((p) => !paths.includes(p));
     paths.push(...sources);
-    // Helix 6 previews a source without a page as 404, though the redirect works: not a failure
-    job.redirectSources = sources;
+    // Helix 6 previews a source without a page as 404, though the redirect works: not a failure there. Helix 5
+    // previews it as 200 once its redirect is in place, so a 404 there is one
+    if (deps.platform.name === 'hlx6') job.redirectSources = sources;
   }
   job.result.contentPaths = paths;
   delete job.copy;

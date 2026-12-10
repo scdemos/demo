@@ -16,6 +16,7 @@ const DA_ORIGIN = 'https://admin.da.live';
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const JOB_RE = /^job-[a-z0-9-]+$/i;
 const BULK_MAX = 1000;
+const JOB_POLLS = 900; // polls of one bulk job, 2s apart: 30 minutes
 const DEMO_TOPIC = 'customer-demo';
 
 export const DELETE_STEPS = ['scan', 'unpublish', 'unpreview', 'permissions', 'content', 'site', 'repo', 'registry'];
@@ -234,7 +235,7 @@ async function removeContent(env, site, adminFetch) {
 
 /** Runs one delete step for `site`; with `repoId`, only while the repo is still that very repo. */
 export async function deleteCloneStep({
-  site, step, job, repoId: expected, repoGoneAtStart = false,
+  site, step, job, repoId: expected, repoGoneAtStart = false, platform = '',
 }, env, { gh, adminFetch }, wait = sleep, now = Date.now) {
   if (!DELETE_STEPS.includes(step)) throw fail('invalid_step');
   const { config, repoGone, repoId } = await assertClone(site, step, env, { gh, adminFetch });
@@ -255,8 +256,8 @@ export async function deleteCloneStep({
   }
   if (api && (step === 'unpublish' || step === 'unpreview')) {
     // the sheets its bulk jobs leave out: the redirects and the metadata sheets the site config names
-    const sheets = ['/redirects.json', ...[].concat(config.metadata?.source || '/metadata.json')];
-    return { step, platform: 'hlx6', ...(await api.removeAll(site, step === 'unpublish' ? 'publish' : 'preview', sheets)) };
+    const sheets = ['/redirects.json', ...[].concat(config.metadata?.source || '/metadata.json').map((s) => `/${String(s).replace(/^\/+/, '')}`)];
+    return { step, platform: 'hlx6', job: await api.removeAll(site, step === 'unpublish' ? 'publish' : 'preview', sheets) };
   }
   if (step === 'unpublish') return { step, ...(await removeBulk(env, site, job, 'live', adminFetch)) };
   if (step === 'unpreview') return { step, ...(await removeBulk(env, site, job, 'preview', adminFetch)) };
@@ -268,6 +269,9 @@ export async function deleteCloneStep({
     return { step, ...removed };
   }
   if (step === 'content' && api) return { step, platform: 'hlx6', ...(await api.removeContent(site)) };
+  // a Helix 6 demo whose site config went away during the delete: its Source Bus doesn't answer anymore, and the
+  // DA folder of that name isn't the demo's
+  if (step === 'content' && platform === 'hlx6') return { step, platform: 'hlx6', left: true };
   if (step === 'content') return { step, ...(await removeContent(env, site, adminFetch)) };
   if (step === 'site') {
     if (!config) return { step, skipped: 'site_config_gone' };
@@ -425,18 +429,23 @@ async function deleteSlice(job, {
     const st = await jobState({ site, topic: w.topic, name: w.name }, env, deps);
     const p = st.progress;
     if (p) job.count = `${p.processed} / ${p.total}`;
-    if (st.state !== 'stopped') return 2000;
+    if (st.state !== 'stopped') {
+      // a job that never ends (AEM lost its run): stop instead of asking forever
+      job.polls = (job.polls || 0) + 1;
+      if (job.polls > JOB_POLLS) throw finalFail(`${phase}_job_stuck`);
+      return 2000;
+    }
+    delete job.polls;
     // stop before anything is deleted for good while pages may still be online
     if (p?.failed) throw finalFail(`${phase}_failed`, { failed: p.failed });
     job.waiting.shift();
     if (job.waiting.length) return 0;
     // a status job's progress doesn't count pages: count what it found
     if (phase === 'scan') return finishStep(job, `Found ${pages(await scannedCount(env, site, job.scanJob, adminFetch))}`);
-    // Helix 6: the pages its bulk job found, and the sheets removed before it
+    // Helix 6: what its bulk job found
     if (job.platform === 'hlx6') {
-      const n = (p?.total || 0) + (job.sheets || 0);
-      job.result[`${phase}ed`] = n;
-      return finishStep(job, `${phase === 'unpublish' ? 'Unpublished' : 'Unpreviewed'} ${pages(n)}`);
+      job.result[`${phase}ed`] = p?.total || 0;
+      return finishStep(job, `${phase === 'unpublish' ? 'Unpublished' : 'Unpreviewed'} ${pages(p?.total || 0)}`);
     }
     return finishStep(job, job.stepLine);
   }
@@ -447,7 +456,7 @@ async function deleteSlice(job, {
     return finishStep(job, `Nothing to ${phase}`);
   }
   const r = await deleteCloneStep({
-    site, step: phase, job: job.scanJob || '', repoId: job.repoId, repoGoneAtStart: !!job.repoGone,
+    site, step: phase, job: job.scanJob || '', repoId: job.repoId, repoGoneAtStart: !!job.repoGone, platform: job.platform,
   }, env, deps, wait, now);
   if (phase === 'scan') {
     if (r.skipped) return finishStep(job, 'The site has no config, so nothing of it is online');
@@ -462,7 +471,6 @@ async function deleteSlice(job, {
   if (phase === 'unpublish' || phase === 'unpreview') {
     // Helix 6: counted once its bulk job is done
     if (r.platform === 'hlx6') {
-      job.sheets = r.sheets;
       job.waiting = [r.job];
       return 0;
     }
@@ -480,6 +488,10 @@ async function deleteSlice(job, {
       job.contentRounds = (job.contentRounds || 0) + 1;
       if (job.contentRounds > 20) throw finalFail('content_not_deleted');
       return 0;
+    }
+    if (r.left) {
+      result('content', false);
+      return finishStep(job, 'Its content in the Source Bus is left: its site config was gone before the delete got to it');
     }
     result('content', true);
     return finishStep(job, r.platform === 'hlx6' ? 'Deleted its content in the Source Bus' : 'Deleted its content in DA');

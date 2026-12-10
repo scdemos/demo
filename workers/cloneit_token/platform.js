@@ -24,7 +24,7 @@
 //   editorUrl(site)                  → where authors edit the site (sync)
 // hlx6 only: buildIndex(site) builds the query index (a Helix 6 bulk publish updates only the sitemap);
 // listsHiddenFolders: its listings have the dot folders, which DA hides. For deleting a demo (admin.js):
-//   removeAll(site, topic, sheets)   → { job: { topic, name }, sheets: how many it removed }; topic is preview or publish
+//   removeAll(site, topic, sheets)   → { topic, name } of the bulk job; topic is preview or publish
 //   removeContent(site)              → { deleted: true }, or { more: true } while files are left
 
 async function failText(res) {
@@ -347,11 +347,9 @@ export function hlx6({
     // sheets: those are removed one by one first, which on preview also removes the redirects the sheet made
     async removeAll(site, topic, sheets) {
       const route = topic === 'publish' ? 'live' : 'preview';
-      let removed = 0;
       for (const sheet of sheets) {
         const res = await api(site, `${route}${sheet}`, { method: 'DELETE' });
-        if (res.ok) removed += 1;
-        else if (res.status !== 404) throw await failed(`${route}_delete_failed ${sheet}`, res);
+        if (!res.ok && res.status !== 404) throw await failed(`${route}_delete_failed ${sheet}`, res);
       }
       const res = await api(site, `${route}/`, {
         method: 'POST',
@@ -361,7 +359,7 @@ export function hlx6({
       if (!res.ok) throw await failed(`${route}_remove_failed`, res);
       const { job } = await res.json();
       if (!job?.name) throw new Error(`${route}: no job`);
-      return { job: { topic: job.topic, name: job.name }, sheets: removed };
+      return { topic: job.topic, name: job.name };
     },
     // Deleting a file or folder moves it to /.trash (with a version of each file); deleting /.trash/ empties it
     async removeContent(site) {

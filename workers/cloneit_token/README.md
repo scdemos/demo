@@ -51,11 +51,13 @@ requester joins the template's `author` and `publish` roles. The template's edit
 config) comes along, the pages its content overlay makes don't.
 
 Demo Admin deletes Helix 6 demos too. The Helix 6 API's bulk jobs unpublish and unpreview everything under `/`, so
-there's no scan. They leave out the redirects and metadata sheets, which the delete removes one by one first. The
-Source Bus content goes to its trash, and then the trash is emptied. Some things stay, none of them served once
-the site config is gone: the versions the Source Bus keeps of each deleted file, the images in the media bus, the
-redirects on live (unpublishing the sheet doesn't remove them on Helix 6), and the requester's place in the
-template's `author` and `publish` roles.
+there's no scan. They leave out the redirects and metadata sheets, which the delete removes one by one first, and
+`/.helix/` and `/.snapshots/`. The Source Bus content goes to its trash, and then the trash is emptied. Some things
+stay: the versions the Source Bus keeps of each deleted file, the images in the media bus, and the requester's
+place in the template's `author` and `publish` roles. The redirects on live and any snapshots stay too, and a later
+demo with the same name gets them back: it has the same content bus. Unpublishing the redirects sheet doesn't
+remove the redirects on Helix 6 (`live/unpublish.js` passes the request where the partition name belongs), and the
+bulk job keeps every redirect it finds.
 
 ## How a job runs
 
