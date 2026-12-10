@@ -368,7 +368,8 @@ along the way" below.
   Overlaps with [#896](https://github.com/adobe/da-nx/pull/896), [#992](https://github.com/adobe/da-nx/pull/992)
   and [#1073](https://github.com/adobe/da-nx/pull/1073). In the combined code, make
   [#1075](https://github.com/adobe/da-nx/pull/1075)'s retry test fail the document `HEAD`, not the upgrade check.
-  The PR has merge conflicts with main now (Dec 10).
+  Current main merged on Dec 10, no conflicts left; 5,074 tests passed and a live check passed on Helix 6 and
+  legacy. Review requested from Markus Haack, Hannes Hertach and Sharanya Vinod.
 
 - [ ] **Translations and rollouts**: [da-nx#1082](https://github.com/adobe/da-nx/pull/1082) (draft, `lochlx6`).
   The translation app, the editor's Rollout panel and the GLaaS image picker use the source bus on Helix 6,
