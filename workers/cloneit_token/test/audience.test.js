@@ -7,7 +7,7 @@ import {
 } from '../audience.js';
 import { resetTemplatesCache, visibleTemplates } from '../templates.js';
 import { newJob, publicView } from '../clone.js';
-import worker, { grantDemoPermissions, provisionStandalone } from '../index.js';
+import worker, { BROWSE_COMMENT, grantDemoPermissions, provisionStandalone } from '../index.js';
 
 const VERIFIED = { emailVerified: 'true' };
 
@@ -245,30 +245,50 @@ describe('provisionStandalone for someone outside Adobe', () => {
 describe('grantDemoPermissions for someone outside Adobe', () => {
   const sheetWith = (rows) => ({ ':type': 'multi-sheet', permissions: { total: rows.length, data: rows } });
   const templateRow = { path: '/pub/+**', groups: 'sc@adobe.com', actions: 'write' };
-  async function grant(external) {
-    let config = sheetWith([templateRow]);
+  async function grant({ external, email = 'jane@gmail.com', rows = [templateRow] }) {
+    let config = sheetWith(rows);
     const adminFetch = async (kind, path, init = {}) => {
       if ((init.method || 'GET') === 'GET') return Response.json(config);
       config = JSON.parse(init.body.get('config'));
       return new Response('', { status: 200 });
     };
     const gh = async (path) => {
-      if (path === '/repos/scdemos/acme') return { ok: true, status: 200, json: { id: 7, description: 'Customer demo: acme (requested by jane@gmail.com)' } };
+      if (path === '/repos/scdemos/acme') return { ok: true, status: 200, json: { id: 7, description: `Customer demo: acme (requested by ${email})` } };
       return { ok: true, status: 200, json: { names: ['customer-demo'] } };
     };
     const result = await grantDemoPermissions({
-      site: 'acme', email: 'jane@gmail.com', template: 'pub', external,
+      site: 'acme', email, template: 'pub', external,
     }, { ORG: 'scdemos' }, { adminFetch, gh }, async () => {});
     return { result, config };
   }
-  it('gives them their demo and nothing of the template', async () => {
-    const { result, config } = await grant(true);
-    expect(result.joined).toEqual([]);
-    expect(config.permissions.data.find((r) => r.path === '/pub/+**')).toEqual(templateRow);
-    expect(config.permissions.data.filter((r) => r.groups === 'jane@gmail.com').map((r) => r.path)).toEqual(['/acme/CONFIG', '/acme/**']);
+  const browseRows = (config) => config.permissions.data.filter((r) => r.comments === BROWSE_COMMENT);
+
+  it('gives them their demo, and read on the template and its config to browse it', async () => {
+    const { result, config } = await grant({ external: true });
+    expect(result.joined).toEqual(['/pub/CONFIG', '/pub/+**']);
+    // the template's write row is untouched
+    expect(config.permissions.data.find((r) => r.path === '/pub/+**' && r.actions === 'write')).toEqual(templateRow);
+    expect(browseRows(config)).toEqual([
+      {
+        path: '/pub/CONFIG', groups: 'jane@gmail.com', actions: 'read', comments: BROWSE_COMMENT,
+      },
+      {
+        path: '/pub/+**', groups: 'jane@gmail.com', actions: 'read', comments: BROWSE_COMMENT,
+      },
+    ]);
+    expect(config.permissions.data.filter((r) => r.groups === 'jane@gmail.com' && r.actions === 'write').map((r) => r.path))
+      .toEqual(['/acme/CONFIG', '/acme/**']);
   });
-  it('still joins Adobe people to the template row', async () => {
-    const { result } = await grant(false);
+  it('adds the next person to the same browse rows, never to other read rows', async () => {
+    const first = (await grant({ external: true })).config.permissions.data;
+    const other = { path: '/pub/+**', groups: 'team@adobe.com', actions: 'read' };
+    const { config } = await grant({ external: true, email: 'bob@partnerco.com', rows: [...first.filter((r) => !r.path.startsWith('/acme/')), other] });
+    expect(browseRows(config).map((r) => r.groups)).toEqual(['jane@gmail.com, bob@partnerco.com', 'jane@gmail.com, bob@partnerco.com']);
+    expect(config.permissions.data).toContainEqual(other);
+  });
+  it('still joins Adobe people to the template row they write, and makes no browse rows', async () => {
+    const { result, config } = await grant({ external: false });
     expect(result.joined).toEqual(['/pub/+**']);
+    expect(browseRows(config)).toEqual([]);
   });
 });

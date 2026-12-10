@@ -321,10 +321,15 @@ export function permissionRows(site, email) {
   ];
 }
 
+// the shared rows that let people outside Adobe browse a public template in DA (read only)
+export const BROWSE_COMMENT = 'CloneIt: people outside Adobe who cloned this template can browse it (read only)';
+
 /**
- * Appends the rows missing from the org config's permissions sheet, and adds `join.email` to the existing
- * `write` rows whose path is in `join.paths` (e.g. CONFIG and /demo/+**), as one more comma-separated entry.
- * Returns { config, added, joined } (config null when nothing changes).
+ * Appends the rows missing from the org config's permissions sheet, and adds `join.email` to the existing rows
+ * whose path is in `join.paths`, as one more comma-separated entry: by default `write` rows (Adobe people join
+ * the template's /demo/+** row), or with `join.actions` 'read' the read rows marked BROWSE_COMMENT, made when
+ * missing (people outside Adobe browse the template). Returns { config, added, joined } (config null when
+ * nothing changes).
  */
 export function addPermissionRows(orgConfig, rows, join = { email: '', paths: [] }) {
   const sheet = orgConfig?.permissions;
@@ -333,12 +338,24 @@ export function addPermissionRows(orgConfig, rows, join = { email: '', paths: []
   const has = (r) => sheet.data.some((x) => x.path === r.path && x.actions === r.actions && listed(x, r.groups));
   const added = rows.filter((r) => !has(r));
   const joined = [];
+  const browse = join.actions === 'read';
+  const joins = (x) => join.paths.includes(x.path)
+    && (browse ? x.actions === 'read' && x.comments === BROWSE_COMMENT : x.actions === 'write');
   const data = sheet.data.map((x) => {
-    if (!join.email || x.actions !== 'write' || !join.paths.includes(x.path) || listed(x, join.email)) return x;
+    if (!join.email || !joins(x) || listed(x, join.email)) return x;
     joined.push(x.path);
     const groups = String(x.groups || '').trim().replace(/,$/, '');
     return { ...x, groups: groups ? `${groups}, ${join.email}` : join.email };
   });
+  // the first person outside Adobe to clone a template makes its browse rows
+  if (browse && join.email) {
+    join.paths.filter((path) => !sheet.data.some((x) => x.path === path && joins(x))).forEach((path) => {
+      joined.push(path);
+      data.push({
+        path, groups: join.email, actions: 'read', comments: BROWSE_COMMENT,
+      });
+    });
+  }
   if (!added.length && !joined.length) return { config: null, added, joined };
   data.push(...added);
   return {
@@ -380,8 +397,11 @@ export async function grantDemoPermissions({
   const rows = permissionRows(site, email);
   // also join the template's content row, so the requester can change the template like the rest of the team.
   // Never the org's CONFIG row: whoever can write it can rewrite every permission, demo-registry's included.
-  // Never for someone outside Adobe: they get their demo only
-  const join = { email, paths: external ? [] : [`/${template}/+**`] };
+  // Someone outside Adobe never writes the template: they may read it, its content and config, to see how it's
+  // built (their demo has a copy of that config already)
+  const join = external
+    ? { email, paths: [`/${template}/CONFIG`, `/${template}/+**`], actions: 'read' }
+    : { email, paths: [`/${template}/+**`] };
   let joinedPaths = [];
   const path = `/config/${org}/`;
   let addedRows = [];

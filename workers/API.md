@@ -51,7 +51,10 @@ Changing it is a config change and a redeploy. For people outside Adobe (`"audie
 - They see and clone only templates whose `audience` is `public` in the templates sheet (none by default).
 - `githubUser` is optional. With one, GitHub invites them to maintain their demo's repo (code, branches,
   issues; not its settings or secrets). Without one, the repo stays public and they edit the demo in DA.
-- They get their demo only: write on `/<site>/CONFIG` and `/<site>/**`, never on the template.
+- They write their demo only (`/<site>/CONFIG` and `/<site>/**`), never the template. They can read the
+  template they cloned, its content and its config (`/<template>/+**`, `/<template>/CONFIG`), to see how it's
+  built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. They keep it
+  after deleting their demo.
 - Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
 - Demos can be shared with them (`PUT …/share`) once they're let in.
 
