@@ -4,7 +4,7 @@
 //   CAS Hub group da-demosite-authors (write on the demo site).
 //   Partners (people outside Adobe that CloneIt lets in, see workers/API.md) get read on the live templates
 //   (CloneIt's /browse) and go on to CloneIt; the access worker stays Adobe-only.
-//   Anyone else is told how to get invited.
+//   Both end on the same three buttons: Explore Demo, Demo Hub, Clone It. Anyone else is told how to get invited.
 const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const params = new URLSearchParams(window.location.search);
 // ?worker= is only honored for local testing
@@ -103,6 +103,12 @@ function showResult(r) {
     '.',
   );
   next.append(p);
+  if (!failed.length) {
+    const row = document.createElement('div');
+    row.className = 'access-actions';
+    row.append(...actions());
+    next.append(row);
+  }
   if (failed.length) {
     const f = document.createElement('p');
     f.textContent = `Fix what failed and submit again. ${HELP}`;
@@ -111,7 +117,7 @@ function showResult(r) {
   $('result').hidden = false;
 }
 
-// where a partner goes next: the site, the demo hub, and CloneIt
+// where everyone goes next, Adobe or partner: the site, the demo hub, and CloneIt
 const DEMO_SITE = 'https://demo.bbird.live';
 const DEMO_HUB = 'https://demo.bbird.live/demo';
 
@@ -125,16 +131,14 @@ function button(href, text, primary = false) {
   return a;
 }
 
+const actions = () => [button(DEMO_SITE, 'Explore Demo'), button(DEMO_HUB, 'Demo Hub'), button(CLONEIT_APP, 'Clone It', true)];
+
 /** Partners: read on the live templates (in the background), then three places to go. */
 async function showPartner(email) {
   $('adobe-intro').hidden = true;
   $('start').hidden = true;
   $('partner-who').textContent = email;
-  $('partner-actions').replaceChildren(
-    button(DEMO_SITE, 'Explore Demo'),
-    button(DEMO_HUB, 'Demo Hub'),
-    button(CLONEIT_APP, 'Clone It', true),
-  );
+  $('partner-actions').replaceChildren(...actions());
   const next = $('partner-next');
   const note = document.createElement('p');
   try {
