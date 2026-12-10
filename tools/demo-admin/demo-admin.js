@@ -215,10 +215,13 @@ async function run(logId, fn, { action, target }) {
 // for a minute. So calls to a site start at most 5 a second, and a call to a URL the page hasn't called yet
 // counts twice (its preflight).
 const RATE = 5;
-const pace = new Map(); // site → { next: when the next call may start, until: no calls before (a 429) }
+const pace = new Map(); // site -> { next: when the next call may start, until: no calls before (a 429) }
 const called = new Set();
 
-/** Calls the Helix 6 API for `site` at that pace; a 429 or a refused preflight waits for the site and tries again. */
+/**
+ * Calls the Helix 6 API for `site` at that pace. A 429 or a refused preflight waits for the site and tries again.
+ * So does a 401: the API answers it now and then for a token it accepts on the next call.
+ */
 async function paced(site, url, init = {}) {
   const p = pace.get(site) || { next: 0, until: 0 };
   pace.set(site, p);
@@ -234,13 +237,13 @@ async function paced(site, url, init = {}) {
       // a preflight the API refused (429) fails the call itself
       if (attempt >= 2) throw e;
     }
-    if (res && (res.status !== 429 || attempt >= 2)) {
+    if (res && ((res.status !== 429 && res.status !== 401) || attempt >= 2)) {
       // close to the limit (other tabs or authors call the site too): slow down
       const limit = Number(res.headers.get('x-ratelimit-limit'));
       if (limit && Number(res.headers.get('x-ratelimit-rate')) >= 0.7 * limit) p.next = Math.max(p.next, Date.now() + 1000);
       return res;
     }
-    p.until = Date.now() + (Number(res?.headers.get('retry-after')) || 60) * 1000;
+    p.until = Date.now() + (res?.status === 401 ? 2 : Number(res?.headers.get('retry-after')) || 60) * 1000;
   }
 }
 
