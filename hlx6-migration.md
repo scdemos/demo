@@ -517,21 +517,30 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   template's `author` and `publish` roles (no `config_admin` any more, like main's DA grants). The worker
   writes the clone's site config again when AEM Code Sync replaces it with its default, and builds the query
   index after the publish. A clone of a DA template makes the same calls as on main (compared in tests). The
-  delete refuses Helix 6 demos with `hlx6_delete_unsupported` before it deletes anything
-  ([#204](https://github.com/scdemos/demo/issues/204)), and the worker allows demo-hlx6's origins again.
+  worker also deletes Helix 6 demos (see Demo Admin below), a redirect source without a page no longer counts
+  as a failed preview on Helix 6 (Helix 6 previews it as 404, though the redirect works), and the worker allows
+  demo-hlx6's origins again.
   Tested: worker suite, lint, 75 tests outside the repo, and a live copy, preview, publish and index build
   between two Helix 6 scratch sites. On Dec 10 a full clone from the branch's worker Preview (`ci-hlx6-1210`)
   copied every file, previewed and published 197 pages and assets and built the query index in about 2
-  minutes; pages, redirects, code and the index answer as on demo-hlx6. The tests are in the repo now. Merging
-  changes `workers/cloneit_token/**`, which deploys the production worker.
+  minutes; pages, redirects, code and the index answer as on demo-hlx6. Its result listed the 4 redirect
+  sources as not previewed; a second clone after the fix (`ci-hlx6-1210b`, still up) lists nothing failed and
+  answers like the first one on 65 paths. The tests are in the repo now (vitest 192). Merging changes
+  `workers/cloneit_token/**`, which deploys the production worker.
 
 - [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): works per template since
   [#249](https://github.com/scdemos/demo/pull/249). With `?templates=test` it lists demo-hlx6, but backup and
   reset go through admin.da.live, whose Helix 6 forwarding answers copy and delete with 410 (from its code,
-  not tried): don't use them on demo-hlx6. On main the worker refuses to delete a source-bus clone; on
-  [#166](https://github.com/scdemos/demo/pull/166) it refuses with `hlx6_delete_unsupported`. A Helix 6 delete
-  for the worker is being added to [#166](https://github.com/scdemos/demo/pull/166) (Dec 10); the test clone
-  `ci-hlx6-1210` stays up until it can remove it.
+  not tried): don't use them on demo-hlx6. On main the worker refuses to delete a source-bus clone.
+  [#166](https://github.com/scdemos/demo/pull/166) adds a Helix 6 delete (Dec 10): it removes the redirects and
+  metadata sheets one by one, unpublishes and unpreviews everything under `/` in bulk, moves the Source Bus
+  content to the trash and empties it, then deletes the site, repo and registry row as before. Versions,
+  media-bus images, snapshots and the live redirects stay. Unpublishing `/redirects.json` on Helix 6 leaves the
+  live redirects, because helix-api-service passes the request info where the partition name belongs
+  ([unpublish.js#L62](https://github.com/adobe/helix-api-service/blob/2b74a80e28b4b35547dad13c6ccbca48083ebfb2/src/live/unpublish.js#L62)),
+  so a later demo with the same name serves them again. On the branch's worker Preview it deleted `ci-hlx6-1210`
+  in about a minute, and 65 paths answer 404 on aem.page and aem.live. Once
+  [#166](https://github.com/scdemos/demo/pull/166) merges, backup and reset are what's left here.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
