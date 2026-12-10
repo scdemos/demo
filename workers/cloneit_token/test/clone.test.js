@@ -513,6 +513,141 @@ describe('clone job', () => {
   });
 });
 
+// a DA template's clone, call by call: the Helix 6 platform leaves it as it was
+describe('clone job of a DA template', () => {
+  const one = () => fakeAdmin({ tree: { '': [file('a.html', 'a.html')] }, aemSites: { demo: BASE_CONFIG } });
+  const configCalls = (admin) => admin.calls.filter((c) => c.endsWith('/config/scdemos/sites/acme.json'));
+
+  it('makes these calls, in this order, and ends with this result', async () => {
+    const admin = one();
+    const { job, delays } = await runJob(start(), deps(admin));
+    expect(admin.calls).toEqual([
+      'da GET /config/scdemos/demo',
+      'da POST /config/scdemos/acme',
+      'helix GET /config/scdemos/sites/demo.json',
+      'helix PUT /config/scdemos/sites/acme.json',
+      'helix GET /config/scdemos/sites/demo/content/query.yaml',
+      'helix PUT /config/scdemos/sites/acme/content/query.yaml',
+      'helix GET /config/scdemos/sites/acme/content/query.yaml',
+      'helix POST /code/scdemos/acme/main/*',
+      'da GET /list/scdemos/demo',
+      'da GET /list/scdemos/demo/.a',
+      'da POST /copy/scdemos/demo/a.html',
+      'da GET /source/scdemos/acme/a.html',
+      'helix GET /code/scdemos/acme/main/scripts/aem.js',
+      'helix POST /preview/scdemos/acme/main/*',
+      'helix GET /job/scdemos/acme/main/preview/job-1/details',
+      'helix GET /job/scdemos/acme/main/preview/job-1/details',
+      'helix POST /live/scdemos/acme/main/*',
+      'helix GET /job/scdemos/acme/main/publish/job-2/details',
+      'helix GET /job/scdemos/acme/main/publish/job-2/details',
+      'da GET /source/scdemos/demo-registry/demos.json',
+      'da POST /source/scdemos/demo-registry/demos.json',
+    ]);
+    expect(delays).toEqual([0, 0, 0, 0, 0, 0, 2000, 2000, 0, 2000, 2000, 0, 0]);
+    expect(job.recent).toEqual(['GitHub: repository created from template', 'a.html', 'Previewing in bulk (one AEM job)', 'Publishing in bulk (one AEM job)']);
+    expect(job.result).toEqual({
+      site: 'acme',
+      previewUrl: 'https://main--acme--scdemos.aem.page/',
+      liveUrl: 'https://main--acme--scdemos.aem.live/',
+      daUrl: 'https://da.live/#/scdemos/acme',
+      repoUrl: 'https://github.com/scdemos/acme',
+      customerSite: 'https://acme.com',
+      daConfigCopied: true,
+      queryIndex: {
+        copied: true, verified: true, skippedNoBaseline: false, error: null,
+      },
+      copyFailed: [],
+      contentPaths: ['/a'],
+      codeSynced: true,
+      publish: { previewed: 1, published: 1, failed: [] },
+      permissions: {
+        site: 'acme', email: 'sc@adobe.com', rows: [], added: [], joined: [],
+      },
+    });
+  });
+
+  it("never reads the new site's config back, so an error or a URL without its slash there changes nothing", async () => {
+    const admin = one();
+    const failing = async (kind, path, init = {}) => {
+      const res = await admin.adminFetch(kind, path, init);
+      return path === '/config/scdemos/sites/acme.json' && !init.method ? text('', 503) : res;
+    };
+    expect((await runJob(start(), deps(admin, { platform: helix5({ org: ORG, adminFetch: failing }) }))).job.status).toBe('done');
+    expect(configCalls(admin)).toEqual(['helix PUT /config/scdemos/sites/acme.json']);
+
+    const other = one();
+    const noSlash = async (kind, path, init = {}) => {
+      const res = await other.adminFetch(kind, path, init);
+      if (path !== '/config/scdemos/sites/acme.json' || init.method || !res.ok) return res;
+      const config = await res.json();
+      return json({ ...config, content: { source: { type: 'markup', url: 'https://content.da.live/scdemos/acme' } } });
+    };
+    expect((await runJob(start(), deps(other, { platform: helix5({ org: ORG, adminFetch: noSlash }) }))).job.status).toBe('done');
+    expect(configCalls(other)).toEqual(['helix PUT /config/scdemos/sites/acme.json']);
+  });
+
+  it("leaves the template's editor config and content overlay out, and the result says nothing of them", async () => {
+    const admin = fakeAdmin({
+      tree: { '': [file('a.html', 'a.html')] },
+      aemSites: {
+        demo: {
+          ...BASE_CONFIG,
+          content: {
+            source: { type: 'markup', url: 'https://content.da.live/scdemos/demo/' },
+            overlay: { url: 'https://json2html.adobeaem.workers.dev/scdemos/demo/main', type: 'markup' },
+          },
+          editor: { da: { 'publish-workflow-config': [{ approvers: 'boss@adobe.com' }] } },
+        },
+      },
+    });
+    const { job } = await runJob(start(), deps(admin));
+    expect(admin.sites.acme).toEqual({
+      version: 2,
+      name: 'acme',
+      created: '2026-12-08T10:00:00.000Z',
+      lastModified: '2026-12-08T10:00:00.000Z',
+      content: { source: { type: 'markup', url: 'https://content.da.live/scdemos/acme/' } },
+      code: { owner: ORG, repo: 'acme', source: { type: 'github', url: 'https://github.com/scdemos/acme' } },
+      sidekick: { project: 'demo', host: 'main--acme--scdemos.aem.live' },
+      headers: { '/**': [{ key: 'x', value: 'y' }] },
+      robots: { txt: 'User-agent: *\n' },
+      public: { home: 'https://main--acme--scdemos.aem.page/', mixerConfig: { backends: { adobe_productbus: { host: 'scdemos/demo/' } } } },
+      access: {
+        admin: {
+          role: {
+            admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['*@adobe.com', 'c@techacct.adobe.com'], publish: ['*@adobe.com'],
+          },
+        },
+      },
+    });
+    expect(job.result).not.toHaveProperty('overlaySkipped');
+  });
+
+  it('writes the site config once, even when AEM Code Sync replaces it with its default', async () => {
+    const admin = one();
+    const codeSyncDefault = { code: { owner: ORG, repo: 'acme' }, content: { source: { type: 'markup', url: 'https://content.da.live/scdemos/acme/' } } };
+    // like AEM Code Sync for a new repo: its default config replaces the clone's when the code sync starts
+    const adminFetch = async (kind, path, init) => {
+      if (path === '/code/scdemos/acme/main/*') admin.sites.acme = codeSyncDefault;
+      return admin.adminFetch(kind, path, init);
+    };
+    const { job } = await runJob(start(), deps(admin, { platform: helix5({ org: ORG, adminFetch }) }));
+    expect(job.status).toBe('done');
+    expect(configCalls(admin)).toEqual(['helix PUT /config/scdemos/sites/acme.json']);
+    expect(admin.sites.acme).toEqual(codeSyncDefault);
+  });
+
+  it('counts a file DA fails to copy as failed, without waiting to copy it again', async () => {
+    const admin = fakeAdmin({ tree: { '': [file('a.html', 'a.html'), file('b.html', 'b.html')] }, aemSites: { demo: BASE_CONFIG }, bulk: { copyFails: ['b.html'] } });
+    const { job, delays } = await runJob(start(), deps(admin));
+    expect(job.status).toBe('done');
+    expect(job.result.copyFailed).toEqual(['b.html']);
+    expect(admin.calls.filter((c) => c === 'da POST /copy/scdemos/demo/b.html')).toHaveLength(1);
+    expect(delays.filter((x) => x > 3000)).toEqual([]);
+  });
+});
+
 /* ---------- routes ---------- */
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');

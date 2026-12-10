@@ -8,6 +8,7 @@ import worker from '../index.js';
 
 const env = { ORG: 'scdemos' };
 const demoConfig = { code: { owner: 'scdemos', repo: 'acme' }, content: { source: { url: 'https://content.da.live/scdemos/acme/' } } };
+const hlx6DemoConfig = { code: { owner: 'scdemos', repo: 'acme' }, content: { source: { type: 'sourcebus', url: 'https://api.aem.live/scdemos/sites/acme/source' } } };
 const orgConfig = {
   permissions: {
     total: 3,
@@ -237,6 +238,17 @@ describe('delete job', () => {
     expect(deleted).not.toContain('repo');
   });
 
+  it('refuses a Helix 6 demo before deleting anything: its content in the Source Bus would stay', async () => {
+    const { deleted, deps } = fakes();
+    const { adminFetch } = deps;
+    deps.adminFetch = async (kind, path, init = {}) => (path === '/config/scdemos/sites/acme.json' && !init.method
+      ? Response.json(hlx6DemoConfig)
+      : adminFetch(kind, path, init));
+    const view = await runAll(newDeleteJob({ site: 'acme', email: 'sc@adobe.com', repoId: 1 }), deps);
+    expect(view).toMatchObject({ status: 'failed', error: 'hlx6_delete_unsupported' });
+    expect(deleted).toEqual([]);
+  });
+
   it('a clone view says it is a clone', () => {
     expect(publicView(newJob({ site: 'acme', githubUser: 'x', email: 'sc@adobe.com' })).action).toBe('clone');
   });
@@ -358,6 +370,19 @@ describe('DELETE /clones/<site>', () => {
     stubNetwork({ topics: [] });
     expect((await (await call(routeEnv(), '/clones/demo')).json()).error).toBe('site_is_protected');
     expect((await (await call(routeEnv(), '/clones/acme')).json()).error).toBe('not_a_cloneit_demo');
+  });
+
+  it('refuses a Helix 6 demo for now, before a delete job starts', async () => {
+    stubNetwork();
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, init) => (String(url) === 'https://admin.hlx.page/config/scdemos/sites/acme.json'
+      ? Response.json(hlx6DemoConfig)
+      : stubbed(url, init)));
+    const e = routeEnv();
+    const res = await call(e, '/clones/acme');
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('hlx6_delete_unsupported');
+    expect(e.CLONE_JOB.jobs.acme).toBeUndefined();
   });
 
   it('hands a running delete back to whoever started it, so they can follow it again', async () => {

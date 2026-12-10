@@ -31,4 +31,15 @@ describe('CloneJob slices', () => {
   it('treat jobs from before templates as clones of demo', () => {
     expect(job({}).template).toBe('demo');
   });
+  it('work on the platform and template repo the job was started with', async () => {
+    const d = job({ template: 'demo-hlx6', platform: 'hlx6', templateRepo: 'demo' });
+    expect(d.platform.name).toBe('hlx6');
+    await d.provision({ site: 'acme' });
+    expect(provisionStandalone.mock.lastCall[0]).toMatchObject({ site: 'acme', template: 'demo-hlx6', templateRepo: 'demo' });
+    await d.grantPermissions({ site: 'acme', email: 'sc@adobe.com' });
+    expect(grantDemoPermissions.mock.lastCall[0]).toMatchObject({ site: 'acme', template: 'demo-hlx6', platform: 'hlx6' });
+  });
+  it('treat jobs from before platforms as helix5 clones', () => {
+    expect(job({}).platform.name).toBe('helix5');
+  });
 });
