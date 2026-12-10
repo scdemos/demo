@@ -50,11 +50,21 @@ async function loadTemplates() {
   select.replaceChildren(...app.templates.map((t) => Object.assign(new Option(t.status === 'test' ? `${t.title} (test)` : t.title, t.site), { title: t.description })));
   // the default is the first live template, as in the worker (a test one may come first for demo admins)
   select.value = (app.templates.find((t) => t.status !== 'test') || app.templates[0]).site;
+  showTemplateDescription();
   document.getElementById('template-field').hidden = app.templates.length < 2;
 }
 
 const selectedTemplate = () => document.getElementById('template-select')?.value || '';
 const templateNames = () => app.templates.map((t) => t.site);
+
+/** The picked template's description goes under the picker, e.g. what doesn't work on a Helix 6 demo yet. */
+function showTemplateDescription() {
+  const desc = document.getElementById('template-desc');
+  if (!desc) return;
+  const site = selectedTemplate();
+  desc.textContent = app.templates.find((t) => t.site === site)?.description || '';
+  desc.hidden = !desc.textContent;
+}
 
 async function ensureWorkerReady() {
   const response = await fetch(`${CLONEIT_WORKER_URL}whoami`, { method: 'POST', headers: authHeaders() });
@@ -570,7 +580,10 @@ async function startClone(siteName, githubUser, customerSite) {
     // the requester's own failed clone of this name goes on with the template it was started from
     if (e.message === 'template_differs_from_failed_run' && e.data?.template) {
       const select = document.getElementById('template-select');
-      if ([...select.options].some((o) => o.value === e.data.template)) select.value = e.data.template;
+      if ([...select.options].some((o) => o.value === e.data.template)) {
+        select.value = e.data.template;
+        showTemplateDescription();
+      }
       return startCloneWith(siteName, githubUser, customerSite, e.data.template);
     }
     const job = e.data?.job;
@@ -760,6 +773,7 @@ function setupEventListeners() {
   if (bulkBtn) bulkBtn.addEventListener('click', handleBulkAction);
 
   document.getElementById('github-user-input')?.addEventListener('input', updateCloneButtonState);
+  document.getElementById('template-select')?.addEventListener('change', showTemplateDescription);
 
   // the site name is suggested from the customer site until the SC edits it; clearing it resumes the suggestion
   const customerInput = document.getElementById('customer-site-input');

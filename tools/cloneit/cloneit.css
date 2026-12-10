@@ -531,6 +531,10 @@ body.cloneit-app {
   margin-top: 4px;
 }
 
+.label-hint[hidden] {
+  display: none;
+}
+
 .input-wrap {
   display: flex;
   align-items: stretch;
