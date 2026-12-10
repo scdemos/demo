@@ -15,9 +15,17 @@ the same thing again for test templates and for deleting someone else's demo.
 
 ## Tabs
 
-- **Template sites**: pick a template, then **Backup** (an incremental copy of its DA content, including the `.da` folder but not the
-  top-level `drafts` folder) or **Reset** (puts that content back to its last backup; `drafts` is left as it is). Backups are kept in
-  `scdemos/demo-registry/backup/<template>`. See [Helix 6 templates](#helix-6-templates) for templates whose content is in the Source Bus.
+- **Template sites**: pick a template, then **Backup** (an incremental copy of its content, including the `.da` folder but not the
+  top-level `drafts` folder) or **Reset** (puts that content back to its last backup; `drafts` is left as it is). Where the backup
+  is depends on where the template's content is:
+  - DA templates: `scdemos/demo-registry/backup/<template>`.
+  - Helix 6 templates (content in the Source Bus): the Helix 6 site `scdemos/demo-backup`, folder `<template>`. See
+    [Helix 6 templates](#helix-6-templates).
+
+  One place for both doesn't work: DA answers a copy into a Helix 6 site with 410, and the Source Bus refuses DA pages, whose
+  images link to `content.da.live`. Demo Admin checks a template's platform each time you pick it, so when a template such as
+  `demo` moves to Helix 6, its next backup goes to `demo-backup` without a code change. That first backup copies everything, and
+  the old backup in `demo-registry` isn't used anymore. Once no DA template is left, `demo-registry/backup` can go.
 - **CloneIt demos**: every CloneIt demo, found as the scdemos GitHub repos tagged `customer-demo` (template
   sites are never listed), with a filter by name or requester. **Delete** unpublishes and unpreviews the demo's pages, removes its DA permission rows and content,
   then deletes its site config and GitHub repo. You type the demo's name to confirm. Whatever was already deleted by
