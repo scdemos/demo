@@ -12,13 +12,13 @@ const sheet = (rows) => JSON.stringify({
   total: rows.length, limit: rows.length, offset: 0, data: rows, ':type': 'sheet',
 });
 const DEMO = {
-  site: 'demo', title: 'Demo site', description: 'Frescopa', status: 'live', skip: [],
+  site: 'demo', title: 'Demo site', description: 'Frescopa', status: 'live', skip: [], audience: 'internal',
 };
 const DEMO2 = {
-  site: 'demo2', title: 'Retail', description: '', status: 'live', skip: [],
+  site: 'demo2', title: 'Retail', description: '', status: 'live', skip: [], audience: 'internal',
 };
 const DEMO3 = {
-  site: 'demo3', title: 'New one', description: '', status: 'test', skip: [],
+  site: 'demo3', title: 'New one', description: '', status: 'test', skip: [], audience: 'internal',
 };
 
 describe('template sheet', () => {
@@ -35,7 +35,7 @@ describe('template sheet', () => {
   it('reads one row per template site', () => {
     expect(parseTemplates(sheet([DEMO, DEMO2, { ...DEMO3, status: ' Test ' }, { site: 'demo4', status: 'later' }]))).toEqual([
       DEMO, DEMO2, DEMO3, {
-        site: 'demo4', title: 'demo4', description: '', status: 'live', skip: [],
+        site: 'demo4', title: 'demo4', description: '', status: 'live', skip: [], audience: 'internal',
       }]);
   });
   it('takes the first sheet of a multi-sheet file, any column case, and skips bad or repeated rows', () => {
@@ -46,7 +46,7 @@ describe('template sheet', () => {
       },
     });
     expect(parseTemplates(multi)).toEqual([{
-      site: 'demo', title: 'demo', description: '', status: 'live', skip: [],
+      site: 'demo', title: 'demo', description: '', status: 'live', skip: [], audience: 'internal',
     }]);
   });
   it('reads nothing from something that is not a sheet', () => {

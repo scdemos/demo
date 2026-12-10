@@ -16,6 +16,7 @@ Base URL: `https://demo.bbird.live`
 | `GET /cloneit/clones` | The signed-in person's own demos | Any Adobe account |
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
+| `POST /cloneit/browse` | People outside Adobe: read on the public templates, to look around before cloning | People `PUBLIC_ACCESS` lets in |
 | `GET /cloneit/clones/<site>/share` | Who a demo is shared with | The person who requested it |
 | `PUT /cloneit/clones/<site>/share` | Share a demo as editor or viewer, or change someone's role | The person who requested it |
 | `DELETE /cloneit/clones/<site>/share/<email>` | Stop sharing a demo with someone | The person who requested it |
@@ -24,7 +25,7 @@ Base URL: `https://demo.bbird.live`
 
 Every call sends the signed-in person's own Adobe IMS access token: `Authorization: Bearer <token>`. The
 workers check it with IMS and take the person's email from it, never from the request, so an app always acts
-as the person who is signed in. Only `adobe.com` accounts are accepted.
+as the person who is signed in. Only `adobe.com` accounts are accepted, unless CloneIt is opened up (below).
 
 To let a new app in, an admin adds its IMS client id to `IMS_CLIENT_IDS` in both
 [`access/wrangler.toml`](access/wrangler.toml) and [`cloneit_token/wrangler.toml`](cloneit_token/wrangler.toml)
@@ -33,9 +34,47 @@ stage.livedemos.adobe.com). An app that calls from a browser also needs its orig
 the demo site and `https://livedemos.adobe.com` with its dev and stage hosts). A server
 sends no `Origin` and needs only the token.
 
+### People outside Adobe
+
+CloneIt's `PUBLIC_ACCESS` setting ([`cloneit_token/wrangler.toml`](cloneit_token/wrangler.toml)) opens the
+CloneIt calls to people with any Adobe account (an Adobe ID, or another company's Enterprise or Federated ID):
+
+| `PUBLIC_ACCESS` | Who may call CloneIt |
+|---|---|
+| `off` | `adobe.com` only |
+| `partners` (today) | also the people in the partners sheet (below) |
+| `on` | anyone with an Adobe account |
+
+Adobe people keep everything they have in every mode. Changing the mode is a config change and a redeploy.
+
+The partners are the DA sheet `scdemos/demo-registry/partners`, next to the templates: one row per partner,
+with an email (`jane@gmail.com`) or a whole domain (`@partnerco.com`) in a `partner` column. Other columns
+(who, why, until when) are notes. Only demo admins can edit it, and the worker picks changes up within a
+minute, with no deploy. With no sheet, nobody outside Adobe is let in; when DA can't be read, their calls answer
+`503 partners_read_failed_<status>`.
+
+For people outside Adobe (`"audience": "external"` in
+`POST /cloneit/whoami`):
+
+- Their Adobe account must have a verified email (`403` `email_not_verified` otherwise).
+- They see and clone only templates whose `audience` is `public` in the templates sheet (none by default).
+- `githubUser` is optional. With one, GitHub invites them to maintain their demo's repo (code, branches,
+  issues; not its settings or secrets). Without one, the repo stays public and they edit the demo in DA.
+- They write their demo only (`/<site>/CONFIG` and `/<site>/**`), never the template. They can read the
+  template they cloned, its content and its config (`/<template>/+**`, `/<template>/CONFIG`), to see how it's
+  built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. They keep it
+  after deleting their demo. Adobe people get exactly the same when they clone: cloning never gives write on the
+  template.
+- Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
+  The Access app is still their first step: it asks CloneIt who they are and, for them, calls
+  `POST /cloneit/browse`, which gives them read on every public template (`{ "audience", "templates", "joined" }`;
+  nothing for Adobe people) before they clone.
+- Demos can be shared with them (`PUT …/share`) once they're let in.
+
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
 `token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`
-(not an Adobe account), `origin_not_allowed` (browser origin not listed).
+(not an Adobe account, or not let in by `PUBLIC_ACCESS`), `origin_not_allowed` (browser origin not listed); `502`
+`ims_profile_failed_<status>` (IMS didn't answer; try again).
 
 ## 1. Demo access
 
@@ -106,7 +145,7 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
 
 - `site`: the demo's name (lowercase letters, numbers and dashes).
 - `githubUser`: the person's GitHub username. It must be in the demo's GitHub team; they become admin of the
-  new repo `scdemos/<site>`.
+  new repo `scdemos/<site>`. Optional for people outside Adobe, who are invited to maintain it instead.
 - `template` (optional): the `site` of a template from the list above. Leave it out for the first one.
 - `customerSite` (optional): the customer's website, shown in CloneIt's AI prompt.
 - `preview` (optional, default `true`): preview every copied page and asset (`aem.page`). `false` skips the bulk
@@ -236,7 +275,8 @@ curl -X PUT https://demo.bbird.live/cloneit/clones/acme/share -H "Authorization:
   their GitHub access (and an invite they haven't accepted), and `github` says `removed` for that user. Access they
   have through the scdemos org or a team (members of the demo's GitHub team have push on every demo repo) isn't
   the share's: `github` then says `team_access_kept`.
-- Only one person's `adobe.com` email (no wildcards), not the requester's own. There's no limit on how many people
+- Only one person's email (no wildcards), not the requester's own: `adobe.com`, or someone `PUBLIC_ACCESS`
+  lets in. Taking a share away always works. There's no limit on how many people
   a demo is shared with. A GitHub account can be given to one person per demo.
 - Taking GitHub access away comes first: if GitHub doesn't confirm it, the call answers `502
   github_access_not_removed_<status>` and changes nothing, and the same call again finishes it.

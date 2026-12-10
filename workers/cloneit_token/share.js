@@ -31,11 +31,15 @@ export async function assertNoJobRunning(env, site) {
   if (job?.status === 'running') throw fail(`${job.action === 'delete' ? 'delete' : 'clone'}_in_progress`, 409);
 }
 
-/** Checks a share request; returns it cleaned up: { email, role, githubUser }. */
-export function shareRequest({ email, role, githubUser }, { requester, allowedDomains }) {
+/**
+ * Checks a share request; returns it cleaned up: { email, role, githubUser }. `mayShareWith(email)`: whether
+ * that person could sign in and use the demo (audience.js).
+ */
+export function shareRequest({ email, role, githubUser }, { requester, mayShareWith }) {
   const who = String(email || '').trim().toLowerCase();
   if (!EMAIL_RE.test(who)) throw fail('invalid_email');
-  if (!allowedDomains.includes(who.split('@')[1])) throw fail('email_domain_not_allowed', 403);
+  // removing a share is always allowed (PUBLIC_ACCESS may have been turned off since it was made)
+  if (role !== undefined && !mayShareWith(who)) throw fail('email_domain_not_allowed', 403);
   if (same(who, requester)) throw fail('cannot_share_with_requester');
   if (role === undefined) return { email: who, role: null, githubUser: '' };
   if (!ROLES.includes(role)) throw fail('invalid_role');
@@ -137,11 +141,15 @@ async function updateOrgConfig(adminFetch, org, change, wait) {
 }
 
 /** Gives `githubUser` push on the demo's repo (an invite until they accept); never changes an admin's access. */
+// admin or maintain (a demo's requester outside Adobe maintains it): a share never lowers or removes it. GitHub
+// reports maintain as permission "write" and role_name "maintain"
+const keeps = (perm) => perm.json?.permission === 'admin' || perm.json?.role_name === 'maintain';
+
 async function grantPush(gh, org, site, githubUser) {
   // the only guard against lowering an admin's access: never act without knowing what they have
   const perm = await gh(`/repos/${org}/${site}/collaborators/${githubUser}/permission`);
   if (!perm.ok) return `failed_${perm.status}`;
-  if (perm.json?.permission === 'admin') return 'admin_already';
+  if (keeps(perm)) return 'admin_already';
   const res = await gh(`/repos/${org}/${site}/collaborators/${githubUser}`, { method: 'PUT', body: JSON.stringify({ permission: 'push' }) });
   if (res.status === 201) return 'invited';
   if (res.ok) return 'push';
@@ -154,7 +162,7 @@ async function revokePush(gh, org, site, githubUser) {
   // 404: no such GitHub user (anymore), so nothing of theirs to remove
   if (perm.status === 404) return 'removed';
   if (!perm.ok) return `failed_${perm.status}`;
-  if (perm.json?.permission === 'admin') return 'admin_kept';
+  if (keeps(perm)) return 'admin_kept';
   // every page of open invites: one left open could still be accepted after the share is gone
   const open = [];
   for (let page = 1; ; page += 1) {

@@ -5,7 +5,9 @@
 // their own Durable Objects but write the same sheet); production's jobs no longer overlap each other.
 
 import { DurableObject } from 'cloudflare:workers';
-import { techFetch, githubClient, grantDemoPermissions } from './index.js';
+import {
+  techFetch, githubClient, grantDemoPermissions, grantBrowse,
+} from './index.js';
 import { removePermissions } from './admin.js';
 import { asResult } from './queue-result.js';
 import { applyShare, assertNoJobRunning } from './share.js';
@@ -39,6 +41,12 @@ export class OrgConfig extends DurableObject {
   remove(site) {
     const { env } = this;
     return this.serial(() => removePermissions(env, site, techFetch(env), sleep));
+  }
+
+  /** Lets someone outside Adobe read the public templates (grantBrowse). */
+  browse(args) {
+    const { env } = this;
+    return this.serial(() => grantBrowse(args, env, techFetch(env), sleep));
   }
 
   /** Sets one person's share of a demo (applyShare): its permissions rows, site roles and GitHub access. */

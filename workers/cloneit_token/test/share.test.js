@@ -16,7 +16,7 @@ const ownRows = [
 const orgConfig = (rows) => ({ ':type': 'multi-sheet', permissions: { total: rows.length, data: rows } });
 
 describe('shareRequest', () => {
-  const ctx = { requester: REQ, allowedDomains: ['adobe.com'] };
+  const ctx = { requester: REQ, mayShareWith: (e) => e.endsWith('@adobe.com') };
   it('cleans up a valid request', () => {
     expect(shareRequest({ email: ' Ann@Adobe.com ', role: 'editor', githubUser: 'ann-gh' }, ctx))
       .toEqual({ email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh' });
@@ -165,6 +165,8 @@ function stubNetwork({
       state.permissionFails -= 1;
       return new Response('', { status: 503 });
     }
+    // GitHub reports maintain as permission write, role_name maintain
+    if (m && githubPerms[m[1]] === 'maintain') return Response.json({ permission: 'write', role_name: 'maintain' });
     if (m) return Response.json({ permission: githubPerms[m[1]] || ((state.teamMembers || []).includes(m[1]) ? 'write' : 'none') });
     m = /\/repos\/scdemos\/acme\/collaborators\/([^/]+)$/.exec(u);
     if (m && method === 'DELETE' && state.githubDeleteFails > 0) {
@@ -240,6 +242,14 @@ describe('PUT /clones/<site>/share', () => {
     const { state, env } = stubNetwork({ githubPerms: { 'sc-gh': 'admin' } });
     const res = await call(env, 'PUT', '/clones/acme/share', { email: 'ann@adobe.com', role: 'editor', githubUser: 'sc-gh' });
     expect((await res.json()).github).toEqual({ 'sc-gh': 'admin_already' });
+    expect(state.writes.filter((w) => w.startsWith('github'))).toEqual([]);
+  });
+  it("never lowers or removes a maintainer's access (a requester outside Adobe)", async () => {
+    const { state, env } = stubNetwork({ githubPerms: { 'jane-gh': 'maintain' } });
+    const shared = await call(env, 'PUT', '/clones/acme/share', { email: 'ann@adobe.com', role: 'editor', githubUser: 'jane-gh' });
+    expect((await shared.json()).github).toEqual({ 'jane-gh': 'admin_already' });
+    const removed = await call(env, 'DELETE', '/clones/acme/share/ann%40adobe.com');
+    expect((await removed.json()).github).toEqual({ 'jane-gh': 'admin_kept' });
     expect(state.writes.filter((w) => w.startsWith('github'))).toEqual([]);
   });
   it('refuses anyone but the requester, and changes nothing', async () => {
