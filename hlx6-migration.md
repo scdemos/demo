@@ -746,9 +746,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   200 since Dec 11, and the auth state toggle switches between the sign-in prompt and the member
   sections. The canvas still lets `metadata.json` override page-level nav and footer (confirmed on
   `/drafts/hlx6-tests/g1-authoring/nav-override`); filed as
-  [da-universal#358](https://github.com/adobe/da-universal/issues/358) (open) on Dec 11, and a separate
-  session is preparing the fix PR. demo-hlx6 pages that set nav or footer use the same paths as
-  `metadata.json`, so the demo isn't affected.
+  [da-universal#358](https://github.com/adobe/da-universal/issues/358) (open) on Dec 11. Fix PR:
+  [da-universal#359](https://github.com/adobe/da-universal/pull/359) (open), reviewers Hannes and Andrei.
+  demo-hlx6 pages that set nav or footer use the same paths as `metadata.json`, so the demo isn't
+  affected.
 
 - [ ] **Test content** ([#197](https://github.com/scdemos/demo/issues/197)): keep `/drafts/hlx6-tests/`
   (15 folders, 48 files on Dec 11) while open PRs link there.
