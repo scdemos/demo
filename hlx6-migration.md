@@ -717,13 +717,13 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   demo-hlx6 kept their October copies live. Ask their last editors (Mark, Kunwar, Jian) whether to
   restore or unpublish them; a Slack draft is ready. Keep these eight paths out of removal.
 
-- [ ] **Access roles** ([#190](https://github.com/scdemos/demo/issues/190)): on Dec 11 the group-only
+- [x] **Access roles** ([#190](https://github.com/scdemos/demo/issues/190)): on Dec 11 the group-only
   test account, with its group briefly in the roles of `*@adobe.com` and then of `da-demosite-authors`,
   behaved as the policy checks predicted (details in [#202](https://github.com/scdemos/demo/issues/202)).
   An email wildcard (`*@ben-peter.com` in `view` and `config`) matched the same way. Request Publish
-  passed with the same account on Dec 8 ([#183](https://github.com/scdemos/demo/issues/183)). Open: a
-  check with a `da-demosite-authors` member. Only a CAS Hub admin can add the test account to that group
-  (Ben's account gets 403 in CAS Hub), and no group-only member wrote on demo-hlx6 in the last 30 days.
+  passed with the same account on Dec 8 ([#183](https://github.com/scdemos/demo/issues/183)). Closed Dec
+  11 without a check by a `da-demosite-authors` member: adding one needs a CAS Hub admin, and the test
+  group and the wildcard cover the same role mapping.
 
 - [x] **how-to-add-new-users** ([#191](https://github.com/scdemos/demo/issues/191)): the
   [demo-hlx6 guide](https://main--demo-hlx6--scdemos.aem.live/demo-docs/usecases/how-to-add-new-users)
