@@ -8,7 +8,7 @@ account_id = "ac7ee4615628005dc5ba0a22f0aae2a6"
 PATH_PREFIX = "cloneit"
 # Origins of the pages that call the worker from a browser (CloneIt, Demo Admin, other apps). Every call also
 # needs the user's IMS token; servers send no Origin.
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com"
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com,https://*--demo-hlx6--scdemos.preview.da.live,https://*--demo-hlx6--scdemos.aem.page,https://*--demo-hlx6--scdemos.aem.live"
 
 # New routes: callers must present their own Adobe IMS token (DA session); only these email domains are allowed.
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
@@ -55,7 +55,7 @@ new_sqlite_classes = ["OrgConfig"]
 # from the Preview base config (wrangler preview base-config secret put …).
 [previews.vars]
 PATH_PREFIX = "cloneit"
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com"
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.preview.da.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.aem.network,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.preview.da.live,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://livedemos.adobe.com,https://dev.livedemos.adobe.com,https://stage.livedemos.adobe.com,https://*--demo-hlx6--scdemos.preview.da.live,https://*--demo-hlx6--scdemos.aem.page,https://*--demo-hlx6--scdemos.aem.live"
 ALLOWED_EMAIL_DOMAINS = "adobe.com"
 IMS_CLIENT_IDS = "darkalley,live-demo-system,lds-Copilot"
 PUBLIC_ACCESS = "partners"

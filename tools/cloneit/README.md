@@ -27,6 +27,9 @@ shows only the live templates. Other apps calling the API use `GET /cloneit/temp
 
 When it works, set its `status` to `live` (or leave it blank). CloneIt lists it for everyone within a minute (reopen CloneIt if it's already open).
 
+A template whose content is in the Helix 6 Source Bus (`demo-hlx6`) makes Helix 6 demos: see
+[Templates](../../workers/cloneit_token/README.md#templates).
+
 ## What It Does
 
 The worker does the whole clone (`POST /clones`, see [`workers/API.md`](../../workers/API.md)); this page starts it and shows its

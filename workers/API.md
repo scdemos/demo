@@ -62,13 +62,14 @@ For people outside Adobe (`"audience": "external"` in
   issues; not its settings or secrets). Without one, the repo stays public and they edit the demo in DA.
 - They write their demo only (`/<site>/CONFIG` and `/<site>/**`), never the template. They can read the
   template they cloned, its content and its config (`/<template>/+**`, `/<template>/CONFIG`), to see how it's
-  built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. They keep it
-  after deleting their demo. Adobe people get exactly the same when they clone: cloning never gives write on the
-  template.
+  built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. On a Helix 6
+  template (`demo-hlx6`) its site config's `view` role does that instead. They keep it after deleting their demo.
+  Adobe people get exactly the same when they clone: cloning never gives write on the template.
 - Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
   The Access app is still their first step: it asks CloneIt who they are and, for them, calls
   `POST /cloneit/browse`, which gives them read on every live template (`{ "audience", "templates", "joined" }`;
-  nothing for Adobe people) before they clone.
+  `joined` has the paths and `<template>: view` for a Helix 6 template's `view` role; nothing for Adobe people)
+  before they clone.
 - Demos can be shared with them (`PUT …/share`) once they're let in.
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
@@ -156,12 +157,13 @@ curl -X POST https://demo.bbird.live/cloneit/clones \
   ends with `result.publish` `{ previewed, published: 0, failed, publishSkipped: true }`. Publishing needs the
   preview, so `"preview": false` with `"publish": true` is refused (`publish_needs_preview`).
 
-Answers `202` with the job's status (below), which names its `template`, the template paths it `skip`s, and whether it will `preview` and `publish`. Errors: `400` `invalid_site_name`,
+Answers `202` with the job's status (below), which names its `template`, its `platform` (`hlx6` when the template's
+content is in the Helix 6 Source Bus, else `helix5`), the template paths it `skip`s, and whether it will `preview` and `publish`. Errors: `400` `invalid_site_name`,
 `site_name_is_template` (any template's name), `unknown_template`,
 `site_name_reserved`, `github_user_required`, `invalid_customer_site`, `invalid_preview`, `invalid_publish`, `publish_needs_preview`; `403`
 `github_user_not_in_team_<team>` with `signUpUrl`, the access page where they join (or use step 1); `409`
 `site_exists`, `da_folder_exists`, `clone_in_progress` or `delete_in_progress` (with `job` when it's yours);
-`503` `templates_not_configured` (no template sheet, or no rows in it).
+`502` `template_config_read_failed`; `503` `templates_not_configured` (no template sheet, or no rows in it).
 Calling again after your own failed run picks it up under the same name.
 
 ## 3. Follow it
@@ -183,8 +185,9 @@ Poll every few seconds while `status` is `running`:
 - `done`, with `result`. For a create: `previewUrl`, `liveUrl`, `daUrl`, `repoUrl`, `codeSynced`, `daConfigCopied`,
   `queryIndex`, `publish` (`{ previewed, published, failed }`, with `publishSkipped: true` when only previewed;
   `{ skipped: true }`; or `{ error }`), `copyFailed`,
-  `permissions`, `contentPaths`. For a delete: see below.
-- `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `repo_owned_by_someone_else`,
+  `permissions`, `contentPaths`; on Helix 6 also `copyStopped`, `overlaySkipped` and `queryIndex.buildError`.
+  For a delete: see below.
+- `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `rate_limited`, `repo_owned_by_someone_else`,
   `unpublish_failed`) and `details`.
 
 Anyone else gets `404`.
@@ -213,6 +216,9 @@ Marked it deleted in the demo registry
 acme is deleted
 ```
 
+A Helix 6 demo starts with `No scan needed on Helix 6` instead of `Found …`, and its content line is
+`Deleted its content in the Source Bus`.
+
 When it's `done`, `result` lists the same: `{ unpublished, unpreviewed, permissionsRemoved, content, site, repo, registry }`.
 The demo registry (`demo-registry/demos.json`) is a log: the demo's row stays, dated in a `deleted` column.
 
@@ -221,7 +227,8 @@ with the rest: `The site was already gone`, `The GitHub repo was already gone`, 
 GitHub repo: without it, the demo's row in the registry (not dated `deleted`) shows it's a CloneIt demo, and
 demo admins can delete what's left of it.
 If pages fail to unpublish or unpreview, it stops with `unpublish_failed` or `unpreview_failed` before
-deleting anything for good; deleting again starts over safely. While a delete runs, calling `DELETE` again
+deleting anything for good; deleting again starts over safely. When the Helix 6 API refuses requests (429) or
+fails for now (5xx), the delete waits and tries again, and stops with `rate_limited` after 3 minutes of that. While a delete runs, calling `DELETE` again
 answers `409 delete_in_progress` with the `job`, so the one who started it can pick up following it. The demo's requester can follow a delete a demo admin
 started.
 
@@ -266,7 +273,7 @@ curl -X PUT https://demo.bbird.live/cloneit/clones/acme/share -H "Authorization:
 | Role | DA (`/acme/CONFIG` and everything in `/acme`) | Preview and publish | GitHub `scdemos/acme` |
 |---|---|---|---|
 | `editor` | write | yes (site roles `author` and `publish`) | push, when `githubUser` is given |
-| `viewer` | read | no | none |
+| `viewer` | read (on a Helix 6 demo also the site role `view`) | no | none |
 
 - `githubUser` is for editors only. GitHub sends them an invite they have to accept; `github` says what happened:
   `invited`, `push` (they had access already), `admin_already` (an admin, e.g. the requester's own account, is
