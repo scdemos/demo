@@ -222,7 +222,7 @@ function deps(aem, clock, over = {}) {
       repoUrl: 'https://github.com/scdemos/acme', repoId: 7, codeSync: { added: true }, steps: ['repository created from template'],
     })),
     grantPermissions: vi.fn(async ({ email }) => ({
-      site: 'acme', email, joined: ['author', 'publish'],
+      site: 'acme', email, joined: ['view'],
     })),
     sleep,
     now,
@@ -942,13 +942,17 @@ describe('browsing the templates before cloning (people outside Adobe)', () => {
   }
   const browse = (aem) => grantBrowse({ email: 'bob@partnerco.com', templates: ['demo', 'demo-hlx6'] }, { ORG }, aem.adminFetch, async () => {});
 
-  it("adds them to a Helix 6 template's view role and to a DA template's read rows, once", async () => {
+  it("adds them to every template's read rows, and to a Helix 6 template's view role too, once", async () => {
     const { aem, org } = browseAem();
-    expect(await browse(aem)).toEqual({ email: 'bob@partnerco.com', joined: ['/demo/CONFIG', '/demo/+**', 'demo-hlx6: view'] });
+    expect(await browse(aem)).toEqual({
+      email: 'bob@partnerco.com', joined: ['/demo/CONFIG', '/demo/+**', '/demo-hlx6/CONFIG', '/demo-hlx6/+**', 'demo-hlx6: view'],
+    });
     expect(aem.roleSheets['demo-hlx6'].view).toEqual(['*@adobe.com', 'bob@partnerco.com']);
     expect(aem.roleSheets['demo-hlx6'].author).toEqual(HLX6_CONFIG.access.admin.role.author);
+    // EW still reads a Helix 6 site's comments and library sources through DA, which checks these rows first
     expect(org().permissions.data.map((r) => `${r.path} ${r.groups} ${r.actions}`)).toEqual([
       '/demo/CONFIG bob@partnerco.com read', '/demo/+** bob@partnerco.com read',
+      '/demo-hlx6/CONFIG bob@partnerco.com read', '/demo-hlx6/+** bob@partnerco.com read',
     ]);
     expect((await browse(aem)).joined).toEqual([]);
   });

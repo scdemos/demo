@@ -49,15 +49,20 @@ To add a template site `<t>`:
 
 A template whose content is in the Helix 6 Source Bus (`demo-hlx6`) makes Helix 6 demos: each gets its own Source
 Bus site and a repo made from the one the template's site config names (`scdemos/demo`, so step 1 is that repo).
-The site config's roles decide who edits: the requester and the template's admins are the demo's admins, and the
-requester joins the template's `author` and `publish` roles. The template's editor config (`editor.da` in its site
-config) comes along, the pages its content overlay makes don't.
+The site config's roles decide who edits and who reads: the requester and the template's admins are the demo's
+admins, and the requester joins the template's `view` role, which matches a DA template's shared read rows (read its
+content and config, nothing more). A requester the role takes in already isn't added again: `demo-hlx6` lists
+`*@adobe.com`, so only people outside Adobe are. People outside Adobe who sign in to look around before they clone
+(`POST /cloneit/browse`) get the template's read rows and its `view` role too: EW still reads a Helix 6 site's
+comments and library sources through DA, which checks the rows first. A viewer of a Helix 6 demo gets the demo's
+`view` role besides the read rows, and loses both when the share is removed. The template's editor config
+(`editor.da` in its site config) comes along, the pages its content overlay makes don't.
 
 Demo Admin deletes Helix 6 demos too. The Helix 6 API's bulk jobs unpublish and unpreview everything under `/`, so
 there's no scan. They leave out the redirects and metadata sheets, which the delete removes one by one first, and
 `/.helix/` and `/.snapshots/`. The Source Bus content goes to its trash, and then the trash is emptied. Some things
 stay: the versions the Source Bus keeps of each deleted file, the images in the media bus, and the requester's
-place in the template's `author` and `publish` roles. The redirects on live and any snapshots stay too, and a later
+place in the template's `view` role (like the read rows of a DA template). The redirects on live and any snapshots stay too, and a later
 demo with the same name gets them back: it has the same content bus. Unpublishing the redirects sheet doesn't
 remove the redirects on Helix 6 (`live/unpublish.js` passes the request where the partition name belongs), and the
 bulk job keeps every redirect it finds.
@@ -100,7 +105,7 @@ The worker makes these calls during a clone, with the technical account:
 | Helix 6 API | `POST /scdemos/sites/{site}/source/{path}` | Helix 6: write each file to the demo (images are fetched and stored by the API) |
 | Helix 6 API | `POST /scdemos/sites/{site}/preview/` and `…/live/` (`forceAsync`), `GET …/jobs/{topic}/{job}/details` | Helix 6: bulk preview + publish |
 | Helix 6 API | `POST /scdemos/sites/{site}/index/` | Helix 6: build the query index after the publish |
-| AEM Admin | `GET/POST /config/scdemos/sites/{template}/access/admin/role.json` | Helix 6: add the requester to the template's `author` and `publish` roles |
+| AEM Admin | `GET/POST /config/scdemos/sites/{template}/access/admin/role.json` | Helix 6: add the requester (or someone outside Adobe who looks around first) to the template's `view` role |
 | DA Admin | `GET/POST /source/scdemos/demo-registry/demos.json` | Registry row (best effort) |
 | CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
 | CloneIt worker | `POST …/clones`, `GET …/clones/<site>`, `DELETE …/clones/<site>` | Starts a clone or delete and reports its progress (see [`workers/API.md`](../API.md)) |
