@@ -307,7 +307,7 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   previews and unpreviews) and [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526)
   (the images of Helix 6 previews and the path of uploads). tripodsan's "changes requested" on
   [#522](https://github.com/adobe/helix-api-service/pull/522) from Oct 30 (a hold for a proper review) is still its review
-  decision. Amol Anand reviewed it on Dec 10; the four fixes are pushed (`6d8ebc4`) and his threads resolved.
+  decision. Amol Anand approved it on Dec 11, after the fixes for his review (`6d8ebc4`, `f25c1b7`).
   [#526](https://github.com/adobe/helix-api-service/pull/526) builds on it. Raphael Wegmueller asked on Dec 10 to also log images
   added to source documents; the reply proposes an `ingest` with the original URL when a save pulls in an
   outside image, as its own PR after both (no answer yet). Even with both merged, editor uploads
@@ -416,8 +416,8 @@ along the way" below.
   [da-nx#1050](https://github.com/adobe/da-nx/pull/1050) (copy and smart overwrite on the da-merge engine)
   merges first, recheck [#1115](https://github.com/adobe/da-nx/pull/1115).
 
-- [ ] **Media library**: [adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, in review). It conflicts with main
-  in `indexing/admin-api.js` since [da-nx#1128](https://github.com/adobe/da-nx/pull/1128) (merged Dec 10, standard preview hosts for media).
+- [ ] **Media library**: [adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, in review). Main is merged in
+  (Dec 11), with [da-nx#1128](https://github.com/adobe/da-nx/pull/1128) (merged Dec 10, standard preview hosts for media).
   The app lists pages and saves its index on the source bus. It releases the lock by writing
   `locked: false`; on legacy DA it still deletes the file. On demo-hlx6, a disposable file read back
   the unlocked value and was removed. The trash still holds 45 older lock files. It includes the
