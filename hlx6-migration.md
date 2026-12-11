@@ -599,7 +599,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#262](https://github.com/scdemos/demo/pull/262) (merged Dec 10, `tpldesc`); the text is in the issue. With [#166](https://github.com/scdemos/demo/pull/166)
   (merged Dec 11) the row can get the new description and status `live` instead of `test`; today it still
   says "Demo Admin can't delete these demos yet". Open first: on Helix 6 every requester joins demo-hlx6's
-  `author` and `publish` roles and stays there after a delete, and a viewer share grants nothing (see Clone it). Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
+  `author` and `publish` roles and stays there after a delete, and a viewer share grants nothing (see Clone it).
+  Decided Dec 11: a follow-up PR gives requesters (and partners browsing before they clone) the template's `view`
+  role instead, as main gives them read on DA templates, and adds viewer shares to the demo's `view` role (in
+  progress). Once it's merged, the row gets the description and status `live` (Ben gave the go on Dec 11). Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
   with `PUBLIC_ACCESS` at `partners` ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in
   `scdemos/demo-registry/partners` (one tester today), which is fine (Ben, Dec 11). Demo Admin backup and reset
   don't block it.
