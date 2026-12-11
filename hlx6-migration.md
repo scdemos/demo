@@ -322,7 +322,8 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   (the images of Helix 6 previews and the path of uploads). tripodsan's "changes requested" on
   [#522](https://github.com/adobe/helix-api-service/pull/522) from Oct 30 (a hold for a proper review) is still its review
   decision. Amol Anand approved it on Dec 11, after the fixes for his review (`6d8ebc4`, `f25c1b7`).
-  Dominique Pfister started reviewing it on Dec 11.
+  Dominique Pfister started reviewing it on Dec 11. Tobias Bocanegra asked on Dec 11 why a remove-job test expects
+  one media log entry for three paths ([comment](https://github.com/adobe/helix-api-service/pull/522#discussion_r4889039890)); not answered yet.
   [#526](https://github.com/adobe/helix-api-service/pull/526) builds on it. Raphael Wegmueller asked on Dec 10 to also log images
   added to source documents; the reply proposes an `ingest` with the original URL when a save pulls in an
   outside image, as its own PR after both (no answer yet). Even with both merged, editor uploads
@@ -446,9 +447,9 @@ along the way" below.
   media bus and the check would remove their names.
 
 - [ ] **Request publish** ([#183](https://github.com/scdemos/demo/issues/183)): [worker #42](https://github.com/cloudadoption/publish-requests-worker/pull/42)
-  and [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75), both approved by Varun Mitra (Dec 9) and Kunwar Saluja
-  (Dec 10), who also merged main into the aem-apps branch. The live tests haven't been rerun on these heads. Sagar merges both once he's fine with the
-  reviews (Ben, Dec 11). The worker
+  merged Dec 11 (Sagar, `668a9ce`), and its release deployed the production worker. [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75)
+  (open) is approved by Varun Mitra (Dec 9) and Kunwar Saluja (Dec 10), who also merged main into its branch; Sagar
+  merges it once he's fine with the reviews (Ben, Dec 11). The live tests haven't been rerun on these heads. The worker
   reads rules from `config/editor/da.json`, stores requests on the source bus and checks Helix 6 roles, so
   IMS-group authors and approvers can submit and approve (tested Dec 8 with `da-demosite-authors` accounts).
   Setup reads and writes `config/editor/da.json`. The plugins and inboxes use the Helix 6 API for preview,
@@ -456,7 +457,8 @@ along the way" below.
   and the apps pace by site, wait for `retry-after` and tell the author the site is busy (not tested live with
   the limit tripped). demo-hlx6 still has the Dec 8 test rules, library rows and one pending request. A push
   to the worker branch deploys shared CI, which uses production KV and can send real email.
-  [aem-apps #77](https://github.com/adobe-rnd/aem-apps/pull/77) (open) keeps `env` and `ref` in the v1 inbox's links; only branch tests need it.
+  [aem-apps #77](https://github.com/adobe-rnd/aem-apps/pull/77) (closed) kept `env` and `ref` in the v1 inbox's links; only branch tests
+  needed it, and Sagar closed it on Dec 11 without merging.
 
 - [ ] **Manage tags** ([#260](https://github.com/scdemos/demo/issues/260)): [aem-apps #83](https://github.com/adobe-rnd/aem-apps/pull/83)
   (open, `taghlx6`), stacked on [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82) (`tagfixes`,
