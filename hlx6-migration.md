@@ -536,9 +536,9 @@ Most of these came with main since Nov 17. They call `admin.da.live` and admin.h
 only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
 - [ ] **Clone it**: [#166](https://github.com/scdemos/demo/pull/166) (open, in review; branch
-  [demo/clonehx6](https://github.com/scdemos/demo/tree/clonehx6)). It conflicts with main in `workers/cloneit_token/clone.js`
-  and `index.js` since Kunwar's Clone it changes of Dec 10 ([#265](https://github.com/scdemos/demo/pull/265) share, [#266](https://github.com/scdemos/demo/pull/266)
-  public access switch, [#269](https://github.com/scdemos/demo/pull/269) template status), so it needs main merged before it can merge. On Dec 10 it was ported onto the worker
+  [demo/clonehx6](https://github.com/scdemos/demo/tree/clonehx6)). Main is merged in since Dec 11 (`efce67c`), with Kunwar's Clone it
+  changes ([#265](https://github.com/scdemos/demo/pull/265) share, [#266](https://github.com/scdemos/demo/pull/266) public access switch, [#269](https://github.com/scdemos/demo/pull/269) template
+  status). On Dec 10 it was ported onto the worker
   clone from [#243](https://github.com/scdemos/demo/pull/243): the Helix 6 steps are a second platform, `hlx6`,
   in `workers/cloneit_token/platform.js`. `POST /clones` picks it when the template's site config has its
   content in the source bus, so a `demo-hlx6` row in the template sheet (`scdemos/demo-registry/templates`)
@@ -556,7 +556,12 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   copied every file, previewed and published 197 pages and assets and built the query index in about 2
   minutes; pages, redirects, code and the index answer as on demo-hlx6. Its result listed the 4 redirect
   sources as not previewed; a second clone after the fix (`ci-hlx6-1210b`, deleted the same way afterwards)
-  lists nothing failed and answers like the first one on 65 paths. The tests are in the repo now (vitest 192). Merging changes
+  lists nothing failed and answers like the first one on 65 paths. The tests are in the repo now (vitest 270 since the
+  Dec 11 merge). On Dec 11 a clone of demo-hlx6 from the merged branch (`ci-hlx6-1211`) answered like the Dec 10
+  clones on 65 paths, and its delete left nothing behind, live redirects included. Open: on Helix 6 the requester
+  joins the template's `author` and `publish` roles, while main gives a requester only read on the template, so a
+  partner who clones demo-hlx6 could edit and publish it. A viewer share ([#265](https://github.com/scdemos/demo/pull/265)) adds no site role,
+  so from the code a viewer gets nothing on a Helix 6 demo. Merging changes
   `workers/cloneit_token/**`, which deploys the production worker.
 
 - [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): works per template since
@@ -567,7 +572,7 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   metadata sheets one by one, unpublishes and unpreviews everything under `/` in bulk, moves the Source Bus
   content to the trash and empties it, then deletes the site, repo and registry row as before. Versions,
   media-bus images and snapshots stay. Until [adobe/helix-api-service#629](https://github.com/adobe/helix-api-service/pull/629) (merged Dec 10, in release
-  v1.95.22; not retested), unpublishing `/redirects.json` on Helix 6 left the live redirects, because
+  v1.95.22; confirmed by the Dec 11 delete of `ci-hlx6-1211`), unpublishing `/redirects.json` on Helix 6 left the live redirects, because
   helix-api-service passed the request info where the partition name belongs
   ([unpublish.js#L62](https://github.com/adobe/helix-api-service/blob/2b74a80e28b4b35547dad13c6ccbca48083ebfb2/src/live/unpublish.js#L62)),
   so a later demo with the same name served them again ([adobe/helix-api-service#628](https://github.com/adobe/helix-api-service/issues/628), closed). On the branch's worker Preview it deleted `ci-hlx6-1210`
