@@ -432,7 +432,8 @@ along the way" below.
 
 - [ ] **Request publish** ([#183](https://github.com/scdemos/demo/issues/183)): [worker #42](https://github.com/cloudadoption/publish-requests-worker/pull/42)
   and [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75), both approved by Varun Mitra (Dec 9) and Kunwar Saluja
-  (Dec 10), who also merged main into the aem-apps branch. The live tests haven't been rerun on these heads. The worker
+  (Dec 10), who also merged main into the aem-apps branch. The live tests haven't been rerun on these heads. Sagar merges both once he's fine with the
+  reviews (Ben, Dec 11). The worker
   reads rules from `config/editor/da.json`, stores requests on the source bus and checks Helix 6 roles, so
   IMS-group authors and approvers can submit and approve (tested Dec 8 with `da-demosite-authors` accounts).
   Setup reads and writes `config/editor/da.json`. The plugins and inboxes use the Helix 6 API for preview,
@@ -588,7 +589,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#166](https://github.com/scdemos/demo/pull/166) (open), then the row gets the new description and status `live`
   instead of `test`. Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
   with `PUBLIC_ACCESS` at `partners` ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in
-  `scdemos/demo-registry/partners` (one tester today). Demo Admin backup and reset don't block it.
+  `scdemos/demo-registry/partners` (one tester today), which is fine (Ben, Dec 11). Demo Admin backup and reset
+  don't block it.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
