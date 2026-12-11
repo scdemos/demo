@@ -236,7 +236,8 @@ Known problems that won't be fixed.
 - [ ] **Sidekick publish and the query index** ([#275](https://github.com/scdemos/demo/issues/275)): a bulk publish on Helix 6
   only updates the internal sitemap index ([adobe/helix-api-service#632](https://github.com/adobe/helix-api-service/issues/632)), and Sidekick
   publishes through that route, also for one page, so pages published from Sidekick on demo-hlx6 stay out of
-  `query-index.json`. Clone it and the Demo Admin reset update the index themselves.
+  `query-index.json`, and pages already in it keep their old rows (a new `query.yaml` column only came with the next
+  single publish, Dec 10). Clone it and the Demo Admin reset update the index themselves.
   [adobe/helix-api-service#633](https://github.com/adobe/helix-api-service/pull/633) (draft) updates all indexes; it stays a draft until it's
   clear whether the sitemap-only filter was on purpose.
 
@@ -454,6 +455,7 @@ along the way" below.
   and the apps pace by site, wait for `retry-after` and tell the author the site is busy (not tested live with
   the limit tripped). demo-hlx6 still has the Dec 8 test rules, library rows and one pending request. A push
   to the worker branch deploys shared CI, which uses production KV and can send real email.
+  [aem-apps #77](https://github.com/adobe-rnd/aem-apps/pull/77) (open) keeps `env` and `ref` in the v1 inbox's links; only branch tests need it.
 
 - [ ] **Manage tags** ([#260](https://github.com/scdemos/demo/issues/260)): [aem-apps #83](https://github.com/adobe-rnd/aem-apps/pull/83)
   (open, `taghlx6`), stacked on [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82) (`tagfixes`,
@@ -608,7 +610,7 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   `author` and `publish` roles and stays there after a delete, and a viewer share grants nothing (see Clone it).
   Decided Dec 11: a follow-up PR gives requesters (and partners browsing before they clone) the template's `view`
   role instead, as main gives them read on DA templates, and adds viewer shares to the demo's `view` role:
-  [#276](https://github.com/scdemos/demo/pull/276) (draft, `hx6roles`). Its live test passed on Dec 11, and deleting the test clone
+  [#276](https://github.com/scdemos/demo/pull/276) (open, `hx6roles`, Kunwar requested Dec 11). Its live test passed on Dec 11, and deleting the test clone
   left demo-hlx6's roles unchanged. A requester outside Adobe can't see demo-hlx6 while it's `test`, so that test
   runs right after the switch. The test also found, not caused by the PR, that
   da-collab saves a `view` user's edits under an author's account while the author has the same doc open: it treats
