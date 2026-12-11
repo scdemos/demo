@@ -757,6 +757,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 - [ ] **Test content** ([#197](https://github.com/scdemos/demo/issues/197)): keep `/drafts/hlx6-tests/`
   (15 folders, 48 files on Dec 11) while open PRs link there.
   [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open) uses the Media Library probe, the `faq-g2`
-  `.json` is structured content, and `g1-authoring/nav-override` is the canvas metadata test case.
-  `booking213` holds the form dry-run pages and `roles202` the role test page. The drafts are outside the
-  query index and Clone It skips the folder. List it again before removing anything.
+  `.json` is structured content, and `g1-authoring/nav-override` is the canvas metadata test case of
+  [da-universal#359](https://github.com/adobe/da-universal/pull/359) (open). `booking213` holds the form
+  dry-run pages and `roles202` the role test page. The drafts are outside the query index and Clone It
+  skips the folder. The folder goes once those are done, `booking213` and `roles202` with it. List it
+  again before removing anything.
