@@ -204,8 +204,12 @@ export function renderDashboard(root, s) {
     const ul = el('ul', { class: 'dash-list' });
     s.latest.forEach((r) => {
       const li = el('li');
+      // its preview, when the name is a plain site name
+      const name = /^[a-z0-9-]+$/i.test(r.site)
+        ? el('a', { href: `https://main--${lower(r.site)}--scdemos.aem.page/`, target: '_blank', rel: 'noopener' }, r.site)
+        : el('strong', {}, r.site);
       li.append(
-        el('strong', {}, r.site),
+        name,
         el('span', { class: 'admin-meta' }, ` ${lower(r.requester)} · ${new Date(r.date).toLocaleDateString()}`),
       );
       ul.append(li);
