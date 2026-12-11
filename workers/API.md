@@ -62,13 +62,14 @@ For people outside Adobe (`"audience": "external"` in
   issues; not its settings or secrets). Without one, the repo stays public and they edit the demo in DA.
 - They write their demo only (`/<site>/CONFIG` and `/<site>/**`), never the template. They can read the
   template they cloned, its content and its config (`/<template>/+**`, `/<template>/CONFIG`), to see how it's
-  built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. They keep it
-  after deleting their demo. Adobe people get exactly the same when they clone: cloning never gives write on the
-  template.
+  built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. On a Helix 6
+  template (`demo-hlx6`) its site config's `view` role does that instead. They keep it after deleting their demo.
+  Adobe people get exactly the same when they clone: cloning never gives write on the template.
 - Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
   The Access app is still their first step: it asks CloneIt who they are and, for them, calls
   `POST /cloneit/browse`, which gives them read on every live template (`{ "audience", "templates", "joined" }`;
-  nothing for Adobe people) before they clone.
+  `joined` has the paths and `<template>: view` for a Helix 6 template's `view` role; nothing for Adobe people)
+  before they clone.
 - Demos can be shared with them (`PUT …/share`) once they're let in.
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
@@ -272,7 +273,7 @@ curl -X PUT https://demo.bbird.live/cloneit/clones/acme/share -H "Authorization:
 | Role | DA (`/acme/CONFIG` and everything in `/acme`) | Preview and publish | GitHub `scdemos/acme` |
 |---|---|---|---|
 | `editor` | write | yes (site roles `author` and `publish`) | push, when `githubUser` is given |
-| `viewer` | read | no | none |
+| `viewer` | read (on a Helix 6 demo also the site role `view`) | no | none |
 
 - `githubUser` is for editors only. GitHub sends them an invite they have to accept; `github` says what happened:
   `invited`, `push` (they had access already), `admin_already` (an admin, e.g. the requester's own account, is

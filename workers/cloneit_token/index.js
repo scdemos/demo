@@ -404,26 +404,31 @@ export async function assertOwnsDemo(site, email, env, gh, templates) {
   if (!requester || !sameEmail(requester, email)) throw fail('not_demo_requester');
 }
 
-// a Helix 6 template's roles that match its /<template>/+** row in DA (content: edit and publish); never config_admin,
-// like the org's CONFIG row
-const TEAM_ROLES = ['author', 'publish'];
+// a Helix 6 template's role that matches a DA template's shared read rows: read its content and config, nothing more
+const BROWSE_ROLE = 'view';
+
+/** Whether a role's entries take `email` in, the way Helix 6 matches them: the address, *@<its domain> or *. */
+function roleTakesIn(members, email) {
+  const domain = String(email).split('@')[1];
+  return (members || []).some((m) => m === '*' || sameEmail(m, email) || (domain && sameEmail(m, `*@${domain}`)));
+}
 
 /**
- * Helix 6: the site config's roles decide who edits, not DA's permissions sheet. The requester is admin of the new
- * site already (its config); this adds them to the template's team roles and re-reads to check they stuck.
+ * Helix 6: the site config's roles decide who reads the template, not DA's permissions sheet. Adds `email` to the
+ * template's view role unless an entry takes them in already (demo-hlx6 has *@adobe.com), and re-reads to check it
+ * stuck. Returns the roles it joined: ['view'] or [].
  */
-async function joinTemplateRoles({ site, email, template }, env, adminFetch, wait) {
+async function joinTemplateView(template, email, env, adminFetch, wait) {
   const path = `/config/${env.ORG || DEFAULT_ORG}/sites/${template}/access/admin/role.json`;
   let joined = [];
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const res = await adminFetch('helix', path);
     if (!res.ok) throw Object.assign(new Error(`template_roles_read_failed_${res.status}`), { status: 502 });
     const role = await res.json();
-    const missing = TEAM_ROLES.filter((name) => !(role[name] || []).some((m) => sameEmail(m, email)));
-    if (!missing.length) return { site, email, joined };
+    if (roleTakesIn(role[BROWSE_ROLE], email)) return joined;
     if (attempt === 3) break;
-    if (!joined.length) joined = missing;
-    missing.forEach((name) => { role[name] = [...(role[name] || []), email]; });
+    joined = [BROWSE_ROLE];
+    role[BROWSE_ROLE] = [...(role[BROWSE_ROLE] || []), email];
     const post = await adminFetch('helix', path, { method: 'POST', body: JSON.stringify(role), headers: { 'Content-Type': 'application/json' } });
     if (!post.ok) throw Object.assign(new Error(`template_roles_write_failed_${post.status}`), { status: 502 });
     await wait(500);
@@ -433,7 +438,8 @@ async function joinTemplateRoles({ site, email, template }, env, adminFetch, wai
 
 /**
  * Reads the org config, appends the requester's rows, writes it back and checks they stuck (retries lost updates).
- * A clone on Helix 6 (platform hlx6) joins the template's roles instead.
+ * A clone on Helix 6 (platform hlx6) joins the template's view role instead: the requester is admin of the new site
+ * already (its config).
  */
 export async function grantDemoPermissions({
   site, email, template, platform,
@@ -441,7 +447,7 @@ export async function grantDemoPermissions({
   const org = env.ORG || DEFAULT_ORG;
   if (!template) throw Object.assign(new Error('template_required'), { status: 400 });
   await assertOwnsDemo(site, email, env, gh, template);
-  if (platform === 'hlx6') return joinTemplateRoles({ site, email, template }, env, adminFetch, wait);
+  if (platform === 'hlx6') return { site, email, joined: await joinTemplateView(template, email, env, adminFetch, wait) };
   const rows = permissionRows(site, email);
   // Nobody gets write on the template by cloning it, Adobe or not (write there is for its admins' groups):
   // the requester joins its shared read rows, to see how it's built (their demo has a copy of its config already)
@@ -478,14 +484,29 @@ async function writePermissionRows(adminFetch, org, rows, join, wait) {
   throw Object.assign(new Error('org_config_write_not_confirmed'), { status: 502 });
 }
 
+/** A template's site config (null: it has none), read again once when it fails. */
+function templateConfig(template, org, adminFetch) {
+  const read = () => platformFor({ org, adminFetch }).siteConfig(template);
+  return read().catch(read).catch(() => {
+    throw Object.assign(new Error('template_config_read_failed'), { status: 502 });
+  });
+}
+
 /**
- * Lets someone outside Adobe read the live templates, their content and config (`templates`: their sites),
- * through the shared browse rows, so they can look around before they clone. Returns the paths it joined.
+ * Lets someone outside Adobe read the live templates, their content and config (`templates`: their sites), so they
+ * can look around before they clone: through the shared browse rows, and for a Helix 6 template its view role too
+ * (EW reads a Helix 6 site's comments and library sources through DA, which checks the rows first). Returns what
+ * it joined: the paths, and `<template>: view` for each Helix 6 template.
  */
 export async function grantBrowse({ email, templates }, env, adminFetch, wait = sleep) {
+  if (!email || !templates.length) return { email, joined: [] };
+  const org = env.ORG || DEFAULT_ORG;
+  const configs = await Promise.all(templates.map((t) => templateConfig(t, org, adminFetch)));
+  const hlx6Templates = templates.filter((t, i) => platformOf(configs[i]) === 'hlx6');
   const paths = templates.flatMap((t) => [`/${t}/CONFIG`, `/${t}/+**`]);
-  if (!email || !paths.length) return { email, joined: [] };
-  const { joined } = await writePermissionRows(adminFetch, env.ORG || DEFAULT_ORG, [], { email, paths, actions: 'read' }, wait);
+  const { joined } = await writePermissionRows(adminFetch, org, [], { email, paths, actions: 'read' }, wait);
+  const views = await Promise.all(hlx6Templates.map((t) => joinTemplateView(t, email, env, adminFetch, wait)));
+  hlx6Templates.forEach((t, i) => { if (views[i].length) joined.push(`${t}: ${BROWSE_ROLE}`); });
   return { email, joined };
 }
 
@@ -528,10 +549,7 @@ async function templatesFor(request, env, user, templates, withTest = true) {
  */
 async function templatePlatform(template, env) {
   const org = env.ORG || DEFAULT_ORG;
-  const read = () => platformFor({ org, adminFetch: techFetch(env) }).siteConfig(template);
-  const config = await read().catch(read).catch(() => {
-    throw Object.assign(new Error('template_config_read_failed'), { status: 502 });
-  });
+  const config = await templateConfig(template, org, techFetch(env));
   if (platformOf(config) !== 'hlx6') return { platform: 'helix5', templateRepo: '' };
   const { owner, repo } = config.code || {};
   return { platform: 'hlx6', templateRepo: owner === org && repo && repo !== template ? repo : '' };

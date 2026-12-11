@@ -97,13 +97,28 @@ describe('setShareRows and listShares', () => {
 
 describe('setSiteRoles', () => {
   const site = { access: { admin: { role: { admin: [REQ], author: ['bot@techacct.adobe.com'] } } } };
+  const hlx6Site = { content: { source: { type: 'sourcebus' } }, access: { admin: { role: { admin: [REQ] } } } };
   it('puts an editor in author and publish, and takes them out again', () => {
-    const added = setSiteRoles(site, 'ann@adobe.com', true);
+    const added = setSiteRoles(site, 'ann@adobe.com', 'editor');
     expect(added.access.admin.role).toEqual({ admin: [REQ], author: ['bot@techacct.adobe.com', 'ann@adobe.com'], publish: ['ann@adobe.com'] });
-    expect(setSiteRoles(added, 'ann@adobe.com', true)).toBeNull();
-    expect(setSiteRoles(added, 'ANN@adobe.com', false).access.admin.role).toEqual({ admin: [REQ], author: ['bot@techacct.adobe.com'], publish: [] });
-    expect(setSiteRoles(site, 'ann@adobe.com', false)).toBeNull();
-    expect(setSiteRoles(null, 'ann@adobe.com', true)).toBeNull();
+    expect(setSiteRoles(added, 'ann@adobe.com', 'editor')).toBeNull();
+    expect(setSiteRoles(added, 'ANN@adobe.com', null).access.admin.role).toEqual({ admin: [REQ], author: ['bot@techacct.adobe.com'], publish: [] });
+    expect(setSiteRoles(site, 'ann@adobe.com', null)).toBeNull();
+    expect(setSiteRoles(null, 'ann@adobe.com', 'editor')).toBeNull();
+  });
+  it('gives a viewer no site role on a DA demo: the read rows let them read it', () => {
+    expect(setSiteRoles(site, 'ann@adobe.com', 'viewer')).toBeNull();
+  });
+  it('puts a viewer of a Helix 6 demo in view, and takes them out again', () => {
+    const added = setSiteRoles(hlx6Site, 'ann@adobe.com', 'viewer');
+    expect(added.access.admin.role).toEqual({ admin: [REQ], view: ['ann@adobe.com'] });
+    expect(setSiteRoles(added, 'ann@adobe.com', 'viewer')).toBeNull();
+    expect(setSiteRoles(added, 'ANN@adobe.com', null).access.admin.role).toEqual({ admin: [REQ], view: [] });
+  });
+  it('moves a viewer of a Helix 6 demo who becomes an editor from view to author and publish', () => {
+    const viewer = setSiteRoles(hlx6Site, 'ann@adobe.com', 'viewer');
+    expect(setSiteRoles(viewer, 'ann@adobe.com', 'editor').access.admin.role)
+      .toEqual({ admin: [REQ], author: ['ann@adobe.com'], publish: ['ann@adobe.com'], view: [] });
   });
 });
 
@@ -116,12 +131,13 @@ let n = 0;
 /** The network of one demo, acme (repo id 7), with every write recorded. */
 function stubNetwork({
   caller = REQ, owner = { email: REQ, repoId: 7 }, registryRequester = REQ, githubPerms = {}, githubDeleteFails = 0, inviteCancelFails = 0, permissionFails = 0, job = null,
+  hlx6 = false,
 } = {}) {
   const state = {
     org: orgConfig([...ownRows]),
     siteGone: false,
     site: {
-      content: { source: { url: 'https://content.da.live/scdemos/acme/' } },
+      content: { source: hlx6 ? { type: 'sourcebus' } : { url: 'https://content.da.live/scdemos/acme/' } },
       code: { owner: 'scdemos', repo: 'acme' },
       access: { admin: { role: { admin: [REQ] } } },
     },
@@ -237,6 +253,19 @@ describe('PUT /clones/<site>/share', () => {
     expect(state.site.access.admin.role).toEqual({ admin: [REQ], author: [], publish: [] });
     // GitHub access goes first: the rows that name the GitHub user change only once it's gone
     expect(state.writes).toEqual(['github DELETE invitation 99', 'github DELETE ann-gh', 'org config', 'site config PUT']);
+  });
+  it('lets a viewer read a Helix 6 demo: read rows and the view role, both gone when the share is removed', async () => {
+    const { state, env } = stubNetwork({ hlx6: true });
+    const res = await call(env, 'PUT', '/clones/acme/share', { email: 'ann@adobe.com', role: 'viewer' });
+    expect(res.status).toBe(200);
+    expect(listShares(state.org, 'acme', REQ)).toEqual([{ email: 'ann@adobe.com', role: 'viewer', githubUser: '' }]);
+    expect(state.site.access.admin.role).toEqual({ admin: [REQ], view: ['ann@adobe.com'] });
+    expect(state.writes).toEqual(['org config', 'site config PUT']);
+    state.writes.length = 0;
+    expect((await call(env, 'DELETE', '/clones/acme/share/ann%40adobe.com')).status).toBe(200);
+    expect(listShares(state.org, 'acme', REQ)).toEqual([]);
+    expect(state.site.access.admin.role).toEqual({ admin: [REQ], view: [] });
+    expect(state.writes).toEqual(['org config', 'site config PUT']);
   });
   it("never lowers a GitHub admin's access (the requester's own account)", async () => {
     const { state, env } = stubNetwork({ githubPerms: { 'sc-gh': 'admin' } });

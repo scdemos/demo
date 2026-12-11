@@ -1,16 +1,20 @@
 // Sharing a CloneIt demo: its requester lets other people work on it as an Editor or a Viewer.
 //   Editor: write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet, the site's author and
 //           publish roles, and push on scdemos/<site> on GitHub when they give a GitHub username
-//   Viewer: read on /<site>/CONFIG and /<site>/**, nothing else
+//   Viewer: read on /<site>/CONFIG and /<site>/**, and on a Helix 6 demo the site's view role (its roles decide
+//           who reads it there, not the permissions sheet); nothing else
 // The permissions sheet is the record of who has which role: one row per path and person, its comment names the
 // GitHub user an Editor was given push for. Deleting the demo removes every /<site>/ row, the site and the repo,
 // so shares go with it.
+
+import { platformOf } from './platform.js';
 
 const ROLES = ['editor', 'viewer'];
 // one person's address: no wildcards (*@adobe.com would be everyone), no lists, no org/group form (a slash)
 const EMAIL_RE = /^[^@\s,*/]+@[^@\s,*/]+\.[^@\s,*/]+$/;
 const GH_USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 const SITE_ROLES = ['author', 'publish'];
+const VIEW_ROLE = 'view';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -89,24 +93,31 @@ export function setShareRows(orgConfig, site, {
   return { config: { ...orgConfig, permissions: { ...sheet, data, total: data.length, limit: data.length } }, previous };
 }
 
-/** The site config with `email` in (editor) or out of (anything else) its author and publish roles; null if unchanged. */
-export function setSiteRoles(siteConfig, email, editor) {
+/**
+ * The site config with `email` in the site roles of their share `role` ('editor', 'viewer' or null) and out of the
+ * others; null if unchanged. An editor gets author and publish; a viewer of a Helix 6 demo gets view (on DA, the
+ * read rows let them read it).
+ */
+export function setSiteRoles(siteConfig, email, role) {
   if (!siteConfig) return null;
-  const role = { ...(siteConfig.access?.admin?.role || {}) };
+  const hlx6 = platformOf(siteConfig) === 'hlx6';
+  const managed = hlx6 ? [...SITE_ROLES, VIEW_ROLE] : SITE_ROLES;
+  const wanted = { editor: SITE_ROLES, viewer: hlx6 ? [VIEW_ROLE] : [] }[role] || [];
+  const roles = { ...(siteConfig.access?.admin?.role || {}) };
   let changed = false;
-  SITE_ROLES.forEach((name) => {
-    const members = role[name] || [];
+  managed.forEach((name) => {
+    const members = roles[name] || [];
     const has = members.some((m) => same(m, email));
-    if (editor && !has) {
-      role[name] = [...members, email];
+    if (wanted.includes(name) && !has) {
+      roles[name] = [...members, email];
       changed = true;
-    } else if (!editor && has) {
-      role[name] = members.filter((m) => !same(m, email));
+    } else if (!wanted.includes(name) && has) {
+      roles[name] = members.filter((m) => !same(m, email));
       changed = true;
     }
   });
   if (!changed) return null;
-  return { ...siteConfig, access: { ...siteConfig.access, admin: { ...siteConfig.access?.admin, role } } };
+  return { ...siteConfig, access: { ...siteConfig.access, admin: { ...siteConfig.access?.admin, role: roles } } };
 }
 
 /**
@@ -185,7 +196,7 @@ async function revokePush(gh, org, site, githubUser) {
 
 /**
  * Sets `email`'s share of the demo to `role` ('editor', 'viewer', or null to remove it): GitHub access that goes
- * away first, then the permissions sheet, the site's author and publish roles, and GitHub access that's new.
+ * away first, then the permissions sheet, the site's roles (setSiteRoles), and GitHub access that's new.
  * Run it through the org's queue (OrgConfig). Returns { site, email, role, githubUser, github } — github says
  * what happened on GitHub.
  * The permissions rows are the only record of an editor's GitHub user, so they change only once that user's
@@ -218,7 +229,7 @@ export async function applyShare({
     email, role, githubUser, requester,
   }), wait);
 
-  const next = setSiteRoles(siteConfig, email, role === 'editor');
+  const next = setSiteRoles(siteConfig, email, role);
   if (next) await platform.saveSiteConfig(site, next);
 
   if (githubUser) github[githubUser] = await grantPush(gh, org, site, githubUser);
