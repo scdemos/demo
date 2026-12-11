@@ -19,11 +19,18 @@
         <p class="admin-meta">Every backup, reset and delete is recorded in the <a href="https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations" target="_blank" rel="noopener">operations log</a>.</p>
 
         <div class="admin-tabs" role="tablist" aria-label="Demo admin">
-          <button type="button" role="tab" id="tab-templates" aria-controls="panel-templates" aria-selected="true">Template sites</button>
+          <button type="button" role="tab" id="tab-dashboard" aria-controls="panel-dashboard" aria-selected="true">Dashboard</button>
           <button type="button" role="tab" id="tab-clones" aria-controls="panel-clones" aria-selected="false" tabindex="-1">CloneIt demos <span class="admin-count" id="clones-count"></span></button>
+          <button type="button" role="tab" id="tab-templates" aria-controls="panel-templates" aria-selected="false" tabindex="-1">Backup and reset</button>
         </div>
 
-        <section class="admin-panel" role="tabpanel" id="panel-templates" aria-labelledby="tab-templates">
+        <section class="admin-panel" role="tabpanel" id="panel-dashboard" aria-labelledby="tab-dashboard">
+          <h2 class="admin-sr">Dashboard</h2>
+          <p class="admin-meta" id="dashboard-status" role="status">Loading…</p>
+          <div class="dash" id="dashboard"></div>
+        </section>
+
+        <section class="admin-panel" role="tabpanel" id="panel-templates" aria-labelledby="tab-templates" hidden>
           <div class="admin-summary">
             <p class="admin-template" id="template-field" hidden>
               <label for="template">Template site</label>
