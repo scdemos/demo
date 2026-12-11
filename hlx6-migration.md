@@ -662,11 +662,11 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   converter (sc2json, outside the repo) wrote demo-hlx6's 5 schemas and 8 documents as `.json` next to the
   `.html`, and the 8 documents are previewed (7 also published) as `.json`
   ([results](https://github.com/scdemos/demo/issues/272#issuecomment-7617688875)). Frescopa Studio:
-  [#273](https://github.com/scdemos/demo/pull/273) (draft, `scjson`) reads and saves `.json` on Helix 6 and
+  [#273](https://github.com/scdemos/demo/pull/273) (open, `scjson`) reads and saves `.json` on Helix 6 and
   `.html` on DA sites; it conflicts with [#239](https://github.com/scdemos/demo/pull/239) (open) in `admin()`,
   gets main merged in after that one merges. Until then Studio on demo-hlx6 still edits the `.html` copies.
-  Slides presenter: [#274](https://github.com/scdemos/demo/pull/274) (draft, `slidjson`). Frescopa app:
-  [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (draft, `appjson`,
+  Slides presenter: [#274](https://github.com/scdemos/demo/pull/274) (open, `slidjson`). Frescopa app:
+  [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (open, `appjson`,
   `?site=scdemos/demo-hlx6`). The [runbook](https://github.com/scdemos/demo/issues/272#issuecomment-7606676257)
   has the merge order, the "Manage Schemas" link and taking down the `.html` copies.
 
