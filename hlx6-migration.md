@@ -673,20 +673,25 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
 - [ ] **Keep the copy current** ([#213](https://github.com/scdemos/demo/issues/213)): the AJO guide,
   two videos and three audience fragments are live on demo-hlx6. The showcase links to all 28 guides.
-  The live index has the metadata updates for 21 guides and the keywords from the five follow-up
-  updates. Keep the static cards: Dynamic Media has a newer preview that hasn't been published.
-  Booking still shows the retired block's rows. A local fixture rendered the replacement and
-  advanced to Location & time with no submit URL. Decide how to handle test submissions before
-  copying the booking fragment, two sheets and confirmation; legacy posts to the shared Slack
-  worker. The Benefits experiment, other guide changes and shared settings still need review.
-  Keep the demo-hlx6 edits in #191, #193 and #195 and the eight #200 paths.
+  Keep the static cards: Dynamic Media has a newer preview that hasn't been published. Dec 11:
+  `/en/booking` and the trial campaign use the form block, with the two sheets and confirmations
+  copied; both sheets have a hidden `_dryrun` = `1` row, so demo-hlx6 submissions reach the contact
+  worker as dry runs and nothing goes to Slack (keep the rows on resync). The Benefits challenger is
+  copied, and the Forms guide, form and search block docs, Target guide, docs index and reuse page carry
+  legacy's newer text. A live compare of the shared pages leaves only intended differences. Open: shared
+  settings. demo-hlx6's `metadata.json` has none of legacy's GA4, GTM, Launch, datastream, Target or AJO
+  columns, so martech doesn't run there or in clones; copying them sends that traffic to legacy's
+  properties. Keep the demo-hlx6 edits in #191, #193 and #195 and the eight #200 paths.
 
 - [ ] **Walkthrough again** ([#202](https://github.com/scdemos/demo/issues/202)): all 28 how-tos
-  linked from demo-hlx6 return 200. Both AJO videos load. Experience Workspace lists the three new
-  fragments. 30 authoring links across 12 guides still open legacy DA; keep intentional links to
-  active campaigns. [#241](https://github.com/scdemos/demo/pull/241) (draft, `fragpath`) stops the
-  site from treating DA authoring links as fragments. It does not change where the links go.
-  Check the remaining links after #213, then run the signed-in walkthrough with the roles in #190.
+  linked from demo-hlx6 return 200. Dec 11: 16 of the 40 legacy DA links on 18 pages open demo-hlx6
+  now. The other 24 stay on legacy on purpose: the shared Access and Clone it apps, Target offers and
+  AJO Benefits (martech only runs on legacy), page insights, structured content until
+  [#273](https://github.com/scdemos/demo/pull/273) (open) and Media Library until
+  [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open). [#241](https://github.com/scdemos/demo/pull/241)
+  (draft, `fragpath`) stops the site from treating DA authoring links as fragments. Open: the
+  signed-in walkthrough with the two #190 accounts, which needs a decision because demo-hlx6 is a live
+  Clone it template.
 
 - [ ] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
   metadata use demo's host. Dec 11: the JSON-to-HTML `/en/events/` entry has a per-site
@@ -732,7 +737,7 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   that set nav or footer use the same paths as `metadata.json`, so the demo isn't affected.
 
 - [ ] **Test content** ([#197](https://github.com/scdemos/demo/issues/197)): keep `/drafts/hlx6-tests/`
-  (13 folders, 45 files on Dec 11) while open PRs link there.
+  (14 folders, 47 files on Dec 11) while open PRs link there.
   [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open) uses the Media Library probe, the `faq-g2`
   `.json` is structured content, and `g1-authoring/nav-override` is the canvas metadata test case. The
   drafts are outside the query index and Clone It skips the folder. List it again before removing anything.
