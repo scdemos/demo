@@ -3,6 +3,8 @@
 // the Admin API (admin.hlx.page) previews and publishes. A Helix 6 template uses the Helix 6 API
 // (api.aem.live) for both and keeps its backup in a Helix 6 site. Deleting a CloneIt demo goes through the
 // CloneIt worker (DELETE /clones/<site>), whose technical account administers every demo site.
+import { renderDashboard, summarize } from './dashboard.js';
+
 const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const DA = 'https://admin.da.live';
 const HELIX = 'https://admin.hlx.page';
@@ -1130,6 +1132,7 @@ async function loadClones() {
   const table = $('clones');
   try {
     const { clones } = await worker('admin/clones');
+    loadDashboard(clones);
     const rows = clones.map((c) => {
       const tr = document.createElement('tr');
       const del = document.createElement('button');
@@ -1169,6 +1172,29 @@ async function loadClones() {
     filterClones();
   } catch (e) {
     status.textContent = `Couldn't load the demos: ${say(e.message)}`;
+    $('dashboard-status').textContent = `Couldn't load the dashboard: ${say(e.message)}`;
+    $('dashboard-status').hidden = false;
+  }
+}
+
+/** The dashboard, from the demo registry and the partners sheet next to it; `live`: the live demos (CloneIt demos). */
+async function loadDashboard(live) {
+  const status = $('dashboard-status');
+  const sheet = async (name) => {
+    const res = await da(`/source/${ORG}/demo-registry/${name}.json`);
+    if (res.status === 404) return [];
+    if (!res.ok) throw new Error(`da_read_failed_${res.status}`);
+    const json = await res.json();
+    // a single sheet, or several (the first one, as the worker reads them)
+    return json.data || json[json[':names']?.[0]]?.data || [];
+  };
+  try {
+    const [registry, partners] = await Promise.all([sheet('demos'), sheet('partners')]);
+    renderDashboard($('dashboard'), summarize({ registry, partners, live: live.length }));
+    status.hidden = true;
+  } catch (e) {
+    status.textContent = `Couldn't load the dashboard: ${say(e.message)}`;
+    status.hidden = false;
   }
 }
 
@@ -1185,7 +1211,7 @@ function filterClones() {
   if (rows.length) $('clones-status').textContent = query ? `${shown} of ${demosCount(rows.length)}` : demosCount(rows.length);
 }
 
-/** Tabs: Template sites and CloneIt demos (arrow keys move between them, as in a tab list). */
+/** Tabs: Dashboard, CloneIt demos, and Backup and reset (arrow keys move between them, as in a tab list). */
 function setupTabs() {
   const tabs = [...document.querySelectorAll('.admin-tabs [role="tab"]')];
   const select = (tab) => {
