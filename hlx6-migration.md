@@ -657,19 +657,19 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
 ## Pending: Config and content (our side)
 
-- [ ] **Structured content is JSON-only on Helix 6** ([#272](https://github.com/scdemos/demo/issues/272)): since
-  Dec 10 the form editor and the aem-apps schema editor read and write only `.json` there. On Dec 11 a
-  converter (sc2json, outside the repo) wrote demo-hlx6's 5 schemas and 8 documents as `.json` next to the
-  `.html`, and the 8 documents are previewed (7 also published) as `.json`
+- [ ] **Structured content is JSON-only on Helix 6**
+  ([#272](https://github.com/scdemos/demo/issues/272)): since Dec 10 the form editor and the aem-apps
+  schema editor read and write only `.json` there. On Dec 11 a converter (sc2json, outside the repo)
+  wrote demo-hlx6's 5 schemas and 8 documents as `.json` next to the `.html`, and the 8 documents are
+  previewed (7 also published) as `.json`
   ([results](https://github.com/scdemos/demo/issues/272#issuecomment-7617688875)). Frescopa Studio:
-  [#273](https://github.com/scdemos/demo/pull/273) (open, `scjson`) reads and saves `.json` on Helix 6 and
-  `.html` on DA sites. [#239](https://github.com/scdemos/demo/pull/239) merged Dec 11, and main is merged
-  into #273 (`f9b69f2`), so it no longer conflicts. Until #273 merges, Studio on demo-hlx6 still edits the `.html` copies.
-  Slides presenter: [#274](https://github.com/scdemos/demo/pull/274) merged Dec 11 (Kunwar). Eric Van Geem and
-  Kunwar are requested on the Studio and app PRs. Frescopa app:
-  [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (open, `appjson`,
-  `?site=scdemos/demo-hlx6`). The [runbook](https://github.com/scdemos/demo/issues/272#issuecomment-7606676257)
-  has the merge order, the "Manage Schemas" link and taking down the `.html` copies.
+  [#273](https://github.com/scdemos/demo/pull/273) merged Dec 11: it reads and saves `.json` on Helix 6
+  and `.html` on DA sites, and demo-hlx6 serves it. Slides presenter:
+  [#274](https://github.com/scdemos/demo/pull/274) merged Dec 11 (Kunwar). Eric Van Geem and Kunwar are
+  requested on the app PR. Frescopa app: [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7)
+  (open, `appjson`, `?site=scdemos/demo-hlx6`). The
+  [runbook](https://github.com/scdemos/demo/issues/272#issuecomment-7606676257) has the merge order, the
+  "Manage Schemas" link and taking down the `.html` copies.
 
 - [x] **Keep the copy current** ([#213](https://github.com/scdemos/demo/issues/213)): the AJO guide, two
   videos and three audience fragments are live on demo-hlx6. The showcase links to all 28 guides. Keep
@@ -691,24 +691,24 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 - [ ] **Walkthrough again** ([#202](https://github.com/scdemos/demo/issues/202)): all 28 how-tos linked
   from demo-hlx6 return 200. Dec 11: 16 of the 40 legacy DA links on 18 pages open demo-hlx6 now. The
   other 24 stay on legacy on purpose: the shared Access and Clone it apps, Target offers and AJO Benefits
-  (martech only runs on legacy), page insights, structured content until
-  [#273](https://github.com/scdemos/demo/pull/273) (open) and Media Library until
+  (martech only runs on legacy), page insights, structured content (its links can move now that
+  [#273](https://github.com/scdemos/demo/pull/273) merged Dec 11) and Media Library until
   [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open).
   [#241](https://github.com/scdemos/demo/pull/241) (draft, `fragpath`) stops the site from treating DA
   authoring links as fragments. The signed-in walkthrough ran Dec 11 with the group-only test account
   (roles restored and read back): with the roles of `*@adobe.com` it reads but can't save or preview,
   with those of `da-demosite-authors` it saves, previews, publishes and opens the site config. The editor
   doesn't tell a view-only user that edits aren't saved, and the collab server saved that edit with the
-  next author edit. Open: the 7 structured content and Media Library links, once the structured content
-  and Media Library PRs merge.
+  next author edit. Open: the 5 structured content links, which can move now, and the 2 Media Library
+  links once [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open) merges.
 
-- [ ] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
-  metadata use demo's host. Dec 11: the JSON-to-HTML `/en/events/` entry has a per-site
-  `relativeURLPrefix` on both sites, and [#279](https://github.com/scdemos/demo/pull/279) (open,
-  `evimg201`, review requested from Kunwar) makes the template use the relative `{{image}}`. Through the
-  worker, the branch renders all 8 events on each site with that site's host and valid JSON-LD. Known
+- [x] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
+  metadata used demo's host. Dec 11: the JSON-to-HTML `/en/events/` entry has a per-site
+  `relativeURLPrefix` on both sites, and [#279](https://github.com/scdemos/demo/pull/279) merged Dec 11
+  makes the template use the relative `{{image}}`. After the merge, the 8 event pages load their images
+  from the site they're on, on demo and demo-hlx6, preview and live, and their JSON-LD parses. Known
   limit: the worker turns `&quot;` back into `"`, so a double quote in event text would break the
-  JSON-LD; today's events have none. After the merge, preview the 8 event pages on both sites again.
+  JSON-LD; today's events have none. Closed Dec 11.
 
 - [ ] **Orphan pages on demo** ([#200](https://github.com/scdemos/demo/issues/200)): `/en/offers/member-week`
   has a DA source on demo again (restored Dec 11 from the published page, then previewed and published).
