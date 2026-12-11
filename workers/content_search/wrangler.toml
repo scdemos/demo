@@ -29,7 +29,7 @@ EMBEDDING_MODEL = "@cf/baai/bge-base-en-v1.5"
 ANSWER_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 # Pages scoring below this (cosine similarity plus a small word-match boost) are not returned.
 MIN_SCORE = "0.65"
-ALLOWED_ORIGINS = "https://demo.bbird.live,https://main--demo--scdemos.aem.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.preview.da.live,http://localhost:3000,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://*--demo--scdemos.preview.da.live"
+ALLOWED_ORIGINS = "https://demo.bbird.live,https://main--demo--scdemos.aem.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.preview.da.live,http://localhost:3000,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://*--demo--scdemos.preview.da.live,https://*--demo-hlx6--scdemos.aem.page,https://*--demo-hlx6--scdemos.aem.live,https://*--demo-hlx6--scdemos.preview.da.live"
 
 [observability.logs]
 enabled = true
