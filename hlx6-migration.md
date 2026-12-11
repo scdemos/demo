@@ -689,18 +689,21 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#200](https://github.com/scdemos/demo/issues/200) paths.
 
 - [ ] **Walkthrough again** ([#202](https://github.com/scdemos/demo/issues/202)): all 28 how-tos linked
-  from demo-hlx6 return 200. Dec 11: 16 of the 40 legacy DA links on 18 pages open demo-hlx6 now. The
-  other 24 stay on legacy on purpose: the shared Access and Clone it apps, Target offers and AJO Benefits
-  (martech only runs on legacy), page insights, structured content (its links can move now that
-  [#273](https://github.com/scdemos/demo/pull/273) merged Dec 11) and Media Library until
+  from demo-hlx6 return 200. Dec 11: 21 of the 40 legacy DA links on 18 pages open demo-hlx6 now, the 5
+  structured content links included, and the guides' JSON links open demo-hlx6's
+  `/en/app/experience.json`. The other 19 stay on legacy on purpose: the shared Access and Clone it apps,
+  Target offers and AJO Benefits (martech only runs on legacy), page insights and Media Library until
   [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open).
   [#241](https://github.com/scdemos/demo/pull/241) (draft, `fragpath`) stops the site from treating DA
   authoring links as fragments. The signed-in walkthrough ran Dec 11 with the group-only test account
   (roles restored and read back): with the roles of `*@adobe.com` it reads but can't save or preview,
   with those of `da-demosite-authors` it saves, previews, publishes and opens the site config. The editor
   doesn't tell a view-only user that edits aren't saved, and the collab server saved that edit with the
-  next author edit. Open: the 5 structured content links, which can move now, and the 2 Media Library
-  links once [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open) merges.
+  next author edit. Open: the 2 Media Library links once
+  [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open) merges, and `?site=scdemos/demo-hlx6` on
+  the guides' live app links once [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (open)
+  merges. Until then the app shows legacy's content, so the omnichannel walkthrough's last step doesn't
+  hold on demo-hlx6.
 
 - [x] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
   metadata used demo's host. Dec 11: the JSON-to-HTML `/en/events/` entry has a per-site
