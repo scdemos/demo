@@ -109,8 +109,9 @@ function rewriteBaselineRefs(value, { org, template, site }) {
 
 /**
  * Site config for the new site: content from its own folder, code from its own repo. Roles: the requester
- * as admin, *@adobe.com author/publish, plus the template's technical accounts so automation keeps working.
- * Helix 6 (its roles decide who edits): the template's admins instead of *@adobe.com, and its editor config.
+ * as admin, plus the template's technical accounts so automation keeps working. Nobody else may preview or
+ * publish it until the requester shares it with them as an editor (share.js adds them to author and publish).
+ * Helix 6 (its roles decide who edits): the template's admins are admins too, and it gets the template's editor config.
  */
 export function buildNewSiteConfig(baselineConfig, {
   org, template, site, email, contentSource, now = new Date(),
@@ -154,7 +155,7 @@ export function buildNewSiteConfig(baselineConfig, {
   const baseRoles = baselineConfig.access?.admin?.role || {};
   const role = hlx6
     ? { admin: [...new Set([email, ...(baseRoles.admin || [])].filter(Boolean))] }
-    : { admin: [email].filter(Boolean), author: ['*@adobe.com'], publish: ['*@adobe.com'] };
+    : { admin: [email].filter(Boolean) };
   Object.entries(baseRoles).forEach(([name, members]) => {
     (members || []).filter((m) => /@techacct\.adobe\.com$/i.test(m)).forEach((m) => {
       role[name] = [...new Set([...(role[name] || []), m])];
@@ -244,7 +245,8 @@ export function redirectSources(text) {
 /* ---------- job ---------- */
 
 export function newJob({
-  site, githubUser, customerSite = '', email, preview = true, publish = preview, template, skip = [], platform = 'helix5', templateRepo = '',
+  site, githubUser, customerSite = '', email, preview = true, publish = preview, template, skip = [],
+  platform = 'helix5', templateRepo = '', external = false,
 }, now = Date.now()) {
   return {
     site,
@@ -254,6 +256,8 @@ export function newJob({
     platform,
     templateRepo,
     githubUser,
+    // a requester outside Adobe (audience.js): no team check, no access to the template
+    external: !!external,
     customerSite,
     email,
     preview,
@@ -320,7 +324,9 @@ function next(job, phase) {
 /* ----- repo ----- */
 
 async function phaseRepo(job, deps) {
-  const args = { site: job.site, githubUser: job.githubUser, email: job.email };
+  const args = {
+    site: job.site, githubUser: job.githubUser, email: job.email, external: !!job.external,
+  };
   let repo;
   let resumed = false;
   try {
@@ -694,7 +700,7 @@ async function phasePublish(job, deps) {
 
 async function phasePermissions(job, deps) {
   try {
-    job.result.permissions = await deps.grantPermissions({ site: job.site, email: job.email });
+    job.result.permissions = await deps.grantPermissions({ site: job.site, email: job.email, external: !!job.external });
   } catch (e) {
     job.result.permissions = { error: e.message };
   }

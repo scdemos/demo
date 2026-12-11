@@ -25,8 +25,11 @@ The calls other apps use (create, follow and delete a demo) are documented with 
 A demo is made from a template site: its repo `scdemos/<template>`, its DA content and config, and its AEM site
 config. The templates are the rows of the DA sheet `scdemos/demo-registry/templates` (`site`, `title`,
 `description`, `status`, `skip`); only demo admins can edit it, since it decides what may be copied. The first live row
-is the default. `status` `test` keeps a template to demo admins (listed and cloneable only for them); blank or
-`live` is for everyone. `skip` lists the template's paths a clone leaves out, comma-separated and from the
+is the default. CloneIt lists `title` in its template choice and shows the picked template's `description` under
+it, so the description is the place for what someone should know before cloning (e.g. what doesn't work on that
+template yet). `status` `test` keeps a template to demo admins (listed and cloneable only for them); blank or
+`live` is for everyone CloneIt lets in: Adobe people, and partners or anyone else once `PUBLIC_ACCESS` lets them
+in (see [API.md](../API.md#people-outside-adobe)). `skip` lists the template's paths a clone leaves out, comma-separated and from the
 template's root (`/de, /en/internal, /en/old-page, /en/products.json`): a folder with everything in it, a
 page (without `.html`), or another file (with its extension). `/drafts` and
 `/demo-docs` are always left out. A clone keeps the list it started with, also when it's run again.
@@ -38,7 +41,7 @@ To add a template site `<t>`:
 1. Make `scdemos/<t>` a GitHub template repository and add it to AEM Code Sync.
 2. Give its AEM site config the technical account's roles (as `demo` has), so the worker can read it.
 3. Put its content and DA config in `scdemos/<t>/`, and add a DA permissions row `/<t>/+**` (`write`) for the
-   people who should edit it; requesters are added to it like to `/demo/+**`.
+   groups who maintain it. Requesters never get write on it: CloneIt adds them to its shared read rows (below).
 4. Add the row to the sheet with `status` `test`, and try it as a demo admin: open CloneIt (and Demo Admin) with
    `?templates=test` to see it in the template choice, or call `POST /cloneit/clones` with `"template": "<t>"`;
    then delete the test demo. Without that parameter, and for everyone else, nothing changes.
@@ -103,7 +106,7 @@ The worker makes these calls during a clone, with the technical account:
 | CloneIt worker | `POST …/clones`, `GET …/clones/<site>`, `DELETE …/clones/<site>` | Starts a clone or delete and reports its progress (see [`workers/API.md`](../API.md)) |
 | CloneIt worker | `POST …/admin/clones` | Demo admins: the CloneIt demos, for Demo Admin |
 | CloneIt worker | `POST …/standalone` | Own repo: create `scdemos/<site>` from the default template's repo, add it to the AEM Code Sync installation (auto-discovered), make the requester's GitHub user admin, grant `GITHUB_TEAM` push (if set) |
-| CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the existing `write` row for `/<template>/+**` (skipped when it doesn't exist). Never to the org's `CONFIG` row: whoever can write that can rewrite every permission. Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
+| CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the template's shared `read` rows for `/<template>/CONFIG` and `/<template>/+**` (made by the first requester, comment `CloneIt: people who cloned this template can browse it (read only)`), for everyone, Adobe or not: nobody gets write on the template by cloning it. Never to the org's `CONFIG` row: whoever can write that can rewrite every permission. Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
 | CloneIt worker | `POST …/` | Readiness ping (the technical account's token never leaves the worker) |
 
 ## Authentication

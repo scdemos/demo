@@ -13,12 +13,15 @@
   <body class="appear">
     <main class="access">
       <h1>Get demo access</h1>
-      <p class="access-lead">Sign up once to get:</p>
-      <ul class="access-gets">
-        <li>Write access to the demo site in Experience Workspace</li>
-        <li>Added to the demo's GitHub group</li>
-        <li>Your own demos with CloneIt</li>
-      </ul>
+      <p class="access-start" id="start"><strong>Start here:</strong> take a look around <a href="https://demo.bbird.live" target="_blank" rel="noopener">demo.bbird.live</a>, the site every demo runs on, then open <a href="https://demo.bbird.live/demo" target="_blank" rel="noopener">the demo area</a> for use cases, guides and how-tos.</p>
+      <div id="adobe-intro">
+        <p class="access-lead">Sign up once to get:</p>
+        <ul class="access-gets">
+          <li>Read access to the demo site in Experience Workspace, to see how it's built</li>
+          <li>Added to the demo's GitHub group</li>
+          <li>Your own demos with CloneIt</li>
+        </ul>
+      </div>
 
       <p class="access-status" id="status" role="status">Checking your Adobe sign-in…</p>
 
@@ -32,6 +35,14 @@
         <p class="access-help" id="github-help">GitHub emails you an invitation to scdemos if you aren't in it yet.</p>
         <button type="submit" id="submit">Request access</button>
       </form>
+
+      <section class="access-result" id="partner" hidden aria-live="polite">
+        <h2>You're in as a partner</h2>
+        <p class="access-who">Signed in as <strong id="partner-who"></strong></p>
+        <p class="access-lead-center">Look around, then make your own demo.</p>
+        <div class="access-actions" id="partner-actions"></div>
+        <div class="access-note" id="partner-next"></div>
+      </section>
 
       <section class="access-result" id="result" hidden aria-live="polite">
         <h2 id="result-title"></h2>

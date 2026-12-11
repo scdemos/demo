@@ -234,8 +234,9 @@ describe('config rewrites', () => {
     expect(c.public.xwalk).toBeUndefined();
     expect(c.public.home).toBe('https://main--acme--scdemos.aem.page/');
     expect(c.public.mixerConfig.backends.adobe_productbus.host).toBe('scdemos/demo/');
+    // only the requester (and the template's technical accounts): nobody else previews or publishes it unshared
     expect(c.access.admin.role).toEqual({
-      admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['*@adobe.com', 'c@techacct.adobe.com'], publish: ['*@adobe.com'],
+      admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['c@techacct.adobe.com'],
     });
   });
   it('rewrites the DA config and makes the requester the only approver', () => {
@@ -280,7 +281,7 @@ describe('clone job', () => {
     // hidden attachments are previewed, not published
     const published = Object.values(admin.jobs).filter((j) => j.route === 'live').flatMap((j) => j.paths);
     expect(published).not.toContain('/.index/a.png');
-    expect(d.grantPermissions).toHaveBeenCalledWith({ site: 'acme', email: 'sc@adobe.com' });
+    expect(d.grantPermissions).toHaveBeenCalledWith({ site: 'acme', email: 'sc@adobe.com', external: false });
     const registry = JSON.parse(admin.written['demo-registry/demos.json']);
     expect(registry.data).toEqual([{
       date: '2026-12-08T10:00:00.000Z', site: 'acme', template: 'demo', customer: 'https://acme.com', requester: 'sc@adobe.com', repo: 'https://github.com/scdemos/acme',
@@ -624,10 +625,11 @@ describe('clone job of a DA template', () => {
       headers: { '/**': [{ key: 'x', value: 'y' }] },
       robots: { txt: 'User-agent: *\n' },
       public: { home: 'https://main--acme--scdemos.aem.page/', mixerConfig: { backends: { adobe_productbus: { host: 'scdemos/demo/' } } } },
+      // only the requester (and the template's technical accounts): nobody else previews or publishes it unshared
       access: {
         admin: {
           role: {
-            admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['*@adobe.com', 'c@techacct.adobe.com'], publish: ['*@adobe.com'],
+            admin: ['sc@adobe.com', 'bot@techacct.adobe.com'], author: ['c@techacct.adobe.com'],
           },
         },
       },

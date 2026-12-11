@@ -111,14 +111,16 @@ const penv = { ORG: 'scdemos' };
 { const a = fakeAdmin();
   const r = await grantDemoPermissions({ template: 'demo', site: 'acme', email: 'sc@adobe.com' }, penv, a.deps, nowait);
   const rows = a.org().permissions.data;
-  ok('grant adds CONFIG + ** rows at the end', rows.length === 5 && rows[3].path === '/acme/CONFIG' && rows[4].path === '/acme/**'
-    && rows.slice(3).every((x) => x.groups === 'sc@adobe.com' && x.actions === 'write'), JSON.stringify(rows));
+  ok('grant adds CONFIG + ** rows at the end', rows.length === 7 && rows[5].path === '/acme/CONFIG' && rows[6].path === '/acme/**'
+    && rows.slice(5).every((x) => x.groups === 'sc@adobe.com' && x.actions === 'write'), JSON.stringify(rows));
   ok('grant never joins the org CONFIG write row', rows[1].groups === 'ORG/admins, a@adobe.com' && rows[1].comments === 'admins');
-  ok('grant joins the template row (trailing comma kept clean)', rows[2].groups === 'ORG/admins, a@adobe.com, sc@adobe.com');
+  ok('grant never joins the template write row', rows[2].groups === 'ORG/admins, a@adobe.com,');
+  ok('grant makes the template browse rows (read)', rows[3].path === '/demo/CONFIG' && rows[4].path === '/demo/+**'
+    && rows.slice(3, 5).every((x) => x.groups === 'sc@adobe.com' && x.actions === 'read'), JSON.stringify(rows));
   ok('grant leaves the CONFIG read row alone', rows[0].groups === 'ORG');
   ok('grant keeps other sheets', a.org().data.data[0].key === 'k' && a.org()[':names'].length === 2);
-  ok('grant updates totals', a.org().permissions.total === 5 && a.org().permissions.limit === 5);
-  ok('grant reports added and joined', r.added.join() === '/acme/CONFIG,/acme/**' && r.joined.join() === '/demo/+**', JSON.stringify(r));
+  ok('grant updates totals', a.org().permissions.total === 7 && a.org().permissions.limit === 7);
+  ok('grant reports added and joined', r.added.join() === '/acme/CONFIG,/acme/**' && r.joined.join() === '/demo/CONFIG,/demo/+**', JSON.stringify(r));
   const again = await grantDemoPermissions({ template: 'demo', site: 'acme', email: 'SC@adobe.com' }, penv, a.deps, nowait);
   ok('second run changes nothing', again.added.length === 0 && again.joined.length === 0 && a.writes.length === 1
     && a.org().permissions.data[1].groups === 'ORG/admins, a@adobe.com'); }
@@ -128,10 +130,10 @@ ok('missing shared rows are not created', (() => {
 })());
 { const a = fakeAdmin({ loseWrites: 1 });
   await grantDemoPermissions({ template: 'demo', site: 'acme', email: 'sc@adobe.com' }, penv, a.deps, nowait);
-  ok('lost update is written again', a.writes.length === 2 && a.org().permissions.data.length === 5); }
+  ok('lost update is written again', a.writes.length === 2 && a.org().permissions.data.length === 7); }
 { const a = fakeAdmin({ loseWrites: 2 });
   await grantDemoPermissions({ template: 'demo', site: 'acme', email: 'sc@adobe.com' }, penv, a.deps, nowait);
-  ok('third write that sticks is confirmed', a.writes.length === 3 && a.org().permissions.data.length === 5); }
+  ok('third write that sticks is confirmed', a.writes.length === 3 && a.org().permissions.data.length === 7); }
 { const a = fakeAdmin({ loseWrites: 3 });
   try { await grantDemoPermissions({ template: 'demo', site: 'acme', email: 'sc@adobe.com' }, penv, a.deps, nowait); ok('never sticks → not confirmed', false); } catch (e) { ok('never sticks → not confirmed', e.message === 'org_config_write_not_confirmed' && a.writes.length === 3); } }
 const denied = async (name, opts, site, email, msg) => {
