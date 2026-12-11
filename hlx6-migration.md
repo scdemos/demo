@@ -448,8 +448,8 @@ along the way" below.
 
 - [ ] **Request publish** ([#183](https://github.com/scdemos/demo/issues/183)): [worker #42](https://github.com/cloudadoption/publish-requests-worker/pull/42)
   merged Dec 11 (Sagar, `668a9ce`), and its release deployed the production worker. [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75)
-  (open) is approved by Varun Mitra (Dec 9) and Kunwar Saluja (Dec 10), who also merged main into its branch; Sagar
-  merges it once he's fine with the reviews (Ben, Dec 11). The live tests haven't been rerun on these heads. The worker
+  merged Dec 11 too (Sagar, `a2f59e1`), after approvals by Varun Mitra (Dec 9) and Kunwar Saluja (Dec 10). The live
+  tests haven't been rerun since Dec 8. The worker
   reads rules from `config/editor/da.json`, stores requests on the source bus and checks Helix 6 roles, so
   IMS-group authors and approvers can submit and approve (tested Dec 8 with `da-demosite-authors` accounts).
   Setup reads and writes `config/editor/da.json`. The plugins and inboxes use the Helix 6 API for preview,
