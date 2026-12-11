@@ -462,7 +462,7 @@ along the way" below.
 - [ ] **Comments** ([#198](https://github.com/scdemos/demo/issues/198)): the canvas offers comments,
   but saving one shows "Could not save comment" and sends no request. The comments store needs a
   document ID; the source bus stores one (`doc-id`) but does not send it to the browser.
-  [helix-api-service#622](https://github.com/adobe/helix-api-service/pull/622) (open, `docidhdr`, conflicts with main in `src/index.js`) sends
+  [helix-api-service#622](https://github.com/adobe/helix-api-service/pull/622) (open, `docidhdr`) sends
   it as `X-Doc-Id`; browsers can read it once the Fastly VCL exposes it too. A fix also needs a
   comments store for Helix 6 (da-live, next) and an ID that survives renames: nx2 renames by copy +
   delete, which assigns a new `doc-id`. Server-side move stays off, so nx2 will copy a page's comments
