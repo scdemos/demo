@@ -451,8 +451,7 @@ along the way" below.
   on demo-hlx6 and a legacy site. demo-hlx6 has scratch files under `/drafts/taghlx6-test/` (a published taxonomy and
   two tagged pages) for the PR's test URLs, and `benpeter/da-testsite` has `/drafts/tagfixes-test/taxonomy.json`
   for [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82). Not fixed yet: without `?taxonomy=`, the app reuses the taxonomy path it saved for
-  the last site ([tags.js#L180-L183](https://github.com/adobe-rnd/aem-apps/blob/0b408b4e02da7803b929693d7519d4aa3ecbb872/tools/apps/tags/tags.js#L180-L183)). Since the squash merge of [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81), [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82) targets main
-  and conflicts with it, so `tagfixes` needs a merge of main.
+  the last site ([tags.js#L180-L183](https://github.com/adobe-rnd/aem-apps/blob/0b408b4e02da7803b929693d7519d4aa3ecbb872/tools/apps/tags/tags.js#L180-L183)). Current main merged into `tagfixes` and `taghlx6` on Dec 11, no conflicts left.
 
 - [ ] **EW chat (da-agent)** ([#184](https://github.com/scdemos/demo/issues/184)): keep `agnthlx6`
   local. A branch push replaces the shared CI worker, not the worker da.live uses. The DA bridge can
