@@ -44,7 +44,7 @@ const TEXT = {
   publishing: 'Publishing…',
   failed: (action, status) => `${action} failed (${status}).`,
   fixFirst: (n) => `Fix ${n} ${n === 1 ? 'field' : 'fields'} before you preview or publish.`,
-  schemaIssues: (name) => `The "${name}" schema has problems, so some fields can't be shown or checked. Fix it in the Schema Editor before you preview or publish.`,
+  schemaIssues: (name) => `The "${name}" schema has problems, so some fields can't be shown or checked. Fix it with the Schema Editor app before you preview or publish.`,
   oldSchema: (name) => `The "${name}" schema is in the older format, which DA’s form editor doesn’t open on this site. Update it with the Schema Editor app before you preview or publish.`,
   published: (time) => `Published ${time}`,
   previewed: (time) => `Previewed ${time}, not published yet`,
