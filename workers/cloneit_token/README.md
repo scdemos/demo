@@ -8,7 +8,7 @@ and deletes demos; other apps can call the same API ([`workers/API.md`](../API.m
 |---|---|
 | `index.js` | Routes and sign-in (IMS token check) |
 | `clone.js` | The clone steps |
-| `platform.js` | Every call to AEM and DA: the one place to change for Helix 6 |
+| `platform.js` | Every call to AEM and DA: `helix5` (Admin API and DA) and `hlx6` (Helix 6 Source Bus) |
 | `admin.js` | The delete steps, and the Demo Admin list of demos |
 | `clone-job.js` | `CloneJob` Durable Object that runs a clone or delete to the end |
 | `org-config.js` | `OrgConfig` Durable Object: every change the worker makes to the org's DA permissions sheet, one at a time |
@@ -47,6 +47,21 @@ To add a template site `<t>`:
    then delete the test demo. Without that parameter, and for everyone else, nothing changes.
 5. Clear `status` (or set it to `live`). CloneIt shows everyone a template choice once two or more are live.
 
+A template whose content is in the Helix 6 Source Bus (`demo-hlx6`) makes Helix 6 demos: each gets its own Source
+Bus site and a repo made from the one the template's site config names (`scdemos/demo`, so step 1 is that repo).
+The site config's roles decide who edits: the requester and the template's admins are the demo's admins, and the
+requester joins the template's `author` and `publish` roles. The template's editor config (`editor.da` in its site
+config) comes along, the pages its content overlay makes don't.
+
+Demo Admin deletes Helix 6 demos too. The Helix 6 API's bulk jobs unpublish and unpreview everything under `/`, so
+there's no scan. They leave out the redirects and metadata sheets, which the delete removes one by one first, and
+`/.helix/` and `/.snapshots/`. The Source Bus content goes to its trash, and then the trash is emptied. Some things
+stay: the versions the Source Bus keeps of each deleted file, the images in the media bus, and the requester's
+place in the template's `author` and `publish` roles. The redirects on live and any snapshots stay too, and a later
+demo with the same name gets them back: it has the same content bus. Unpublishing the redirects sheet doesn't
+remove the redirects on Helix 6 (`live/unpublish.js` passes the request where the partition name belongs), and the
+bulk job keeps every redirect it finds.
+
 ## How a job runs
 
 Changes to the org's DA permissions sheet (a clone adding its requester, a delete removing a demo's rows) go
@@ -56,8 +71,13 @@ and so can a branch Preview's jobs: each Preview has its own Durable Objects but
 
 A clone or a delete runs in a Durable Object per site name (`CloneJob`, `workers/cloneit_token/clone-job.js`), one slice per
 alarm, with retries, so the two can't overlap. A delete runs the steps in `admin.js`, one per slice. The site config and DA config are created right after the repo, so code sync runs while the
-content is copied; folders are listed and files copied 8 at a time. The steps are in `clone.js`; every call to AEM goes through `platform.js` (Admin API and DA
-today), so Helix 6 (`api.aem.live`, Source Bus) can be added there without changing the steps.
+content is copied; folders are listed and files copied 8 at a time. The steps are in `clone.js`; every call to AEM goes through `platform.js`, the
+template's platform: `helix5` (Admin API and DA) or `hlx6` (Helix 6 API, `api.aem.live`, content in the Source Bus).
+
+On Helix 6 each file is read from the template and written to the demo, with links to the template pointed at the
+demo. The Helix 6 API allows 10 requests a second per site, so the worker sends 4 and slows down near the limit.
+When the API refuses (429) or fails for now (5xx), the job waits and tries again; after 3 minutes without getting
+anywhere, the copy stops and the demo is done but incomplete (`copyStopped`), other steps fail (`rate_limited`).
 
 ## APIs Used
 
@@ -76,6 +96,11 @@ The worker makes these calls during a clone, with the technical account:
 | AEM Admin | `PUT /config/scdemos/sites/{site}/content/query.yaml` | Create index config (or `POST` if 409 = update) |
 | AEM Admin | `POST /code/scdemos/{site}/main/*`, `GET …/scripts/aem.js` | Own repo: full code sync, then wait until code is served |
 | AEM Admin | `POST /preview|live/scdemos/{site}/main/*`, `GET /job/…/details` | Bulk preview + publish of every copied path |
+| Helix 6 API | `GET /scdemos/sites/{template}/source/{path}/`, `GET …/source/{path}` | Helix 6: list and read the template's files |
+| Helix 6 API | `POST /scdemos/sites/{site}/source/{path}` | Helix 6: write each file to the demo (images are fetched and stored by the API) |
+| Helix 6 API | `POST /scdemos/sites/{site}/preview/` and `…/live/` (`forceAsync`), `GET …/jobs/{topic}/{job}/details` | Helix 6: bulk preview + publish |
+| Helix 6 API | `POST /scdemos/sites/{site}/index/` | Helix 6: build the query index after the publish |
+| AEM Admin | `GET/POST /config/scdemos/sites/{template}/access/admin/role.json` | Helix 6: add the requester to the template's `author` and `publish` roles |
 | DA Admin | `GET/POST /source/scdemos/demo-registry/demos.json` | Registry row (best effort) |
 | CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
 | CloneIt worker | `POST …/clones`, `GET …/clones/<site>`, `DELETE …/clones/<site>` | Starts a clone or delete and reports its progress (see [`workers/API.md`](../API.md)) |

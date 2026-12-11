@@ -28,7 +28,7 @@ import { productIndex } from './commerce.js';
 import { loadTemplates, pickTemplate, visibleTemplates } from './templates.js';
 import { fromResult } from './queue-result.js';
 import { checkNameFree, normalizeCustomerUrl, siteNameError } from './clone.js';
-import { platformFor } from './platform.js';
+import { platformFor, platformOf } from './platform.js';
 import { openDemos, readRegistry } from './registry.js';
 import {
   applyShare, assertNoJobRunning, listShares, shareRequest,
@@ -41,6 +41,7 @@ const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
 const GITHUB_API = 'https://api.github.com';
 const DEFAULT_ORG = 'scdemos';
 const HELIX_ORIGIN = 'https://admin.hlx.page';
+const API_ORIGIN = 'https://api.aem.live';
 const DA_ORIGIN = 'https://admin.da.live';
 const ERROR_SOURCE = 'cloneit-worker';
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -212,13 +213,16 @@ export async function assertMember(githubUser, env, gh) {
   }
 }
 
-/** Creates scdemos/<site> from the template's repo (scdemos/<template>) and adds it to the AEM Code Sync installation. */
+/**
+ * Creates scdemos/<site> from the template's repo (scdemos/<template>, or templateRepo when the template runs
+ * another one's code) and adds it to the AEM Code Sync installation.
+ */
 export async function provisionStandalone({
-  site, githubUser, email, resume, template, external = false,
+  site, githubUser, email, resume, template, templateRepo, external = false,
 }, env, gh, wait = sleep) {
   const org = env.ORG || DEFAULT_ORG;
   const tOwner = org;
-  const tRepo = template;
+  const tRepo = templateRepo || template;
   const steps = [];
   const fail = (msg, status = 400, extra = {}) => Object.assign(new Error(msg), { status, extra: { steps, ...extra } });
 
@@ -400,13 +404,44 @@ export async function assertOwnsDemo(site, email, env, gh, templates) {
   if (!requester || !sameEmail(requester, email)) throw fail('not_demo_requester');
 }
 
-/** Reads the org config, appends the requester's rows, writes it back and checks they stuck (retries lost updates). */
+// a Helix 6 template's roles that match its /<template>/+** row in DA (content: edit and publish); never config_admin,
+// like the org's CONFIG row
+const TEAM_ROLES = ['author', 'publish'];
+
+/**
+ * Helix 6: the site config's roles decide who edits, not DA's permissions sheet. The requester is admin of the new
+ * site already (its config); this adds them to the template's team roles and re-reads to check they stuck.
+ */
+async function joinTemplateRoles({ site, email, template }, env, adminFetch, wait) {
+  const path = `/config/${env.ORG || DEFAULT_ORG}/sites/${template}/access/admin/role.json`;
+  let joined = [];
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const res = await adminFetch('helix', path);
+    if (!res.ok) throw Object.assign(new Error(`template_roles_read_failed_${res.status}`), { status: 502 });
+    const role = await res.json();
+    const missing = TEAM_ROLES.filter((name) => !(role[name] || []).some((m) => sameEmail(m, email)));
+    if (!missing.length) return { site, email, joined };
+    if (attempt === 3) break;
+    if (!joined.length) joined = missing;
+    missing.forEach((name) => { role[name] = [...(role[name] || []), email]; });
+    const post = await adminFetch('helix', path, { method: 'POST', body: JSON.stringify(role), headers: { 'Content-Type': 'application/json' } });
+    if (!post.ok) throw Object.assign(new Error(`template_roles_write_failed_${post.status}`), { status: 502 });
+    await wait(500);
+  }
+  throw Object.assign(new Error('template_roles_write_not_confirmed'), { status: 502 });
+}
+
+/**
+ * Reads the org config, appends the requester's rows, writes it back and checks they stuck (retries lost updates).
+ * A clone on Helix 6 (platform hlx6) joins the template's roles instead.
+ */
 export async function grantDemoPermissions({
-  site, email, template,
+  site, email, template, platform,
 }, env, { adminFetch, gh }, wait = sleep) {
   const org = env.ORG || DEFAULT_ORG;
   if (!template) throw Object.assign(new Error('template_required'), { status: 400 });
   await assertOwnsDemo(site, email, env, gh, template);
+  if (platform === 'hlx6') return joinTemplateRoles({ site, email, template }, env, adminFetch, wait);
   const rows = permissionRows(site, email);
   // Nobody gets write on the template by cloning it, Adobe or not (write there is for its admins' groups):
   // the requester joins its shared read rows, to see how it's built (their demo has a copy of its config already)
@@ -454,12 +489,17 @@ export async function grantBrowse({ email, templates }, env, adminFetch, wait = 
   return { email, joined };
 }
 
-/** Technical-account fetch against the Admin API or DA. */
+/**
+ * Technical-account fetch against the Admin API (helix), the Helix 6 API (api) or DA (da). The Helix 6 API
+ * gets the token as Authorization only: a page written with x-content-source-authorization would pass it on
+ * to every image host the Source Bus fetches from.
+ */
 export function techFetch(env) {
   return async (kind, path, init = {}) => {
     const bearer = `Bearer ${await generateToken(env)}`;
     const headers = kind === 'helix' ? { Authorization: bearer, 'x-content-source-authorization': bearer } : { Authorization: bearer };
-    return fetch(`${kind === 'helix' ? HELIX_ORIGIN : DA_ORIGIN}${path}`, { ...init, headers: { ...(init.headers || {}), ...headers } });
+    const origin = { helix: HELIX_ORIGIN, api: API_ORIGIN }[kind] || DA_ORIGIN;
+    return fetch(`${origin}${path}`, { ...init, headers: { ...(init.headers || {}), ...headers } });
   };
 }
 
@@ -479,6 +519,22 @@ async function templatesFor(request, env, user, templates, withTest = true) {
   const visible = visibleTemplates(templates, admin, external);
   if (!visible.length) throw Object.assign(new Error('templates_not_configured'), { status: 503 });
   return visible;
+}
+
+/**
+ * The platform a template's demos are made on (platformOf its site config), and the repo they're made from when the
+ * template runs another site's code (demo-hlx6 runs demo's). Read again once when it fails: the clone needs the
+ * same config in its config phase anyway.
+ */
+async function templatePlatform(template, env) {
+  const org = env.ORG || DEFAULT_ORG;
+  const read = () => platformFor({ org, adminFetch: techFetch(env) }).siteConfig(template);
+  const config = await read().catch(read).catch(() => {
+    throw Object.assign(new Error('template_config_read_failed'), { status: 502 });
+  });
+  if (platformOf(config) !== 'hlx6') return { platform: 'helix5', templateRepo: '' };
+  const { owner, repo } = config.code || {};
+  return { platform: 'hlx6', templateRepo: owner === org && repo && repo !== template ? repo : '' };
 }
 
 /** POST /clones: checks the request, then starts the clone job; 202 with its status. */
@@ -531,12 +587,14 @@ async function startClone(request, env, user, cors) {
   const gh = githubClient(env);
   // Adobe people create demos through the demo's GitHub team (Access); people outside Adobe aren't in it
   if (!external) await assertMember(githubUser, env, gh);
+  // a run again keeps the platform and repo it was started with: its content and repo are there already
+  const { platform, templateRepo } = retry ? previous : await templatePlatform(template, env);
   // decided by what exists, not by earlier runs: a deleted demo's name is free again. Someone else's repo
   // is never taken over (provisionStandalone checks its requester); content is allowed only for the
   // requester's own failed run, which is run again over it
   try {
     await checkNameFree(site, {
-      platform: platformFor({ org: env.ORG || DEFAULT_ORG, adminFetch: techFetch(env) }),
+      platform: platformFor({ org: env.ORG || DEFAULT_ORG, adminFetch: techFetch(env), platform }),
       allowContent: own && previous.status === 'failed' && COPIED_PHASES.has(previous.phase),
     });
   } catch (e) {
@@ -546,7 +604,8 @@ async function startClone(request, env, user, cors) {
   }
 
   const { conflict, job } = await stub.start({
-    site, githubUser, customerSite, email: user.email, preview, publish, template, skip, external,
+    site, githubUser, customerSite, email: user.email, preview, publish, template, skip, platform, templateRepo,
+    external,
   });
   if (conflict) return inProgress(job);
   console.log(JSON.stringify({ clone: site, requester: user.email, started: true }));
@@ -612,7 +671,8 @@ async function nameStatus(site, request, env, user, cors) {
   }
   try {
     await checkNameFree(site, {
-      platform: platformFor({ org, adminFetch: techFetch(env) }),
+      // the caller's own failed run is checked on the platform it was started on
+      platform: platformFor({ org, adminFetch: techFetch(env), platform: ownFailed ? previous.platform : undefined }),
       allowContent: ownFailed && COPIED_PHASES.has(previous.phase),
     });
   } catch (e) {
