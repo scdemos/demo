@@ -138,7 +138,7 @@ async function loadFragments(section) {
       a.href = a.href.replace(DNB_HASH, '').replace(/#$/, '');
       return false;
     }
-    return true;
+    return a.pathname.includes('/fragments/');
   });
   if (fragments.length === 0) return;
   const { loadFragment } = await import('../blocks/fragment/fragment.js');
