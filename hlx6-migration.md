@@ -695,12 +695,12 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#273](https://github.com/scdemos/demo/pull/273) (open) and Media Library until
   [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open).
   [#241](https://github.com/scdemos/demo/pull/241) (draft, `fragpath`) stops the site from treating DA
-  authoring links as fragments. Open: the signed-in walkthrough for
-  [#190](https://github.com/scdemos/demo/issues/190). The group-only test account goes through two short
-  role steps on demo-hlx6, each restored and read back: `view` + `config` (what an Adobe user without a
-  demo role gets), then `author` + `publish` + `config_admin` (what `da-demosite-authors` gets). The test
-  page `/drafts/hlx6-tests/roles202/page1` is ready; the test waits for a sign-in with that account, and
-  the role mapping is unchanged.
+  authoring links as fragments. The signed-in walkthrough ran Dec 11 with the group-only test account
+  (roles restored and read back): with the roles of `*@adobe.com` it reads but can't save or preview,
+  with those of `da-demosite-authors` it saves, previews, publishes and opens the site config. The editor
+  doesn't tell a view-only user that edits aren't saved, and the collab server saved that edit with the
+  next author edit. Open: the 7 structured content and Media Library links, once the structured content
+  and Media Library PRs merge.
 
 - [ ] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
   metadata use demo's host. Dec 11: the JSON-to-HTML `/en/events/` entry has a per-site
@@ -717,10 +717,12 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   demo-hlx6 kept their October copies live. Ask their last editors (Mark, Kunwar, Jian) whether to
   restore or unpublish them; a Slack draft is ready. Keep these eight paths out of removal.
 
-- [ ] **Access roles** ([#190](https://github.com/scdemos/demo/issues/190)): policy checks predict an
-  unlisted Adobe user can read but not save, and an author who only has the IMS group can save and
-  publish. Both need a real-user check in the editor. Request Publish passed with `da-demosite-authors`
-  accounts on Dec 8 ([#183](https://github.com/scdemos/demo/issues/183)).
+- [ ] **Access roles** ([#190](https://github.com/scdemos/demo/issues/190)): on Dec 11 the group-only
+  test account, with its group briefly in the roles of `*@adobe.com` and then of `da-demosite-authors`,
+  behaved as the policy checks predicted (details in [#202](https://github.com/scdemos/demo/issues/202)).
+  Request Publish passed with the same account on Dec 8
+  ([#183](https://github.com/scdemos/demo/issues/183)). Open: the same check with an Adobe account
+  without a demo role and a `da-demosite-authors` member.
 
 - [x] **how-to-add-new-users** ([#191](https://github.com/scdemos/demo/issues/191)): the
   [demo-hlx6 guide](https://main--demo-hlx6--scdemos.aem.live/demo-docs/usecases/how-to-add-new-users)
