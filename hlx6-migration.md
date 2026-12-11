@@ -254,8 +254,10 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   calls to a URL whose preflight Chrome cached (up to 2 h) see the 429. Preflights count against the
   10/s. Since later on Dec 8 every direct API response exposes `x-ratelimit-limit` and `x-ratelimit-rate`.
   Tested Dec 3 and Dec 8. [adobe/da-live#1397](https://github.com/adobe/da-live/issues/1397) (closed Dec
-  10 by the content search fix). Proposed: Fastly answers OPTIONS with a synthetic 204 during the
-  penalty, apps wait for `retry-after` on a 429. App fixes on Helix 6 sites:
+  10 by the content search fix). Proposed: Fastly answers every preflight itself with a 204, without
+  counting it or calling the Lambda, which only adds three fixed headers since [helix-api-service#613](https://github.com/adobe/helix-api-service/pull/613) and
+  [helix-api-service#621](https://github.com/adobe/helix-api-service/pull/621) (merged Dec 8) moved CORS to Fastly (read from code, not tested). A smaller step: a 204
+  during the penalty only. Apps wait for `retry-after` on a 429. App fixes on Helix 6 sites:
   - Media library ([adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944)): one pacer per site at 4
     counted requests/s, a 60 s pause on a readable 429 or `Failed to fetch`, "This site is busy" after 3
     minutes.
@@ -285,12 +287,14 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
     ([#259](https://github.com/scdemos/demo/issues/259), under "Fixes found along the way").
   - Schema editor: [adobe/da-nx#1122](https://github.com/adobe/da-nx/pull/1122) (closed) went with the old
     editor. The aem-apps editor gets the pacing in [adobe-rnd/aem-apps#84](https://github.com/adobe-rnd/aem-apps/pull/84)
-    (open): every Helix 6 call goes through nx2's per-site limiter, and a 429 left after the retries shows
+    (draft): every Helix 6 call goes through nx2's per-site limiter, and a 429 left after the retries shows
     a busy message. On demo-hlx6 the limiter loads in the app frame.
   - Form editor (da-live): reads all schemas at once, drops a schema whose read fails without notice and
     ignores a failed save
     ([schemas.js#L128](https://github.com/adobe/da-live/blob/ec7c6398a596f4e40ddb25216761cb8a6724fdd6/blocks/form/utils/schemas.js#L128),
     [persistence.js#L117](https://github.com/adobe/da-live/blob/ec7c6398a596f4e40ddb25216761cb8a6724fdd6/blocks/form/utils/persistence.js#L117)).
+    [adobe/da-live#1868](https://github.com/adobe/da-live/pull/1868) (draft, Dec 10) says "Site busy" on a 429. [adobe/da-live#1828](https://github.com/adobe/da-live/pull/1828) (draft,
+    confirms saves) conflicts with main since the JSON change.
 
   Calls through admin.da.live (da-admin forwards them for Helix 6 sites; that's going away) get a readable
   429 with `retry-after: 60`, but no `x-ratelimit-*`, and count in the bucket at the POP da-admin reaches.
@@ -301,9 +305,12 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   Images view stays empty because of it. Two open PRs add the logging:
   [adobe/helix-api-service#522](https://github.com/adobe/helix-api-service/pull/522) (media uploads,
   previews and unpreviews) and [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526)
-  (the images of Helix 6 previews and the path of uploads). tripodsan set "changes requested" on
-  [#522](https://github.com/adobe/helix-api-service/pull/522) on Oct 30 to hold it for a proper review;
-  [#526](https://github.com/adobe/helix-api-service/pull/526) builds on it. Even with both merged, editor uploads
+  (the images of Helix 6 previews and the path of uploads). tripodsan's "changes requested" on
+  [#522](https://github.com/adobe/helix-api-service/pull/522) from Oct 30 (a hold for a proper review) is still its review
+  decision. Amol Anand reviewed it on Dec 10; the four fixes are pushed (`6d8ebc4`) and his threads resolved.
+  [#526](https://github.com/adobe/helix-api-service/pull/526) builds on it. Raphael Wegmueller asked on Dec 10 to also log images
+  added to source documents; the reply proposes an `ingest` with the original URL when a save pulls in an
+  outside image, as its own PR after both (no answer yet). Even with both merged, editor uploads
   come back as `media_<hash>` once their page is previewed again, and images saved from a URL (AEM Assets
   selector, copied `media_` URLs) lose the original URL, because nothing logs at save. After deployment,
   existing images only show up after every page is previewed again with `forceUpdate: true`, since bulk
@@ -409,7 +416,8 @@ along the way" below.
   [da-nx#1050](https://github.com/adobe/da-nx/pull/1050) (copy and smart overwrite on the da-merge engine)
   merges first, recheck [#1115](https://github.com/adobe/da-nx/pull/1115).
 
-- [ ] **Media library**: [adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, in review).
+- [ ] **Media library**: [adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944) (open, in review). It conflicts with main
+  in `indexing/admin-api.js` since [da-nx#1128](https://github.com/adobe/da-nx/pull/1128) (merged Dec 10, standard preview hosts for media).
   The app lists pages and saves its index on the source bus. It releases the lock by writing
   `locked: false`; on legacy DA it still deletes the file. On demo-hlx6, a disposable file read back
   the unlocked value and was removed. The trash still holds 45 older lock files. It includes the
@@ -423,7 +431,8 @@ along the way" below.
   media bus and the check would remove their names.
 
 - [ ] **Request publish** ([#183](https://github.com/scdemos/demo/issues/183)): [worker #42](https://github.com/cloudadoption/publish-requests-worker/pull/42)
-  and [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75), both approved by Varun Mitra (Dec 9). The worker
+  and [aem-apps #75](https://github.com/adobe-rnd/aem-apps/pull/75), both approved by Varun Mitra (Dec 9) and Kunwar Saluja
+  (Dec 10), who also merged main into the aem-apps branch. The live tests haven't been rerun on these heads. The worker
   reads rules from `config/editor/da.json`, stores requests on the source bus and checks Helix 6 roles, so
   IMS-group authors and approvers can submit and approve (tested Dec 8 with `da-demosite-authors` accounts).
   Setup reads and writes `config/editor/da.json`. The plugins and inboxes use the Helix 6 API for preview,
@@ -434,12 +443,15 @@ along the way" below.
 
 - [ ] **Manage tags** ([#260](https://github.com/scdemos/demo/issues/260)): [aem-apps #83](https://github.com/adobe-rnd/aem-apps/pull/83)
   (open, `taghlx6`), stacked on [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82) (`tagfixes`,
-  fixes from the review of [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81)) and on
-  [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81) itself (Sagar Sane's taxonomy location check, approved,
-  not merged). That check refuses source bus taxonomy URLs. The fix accepts them, and on Helix 6 sites the app and the
+  fixes from the review of [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81)).
+  [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81) (merged Dec 10, Sagar Sane's taxonomy location check) refuses source
+  bus taxonomy URLs. The fix accepts them, and on Helix 6 sites the app and the
   plugin load, save, preview, publish and search pages on the source bus, paced like the fragments plugin. Tested Dec 10
   on demo-hlx6 and a legacy site. demo-hlx6 has scratch files under `/drafts/taghlx6-test/` (a published taxonomy and
-  two tagged pages) for the PR's test URLs.
+  two tagged pages) for the PR's test URLs, and `benpeter/da-testsite` has `/drafts/tagfixes-test/taxonomy.json`
+  for [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82). Not fixed yet: without `?taxonomy=`, the app reuses the taxonomy path it saved for
+  the last site ([tags.js#L180-L183](https://github.com/adobe-rnd/aem-apps/blob/0b408b4e02da7803b929693d7519d4aa3ecbb872/tools/apps/tags/tags.js#L180-L183)). Since the squash merge of [aem-apps #81](https://github.com/adobe-rnd/aem-apps/pull/81), [aem-apps #82](https://github.com/adobe-rnd/aem-apps/pull/82) targets main
+  and conflicts with it, so `tagfixes` needs a merge of main.
 
 - [ ] **EW chat (da-agent)** ([#184](https://github.com/scdemos/demo/issues/184)): keep `agnthlx6`
   local. A branch push replaces the shared CI worker, not the worker da.live uses. The DA bridge can
@@ -449,7 +461,7 @@ along the way" below.
 - [ ] **Comments** ([#198](https://github.com/scdemos/demo/issues/198)): the canvas offers comments,
   but saving one shows "Could not save comment" and sends no request. The comments store needs a
   document ID; the source bus stores one (`doc-id`) but does not send it to the browser.
-  [helix-api-service#622](https://github.com/adobe/helix-api-service/pull/622) (open, `docidhdr`) sends
+  [helix-api-service#622](https://github.com/adobe/helix-api-service/pull/622) (open, `docidhdr`, conflicts with main in `src/index.js`) sends
   it as `X-Doc-Id`; browsers can read it once the Fastly VCL exposes it too. A fix also needs a
   comments store for Helix 6 (da-live, next) and an ID that survives renames: nx2 renames by copy +
   delete, which assigns a new `doc-id`. Server-side move stays off, so nx2 will copy a page's comments
@@ -524,7 +536,9 @@ Most of these came with main since Nov 17. They call `admin.da.live` and admin.h
 only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
 - [ ] **Clone it**: [#166](https://github.com/scdemos/demo/pull/166) (open, in review; branch
-  [demo/clonehx6](https://github.com/scdemos/demo/tree/clonehx6)). On Dec 10 it was ported onto the worker
+  [demo/clonehx6](https://github.com/scdemos/demo/tree/clonehx6)). It conflicts with main in `workers/cloneit_token/clone.js`
+  and `index.js` since Kunwar's Clone it changes of Dec 10 ([#265](https://github.com/scdemos/demo/pull/265) share, [#266](https://github.com/scdemos/demo/pull/266)
+  public access switch, [#269](https://github.com/scdemos/demo/pull/269) template status), so it needs main merged before it can merge. On Dec 10 it was ported onto the worker
   clone from [#243](https://github.com/scdemos/demo/pull/243): the Helix 6 steps are a second platform, `hlx6`,
   in `workers/cloneit_token/platform.js`. `POST /clones` picks it when the template's site config has its
   content in the source bus, so a `demo-hlx6` row in the template sheet (`scdemos/demo-registry/templates`)
@@ -552,12 +566,11 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#166](https://github.com/scdemos/demo/pull/166) adds a Helix 6 delete (Dec 10): it removes the redirects and
   metadata sheets one by one, unpublishes and unpreviews everything under `/` in bulk, moves the Source Bus
   content to the trash and empties it, then deletes the site, repo and registry row as before. Versions,
-  media-bus images, snapshots and the live redirects stay. Unpublishing `/redirects.json` on Helix 6 leaves the
-  live redirects, because helix-api-service passes the request info where the partition name belongs
+  media-bus images and snapshots stay. Until [adobe/helix-api-service#629](https://github.com/adobe/helix-api-service/pull/629) (merged Dec 10, in release
+  v1.95.22; not retested), unpublishing `/redirects.json` on Helix 6 left the live redirects, because
+  helix-api-service passed the request info where the partition name belongs
   ([unpublish.js#L62](https://github.com/adobe/helix-api-service/blob/2b74a80e28b4b35547dad13c6ccbca48083ebfb2/src/live/unpublish.js#L62)),
-  so a later demo with the same name serves them again
-  ([adobe/helix-api-service#628](https://github.com/adobe/helix-api-service/issues/628), fix in
-  [adobe/helix-api-service#629](https://github.com/adobe/helix-api-service/pull/629)). On the branch's worker Preview it deleted `ci-hlx6-1210`
+  so a later demo with the same name served them again ([adobe/helix-api-service#628](https://github.com/adobe/helix-api-service/issues/628), closed). On the branch's worker Preview it deleted `ci-hlx6-1210`
   in about a minute, and 65 paths answer 404 on aem.page and aem.live.
   Backup and reset: [#263](https://github.com/scdemos/demo/pull/263) (merged Dec 10, `adminhx6`) backs up and resets
   Helix 6 templates through the Helix 6 API. The backup is in the new Helix 6 site `scdemos/demo-backup` (created
@@ -573,7 +586,9 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   description, which Clone it shows under the template choice since
   [#262](https://github.com/scdemos/demo/pull/262) (merged Dec 10, `tpldesc`); the text is in the issue. Needs a merge of
   [#166](https://github.com/scdemos/demo/pull/166) (open), then the row gets the new description and status `live`
-  instead of `test`. Demo Admin backup and reset don't block it.
+  instead of `test`. Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
+  with `PUBLIC_ACCESS` at `partners` ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in
+  `scdemos/demo-registry/partners` (one tester today). Demo Admin backup and reset don't block it.
 
 - [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
