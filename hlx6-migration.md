@@ -608,8 +608,9 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   `author` and `publish` roles and stays there after a delete, and a viewer share grants nothing (see Clone it).
   Decided Dec 11: a follow-up PR gives requesters (and partners browsing before they clone) the template's `view`
   role instead, as main gives them read on DA templates, and adds viewer shares to the demo's `view` role:
-  [#276](https://github.com/scdemos/demo/pull/276) (draft, `hx6roles`). Its live test passed on Dec 11; not tested yet: a requester
-  outside Adobe, and deleting the test clone `ci-hx6roles-1211`. The test also found, not caused by the PR, that
+  [#276](https://github.com/scdemos/demo/pull/276) (draft, `hx6roles`). Its live test passed on Dec 11, and deleting the test clone
+  left demo-hlx6's roles unchanged. A requester outside Adobe can't see demo-hlx6 while it's `test`, so that test
+  runs right after the switch. The test also found, not caused by the PR, that
   da-collab saves a `view` user's edits under an author's account while the author has the same doc open: it treats
   every Helix 6 connection as writable and saves with the first writable connection's token. demo-hlx6 gives
   `*@adobe.com` the `view` role, so this applies today; [#277](https://github.com/scdemos/demo/issues/277) tracks it, and the switch
