@@ -231,7 +231,7 @@ Known problems that won't be fixed.
   `view` role type. Alone, their saves fail with 403, but while an author has the same doc open, da-collab
   saves their edits under the author's account: it treats every Helix 6 connection as writable and saves with
   the first writable connection's token. demo-hlx6 gives `*@adobe.com` the `view` role, so this applies
-  today. Needs a da-collab fix (issue to follow). The demo-hlx6 switch doesn't wait for it (Dec 11).
+  today. Needs a da-collab fix: [adobe/da-collab#215](https://github.com/adobe/da-collab/issues/215). The demo-hlx6 switch doesn't wait for it (Dec 11).
 
 - [ ] **Sidekick publish and the query index** ([#275](https://github.com/scdemos/demo/issues/275)): a bulk publish on Helix 6
   only updates the internal sitemap index ([adobe/helix-api-service#632](https://github.com/adobe/helix-api-service/issues/632)), and Sidekick
