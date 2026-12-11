@@ -720,9 +720,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 - [ ] **Access roles** ([#190](https://github.com/scdemos/demo/issues/190)): on Dec 11 the group-only
   test account, with its group briefly in the roles of `*@adobe.com` and then of `da-demosite-authors`,
   behaved as the policy checks predicted (details in [#202](https://github.com/scdemos/demo/issues/202)).
-  Request Publish passed with the same account on Dec 8
-  ([#183](https://github.com/scdemos/demo/issues/183)). Open: the same check with an Adobe account
-  without a demo role and a `da-demosite-authors` member.
+  An email wildcard (`*@ben-peter.com` in `view` and `config`) matched the same way. Request Publish
+  passed with the same account on Dec 8 ([#183](https://github.com/scdemos/demo/issues/183)). Open: a
+  check with a `da-demosite-authors` member. Only a CAS Hub admin can add the test account to that group
+  (Ben's account gets 403 in CAS Hub), and no group-only member wrote on demo-hlx6 in the last 30 days.
 
 - [x] **how-to-add-new-users** ([#191](https://github.com/scdemos/demo/issues/191)): the
   [demo-hlx6 guide](https://main--demo-hlx6--scdemos.aem.live/demo-docs/usecases/how-to-add-new-users)
@@ -744,8 +745,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   read of the gated [guide](https://main--demo-hlx6--scdemos.aem.page/en/guides/first-90-days) returns
   200 since Dec 11, and the auth state toggle switches between the sign-in prompt and the member
   sections. The canvas still lets `metadata.json` override page-level nav and footer (confirmed on
-  `/drafts/hlx6-tests/g1-authoring/nav-override`); a da-universal issue is drafted. demo-hlx6 pages
-  that set nav or footer use the same paths as `metadata.json`, so the demo isn't affected.
+  `/drafts/hlx6-tests/g1-authoring/nav-override`); filed as
+  [da-universal#358](https://github.com/adobe/da-universal/issues/358) (open) on Dec 11, and a separate
+  session is preparing the fix PR. demo-hlx6 pages that set nav or footer use the same paths as
+  `metadata.json`, so the demo isn't affected.
 
 - [ ] **Test content** ([#197](https://github.com/scdemos/demo/issues/197)): keep `/drafts/hlx6-tests/`
   (15 folders, 48 files on Dec 11) while open PRs link there.
