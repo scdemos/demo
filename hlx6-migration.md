@@ -233,9 +233,9 @@ Known problems that won't be fixed.
   the first writable connection's token. demo-hlx6 gives `*@adobe.com` the `view` role, so this applies
   today. Needs a da-collab fix: [adobe/da-collab#215](https://github.com/adobe/da-collab/issues/215). The demo-hlx6 switch doesn't wait for it (Dec 11).
 
-- [ ] **Sidekick publish and the query index** ([#275](https://github.com/scdemos/demo/issues/275)): a bulk publish on Helix 6
+- [ ] **Sidekick bulk publish and the query index** ([#275](https://github.com/scdemos/demo/issues/275)): a bulk publish on Helix 6
   only updates the internal sitemap index ([adobe/helix-api-service#632](https://github.com/adobe/helix-api-service/issues/632)), and Sidekick
-  publishes through that route, also for one page, so pages published from Sidekick on demo-hlx6 stay out of
+  uses that route when 2 or more pages are selected (one page is a normal publish), so pages bulk-published from Sidekick on demo-hlx6 stay out of
   `query-index.json`, and pages already in it keep their old rows (a new `query.yaml` column only came with the next
   single publish, Dec 10). Clone it and the Demo Admin reset update the index themselves.
   [adobe/helix-api-service#633](https://github.com/adobe/helix-api-service/pull/633) (draft) updates all indexes; it stays a draft until it's
@@ -322,6 +322,7 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   (the images of Helix 6 previews and the path of uploads). tripodsan's "changes requested" on
   [#522](https://github.com/adobe/helix-api-service/pull/522) from Oct 30 (a hold for a proper review) is still its review
   decision. Amol Anand approved it on Dec 11, after the fixes for his review (`6d8ebc4`, `f25c1b7`).
+  Dominique Pfister started reviewing it on Dec 11.
   [#526](https://github.com/adobe/helix-api-service/pull/526) builds on it. Raphael Wegmueller asked on Dec 10 to also log images
   added to source documents; the reply proposes an `ingest` with the original URL when a save pulls in an
   outside image, as its own PR after both (no answer yet). Even with both merged, editor uploads
@@ -622,14 +623,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   `scdemos/demo-registry/partners` (one tester today), which is fine (Ben, Dec 11). Demo Admin backup and reset
   don't block it.
 
-- [ ] **Frescopa Studio** ([#205](https://github.com/scdemos/demo/issues/205)): [#239](https://github.com/scdemos/demo/pull/239) (open, in review, `studiohlx6`; main
-  merged in Dec 11, Kiran and Kunwar requested).
-  Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
-  404 on main and publishes on the branch. The three routes returned 200 on a disposable demo-hlx6
-  page, then the page was taken down. DA still handles the app's source and config requests. The phone
-  app still points at demo, and Studio still checks DA permissions for reads and saves. Studio also still
-  reads and writes `.html` structured content, which Helix 6 no longer supports
-  ([#272](https://github.com/scdemos/demo/issues/272)).
+- [x] **Frescopa Studio** ([#205](https://github.com/scdemos/demo/issues/205)): [#239](https://github.com/scdemos/demo/pull/239) merged Dec 11
+  (Kunwar, `96c1a14`). Preview, Publish and Status use the Helix 6 API on upgraded sites. On main, Studio
+  still reads and saves `.html` through DA on demo-hlx6, and the phone app still points at demo; both move
+  with [#272](https://github.com/scdemos/demo/issues/272).
 
 - [ ] **Page insights** ([#206](https://github.com/scdemos/demo/issues/206)): the worker rejects
   demo-hlx6 at preflight. Do not simply change `SITE`: the write check treats a missing `X-da-actions`
@@ -663,9 +660,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   `.html`, and the 8 documents are previewed (7 also published) as `.json`
   ([results](https://github.com/scdemos/demo/issues/272#issuecomment-7617688875)). Frescopa Studio:
   [#273](https://github.com/scdemos/demo/pull/273) (open, `scjson`) reads and saves `.json` on Helix 6 and
-  `.html` on DA sites; it conflicts with [#239](https://github.com/scdemos/demo/pull/239) (open) in `admin()`,
-  gets main merged in after that one merges. Until then Studio on demo-hlx6 still edits the `.html` copies.
-  Slides presenter: [#274](https://github.com/scdemos/demo/pull/274) (open, `slidjson`). Frescopa app:
+  `.html` on DA sites. [#239](https://github.com/scdemos/demo/pull/239) merged Dec 11, so it now conflicts
+  with main in `admin()` and needs main merged in. Until then Studio on demo-hlx6 still edits the `.html` copies.
+  Slides presenter: [#274](https://github.com/scdemos/demo/pull/274) merged Dec 11 (Kunwar). Eric Van Geem and
+  Kunwar are requested on the Studio and app PRs. Frescopa app:
   [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (open, `appjson`,
   `?site=scdemos/demo-hlx6`). The [runbook](https://github.com/scdemos/demo/issues/272#issuecomment-7606676257)
   has the merge order, the "Manage Schemas" link and taking down the `.html` copies.
