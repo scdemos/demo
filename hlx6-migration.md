@@ -747,18 +747,17 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 - [x] **Canvas metadata recheck** ([#196](https://github.com/scdemos/demo/issues/196)): the signed canvas
   read of the gated [guide](https://main--demo-hlx6--scdemos.aem.page/en/guides/first-90-days) returns
   200 since Dec 11, and the auth state toggle switches between the sign-in prompt and the member
-  sections. The canvas still lets `metadata.json` override page-level nav and footer (confirmed on
-  `/drafts/hlx6-tests/g1-authoring/nav-override`); filed as
-  [da-universal#358](https://github.com/adobe/da-universal/issues/358) (open) on Dec 11. Fix PR:
-  [da-universal#359](https://github.com/adobe/da-universal/pull/359) (open), reviewers Hannes and Andrei.
-  demo-hlx6 pages that set nav or footer use the same paths as `metadata.json`, so the demo isn't
-  affected.
+  sections. The canvas let `metadata.json` override page-level nav and footer (seen on
+  `/drafts/hlx6-tests/g1-authoring/nav-override`), filed as
+  [da-universal#358](https://github.com/adobe/da-universal/issues/358) (closed). The fix
+  [da-universal#359](https://github.com/adobe/da-universal/pull/359) merged Dec 11 and is deployed: the
+  canvas render of `nav-override` now has the page's nav and footer.
 
 - [ ] **Test content** ([#197](https://github.com/scdemos/demo/issues/197)): keep `/drafts/hlx6-tests/`
   (15 folders, 48 files on Dec 11) while open PRs link there.
   [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open) uses the Media Library probe, the `faq-g2`
   `.json` is structured content, and `g1-authoring/nav-override` is the canvas metadata test case of
-  [da-universal#359](https://github.com/adobe/da-universal/pull/359) (open). `booking213` holds the form
+  [da-universal#359](https://github.com/adobe/da-universal/pull/359) merged Dec 11. `booking213` holds the form
   dry-run pages and `roles202` the role test page. The drafts are outside the query index and Clone It
   skips the folder. The folder goes once those are done, `booking213` and `roles202` with it. List it
   again before removing anything.
