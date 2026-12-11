@@ -227,6 +227,12 @@ Known problems that won't be fixed.
 
 ## Pending: Blocked on Helix 6
 
+- [ ] **View users' edits saved as an author** ([#277](https://github.com/scdemos/demo/issues/277)): EW lets a user with only the
+  `view` role type. Alone, their saves fail with 403, but while an author has the same doc open, da-collab
+  saves their edits under the author's account: it treats every Helix 6 connection as writable and saves with
+  the first writable connection's token. demo-hlx6 gives `*@adobe.com` the `view` role, so this applies
+  today. Needs a da-collab fix (issue to follow). The demo-hlx6 switch doesn't wait for it (Dec 11).
+
 - [ ] **Sidekick publish and the query index** ([#275](https://github.com/scdemos/demo/issues/275)): a bulk publish on Helix 6
   only updates the internal sitemap index ([adobe/helix-api-service#632](https://github.com/adobe/helix-api-service/issues/632)), and Sidekick
   publishes through that route, also for one page, so pages published from Sidekick on demo-hlx6 stay out of
@@ -606,7 +612,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   outside Adobe, and deleting the test clone `ci-hx6roles-1211`. The test also found, not caused by the PR, that
   da-collab saves a `view` user's edits under an author's account while the author has the same doc open: it treats
   every Helix 6 connection as writable and saves with the first writable connection's token. demo-hlx6 gives
-  `*@adobe.com` the `view` role, so this applies today. Once the PR is merged, the row gets the description and status `live` (Ben
+  `*@adobe.com` the `view` role, so this applies today; [#277](https://github.com/scdemos/demo/issues/277) tracks it, and the switch
+  doesn't wait for it. Once the PR is merged, the row gets the description and status `live` (Ben
   gave the go on Dec 11). Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
   with `PUBLIC_ACCESS` at `partners` ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in
   `scdemos/demo-registry/partners` (one tester today), which is fine (Ben, Dec 11). Demo Admin backup and reset
