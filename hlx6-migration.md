@@ -653,8 +653,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   `.html`, and the 8 documents are previewed (7 also published) as `.json`
   ([results](https://github.com/scdemos/demo/issues/272#issuecomment-7617688875)). Frescopa Studio:
   [#273](https://github.com/scdemos/demo/pull/273) (open, `scjson`) reads and saves `.json` on Helix 6 and
-  `.html` on DA sites. [#239](https://github.com/scdemos/demo/pull/239) merged Dec 11, so it now conflicts
-  with main in `admin()` and needs main merged in. Until then Studio on demo-hlx6 still edits the `.html` copies.
+  `.html` on DA sites. [#239](https://github.com/scdemos/demo/pull/239) merged Dec 11, and main is merged
+  into #273 (`f9b69f2`), so it no longer conflicts. Until #273 merges, Studio on demo-hlx6 still edits the `.html` copies.
   Slides presenter: [#274](https://github.com/scdemos/demo/pull/274) merged Dec 11 (Kunwar). Eric Van Geem and
   Kunwar are requested on the Studio and app PRs. Frescopa app:
   [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (open, `appjson`,
