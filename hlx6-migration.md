@@ -612,13 +612,18 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   to the demo's `view` role. Its live test passed on Dec 11, and so did the test with a partner account on
   production after the switch: `view` on demo-hlx6 and no `author` or `publish` after its clone. Left: that test
   account's 4 entries in the scdemos DA permissions sheet (read on `/demo` and `/demo-hlx6`), which need
-  someone with `CONFIG` write to remove. The first test also found, not caused by the PR, that da-collab saves a
+  someone with `CONFIG` write to remove ([#278](https://github.com/scdemos/demo/issues/278) tracks the gap behind it). The first test also found, not caused by the PR, that da-collab saves a
   `view` user's edits under an author's account while the author has the same doc open: it treats every Helix 6
   connection as writable and saves with the first writable connection's token. demo-hlx6 gives `*@adobe.com` the
   `view` role, so this applies today; [#277](https://github.com/scdemos/demo/issues/277) tracks it, and the switch didn't wait for it. Since
   [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in; with `PUBLIC_ACCESS` at `partners`
   ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in `scdemos/demo-registry/partners` (one tester
   today), which is fine (Ben, Dec 11).
+
+- [ ] **Clone it: taking back a partner's template access** ([#278](https://github.com/scdemos/demo/issues/278)): `/cloneit/browse` puts a partner
+  into the read rows of the live templates and into demo-hlx6's `view` role, and a clone does the same for the
+  requester. Taking someone out of the partners sheet leaves both, and Clone it has no route that removes them. A
+  demo admin without `CONFIG` write on the scdemos org can't remove the rows by hand either (partner test, Dec 11).
 
 - [x] **Frescopa Studio** ([#205](https://github.com/scdemos/demo/issues/205)): [#239](https://github.com/scdemos/demo/pull/239) merged Dec 11
   (Kunwar, `96c1a14`). Preview, Publish and Status use the Helix 6 API on upgraded sites. On main, Studio
