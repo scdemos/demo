@@ -643,16 +643,17 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 ## Pending: Config and content (our side)
 
 - [ ] **Structured content is JSON-only on Helix 6** ([#272](https://github.com/scdemos/demo/issues/272)): since
-  Dec 10 the form editor and the aem-apps schema editor read and write only `.json` there. demo-hlx6's 5
-  schemas and 8 documents are still `.html`, so the form editor shows "No schemas available". Frescopa
-  Studio: [#273](https://github.com/scdemos/demo/pull/273) (draft, `scjson`) reads and saves `.json` on
-  Helix 6 and `.html` on DA sites; it conflicts with [#239](https://github.com/scdemos/demo/pull/239) (open)
-  in `admin()`, gets main merged in after that one merges. Slides presenter: [#274](https://github.com/scdemos/demo/pull/274)
-  (draft, `slidjson`). Frescopa app: [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (draft,
-  `appjson`, `?site=scdemos/demo-hlx6`). A converter (sc2json, outside the repo) ran as a dry run on
-  demo-hlx6 on Dec 11: 5 schemas and 8 documents to create, no problems. The
-  [runbook](https://github.com/scdemos/demo/issues/272#issuecomment-7606676257) has the merge order, the
-  conversion, the "Manage Schemas" link, previewing the `.json` files and taking down the `.html` copies.
+  Dec 10 the form editor and the aem-apps schema editor read and write only `.json` there. On Dec 11 a
+  converter (sc2json, outside the repo) wrote demo-hlx6's 5 schemas and 8 documents as `.json` next to the
+  `.html`, and the 8 documents are previewed (7 also published) as `.json`
+  ([results](https://github.com/scdemos/demo/issues/272#issuecomment-7617688875)). Frescopa Studio:
+  [#273](https://github.com/scdemos/demo/pull/273) (draft, `scjson`) reads and saves `.json` on Helix 6 and
+  `.html` on DA sites; it conflicts with [#239](https://github.com/scdemos/demo/pull/239) (open) in `admin()`,
+  gets main merged in after that one merges. Until then Studio on demo-hlx6 still edits the `.html` copies.
+  Slides presenter: [#274](https://github.com/scdemos/demo/pull/274) (draft, `slidjson`). Frescopa app:
+  [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (draft, `appjson`,
+  `?site=scdemos/demo-hlx6`). The [runbook](https://github.com/scdemos/demo/issues/272#issuecomment-7606676257)
+  has the merge order, the "Manage Schemas" link and taking down the `.html` copies.
 
 - [ ] **Keep the copy current** ([#213](https://github.com/scdemos/demo/issues/213)): the AJO guide,
   two videos and three audience fragments are live on demo-hlx6. The showcase links to all 28 guides.
