@@ -29,7 +29,7 @@ DA's own form editor (`Open in DA`) opens the same document, because both use DA
 
 Everything below lives in the document's own site (`/org/site`), not in this repo:
 
-1. **Schema:** create it with DA's [Schema Editor](https://da.live/apps/schema). To give a field the fragment picker, add `"format": "fragment"` to it (a string field holding a path like `/en/fragments/…`).
+1. **Schema:** create it with the [Schema Editor](https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor) app (`#/{org}/{site}/schemas`). To give a field the fragment picker, add `"format": "fragment"` to it (a string field holding a path like `/en/fragments/…`).
 2. **Document:** create it in DA's form editor with that schema. Studio reads the schema name from the document.
 3. **Channels:** add a row per app to the `channels` sheet of that site's DA config (`https://da.live/config#/{org}/{site}/`). This site's rows:
 
@@ -53,7 +53,8 @@ An app that doesn't do this still works in Studio; it shows the previewed conten
 
 ## How it works
 
-- `frescopa-studio.js` loads the document, its schema (`/.da/forms/schemas/{name}`) and the channels from DA with the author's token ([DA App SDK](https://docs.da.live/developers/guides/developing-apps-and-plugins)), saves with the DA source API, and previews and publishes with the AEM admin API.
+- `frescopa-studio.js` loads the document, its schema (`/.da/forms/schemas/{name}`) and the channels with the author's token ([DA App SDK](https://docs.da.live/developers/guides/developing-apps-and-plugins)), saves as you type, and previews and publishes with the AEM admin API.
+- `source.js` says where: a Helix 6 site keeps structured content as JSON in its source (`{path}.json`, schemas as JSON document schemas), read and saved on the AEM API and paced with DA's shared rate limiter; a DA site keeps it as HTML in DA (`{path}.html`). Studio asks the AEM admin's `ping` which kind the site is, and reads and saves nothing if it can't tell.
 - `form.js` draws the form from the [da-sc-sdk](https://github.com/adobe/da-sc-sdk) model. Labels, help text, options and limits come from the schema, so a schema change needs no code change.
 - The fragment picker is AEM Apps' DA plugin, loaded from its own host. Studio hosts it the way DA's library does: it passes the DA context and token over a `MessagePort` and takes the path from the link the plugin sends back (`sendHTML`), only if it's a page on this site. That gives the author's DA token to code served from `adobe-rnd/aem-apps`, as registering it as a DA library plugin by URL would.
 
