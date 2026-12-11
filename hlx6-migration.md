@@ -602,26 +602,19 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#263](https://github.com/scdemos/demo/pull/263) on Dec 10, and [#166](https://github.com/scdemos/demo/pull/166) (merged Dec 11) brought the delete. The production
   worker hasn't deleted a Helix 6 demo yet.
 
-- [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): with a
-  caution that it's a Helix 6 demo and not every tool works there yet. The caution goes in the row's
-  description, which Clone it shows under the template choice since
-  [#262](https://github.com/scdemos/demo/pull/262) (merged Dec 10, `tpldesc`); the text is in the issue. With [#166](https://github.com/scdemos/demo/pull/166)
-  (merged Dec 11) the row can get the new description and status `live` instead of `test`; today it still
-  says "Demo Admin can't delete these demos yet". Open first: on Helix 6 every requester joins demo-hlx6's
-  `author` and `publish` roles and stays there after a delete, and a viewer share grants nothing (see Clone it).
-  Decided Dec 11: a follow-up PR gives requesters (and partners browsing before they clone) the template's `view`
-  role instead, as main gives them read on DA templates, and adds viewer shares to the demo's `view` role:
-  [#276](https://github.com/scdemos/demo/pull/276) (open, `hx6roles`, Kunwar requested Dec 11). Its live test passed on Dec 11, and deleting the test clone
-  left demo-hlx6's roles unchanged. A requester outside Adobe can't see demo-hlx6 while it's `test`, so that test
-  runs right after the switch. The test also found, not caused by the PR, that
-  da-collab saves a `view` user's edits under an author's account while the author has the same doc open: it treats
-  every Helix 6 connection as writable and saves with the first writable connection's token. demo-hlx6 gives
-  `*@adobe.com` the `view` role, so this applies today; [#277](https://github.com/scdemos/demo/issues/277) tracks it, and the switch
-  doesn't wait for it. Once the PR is merged, the row gets the description and status `live` (Ben
-  gave the go on Dec 11). Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
-  with `PUBLIC_ACCESS` at `partners` ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in
-  `scdemos/demo-registry/partners` (one tester today), which is fine (Ben, Dec 11). Demo Admin backup and reset
-  don't block it.
+- [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): done Dec 11 except one test. After
+  [#276](https://github.com/scdemos/demo/pull/276) merged (Kunwar, `e625a9a`), the row got status `live` and a caution as its description:
+  it's a Helix 6 demo and not every tool works there yet. Clone it shows the description under the template choice
+  since [#262](https://github.com/scdemos/demo/pull/262) (merged Dec 10, `tpldesc`). [#276](https://github.com/scdemos/demo/pull/276) gives requesters (and partners
+  browsing before they clone) the template's `view` role instead of `author` and `publish`, and adds viewer shares
+  to the demo's `view` role. Its live test passed on Dec 11. Left: the same test with a requester outside Adobe,
+  who couldn't see demo-hlx6 while it was `test`. The test also found, not caused by the PR, that da-collab saves a
+  `view` user's edits under an author's account while the author has the same doc open: it treats every Helix 6
+  connection as writable and saves with the first writable connection's token. demo-hlx6 gives `*@adobe.com` the
+  `view` role, so this applies today; [#277](https://github.com/scdemos/demo/issues/277) tracks it, and the switch didn't wait for it. Since
+  [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in; with `PUBLIC_ACCESS` at `partners`
+  ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in `scdemos/demo-registry/partners` (one tester
+  today), which is fine (Ben, Dec 11).
 
 - [x] **Frescopa Studio** ([#205](https://github.com/scdemos/demo/issues/205)): [#239](https://github.com/scdemos/demo/pull/239) merged Dec 11
   (Kunwar, `96c1a14`). Preview, Publish and Status use the Helix 6 API on upgraded sites. On main, Studio
