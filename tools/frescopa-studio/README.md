@@ -53,8 +53,8 @@ An app that doesn't do this still works in Studio; it shows the previewed conten
 
 ## How it works
 
-- `frescopa-studio.js` loads the document, its schema (`/.da/forms/schemas/{name}`) and the channels with the author's token ([DA App SDK](https://docs.da.live/developers/guides/developing-apps-and-plugins)), saves as you type, and previews and publishes with the AEM admin API.
-- `source.js` says where: a Helix 6 site keeps structured content as JSON in its source (`{path}.json`, schemas as JSON document schemas), read and saved on the AEM API and paced with DA's shared rate limiter; a DA site keeps it as HTML in DA (`{path}.html`). Studio asks the AEM admin's `ping` which kind the site is, and reads and saves nothing if it can't tell.
+- `frescopa-studio.js` loads the document, its schema (`/.da/forms/schemas/{name}`) and the channels with the author's token ([DA App SDK](https://docs.da.live/developers/guides/developing-apps-and-plugins)), saves as you type, and previews and publishes the document.
+- `source.js` decides where Studio reads and saves. Studio asks the AEM admin's `ping` what kind of site it is, and reads and saves nothing if the answer is unclear. A Helix 6 site keeps structured content as JSON in its source (`{path}.json`, schemas as JSON document schemas): Studio reads, saves, previews and publishes it on the AEM API, paced with DA's shared rate limiter. A DA site keeps it as HTML in DA (`{path}.html`), previewed and published with the AEM admin API.
 - `form.js` draws the form from the [da-sc-sdk](https://github.com/adobe/da-sc-sdk) model. Labels, help text, options and limits come from the schema, so a schema change needs no code change.
 - The fragment picker is AEM Apps' DA plugin, loaded from its own host. Studio hosts it the way DA's library does: it passes the DA context and token over a `MessagePort` and takes the path from the link the plugin sends back (`sendHTML`), only if it's a page on this site. That gives the author's DA token to code served from `adobe-rnd/aem-apps`, as registering it as a DA library plugin by URL would.
 

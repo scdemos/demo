@@ -17,14 +17,16 @@ const SCHEMAS = '/.da/forms/schemas';
  */
 export async function siteKind({ org, site, daFetch }) {
   const resp = await daFetch(`${AEM_ADMIN}/ping/${org}/${site}`);
+  // daFetch's own 500: the request got no answer
+  if (resp.type === 'default') throw Object.assign(new Error('No answer from the AEM admin.'), { status: 'network error' });
   if (resp.status === 404) return 'legacy';
   if (!resp.ok) throw Object.assign(new Error(`The AEM admin answered ${resp.status}.`), { status: resp.status });
   return resp.headers.has('x-api-upgrade-available') ? 'helix6' : 'legacy';
 }
 
 /**
- * daFetch with a clear error for the one way it fails: DA signing the author in again,
- * which an app frame can't do. A network error (TypeError) passes through.
+ * daFetch, with a clear message when DA can't sign the author in again (an app frame
+ * can't). A network error (TypeError) passes through.
  */
 export function signInAware(daFetch, message) {
   return async (url, opts) => {
@@ -52,8 +54,7 @@ export function pruneEmpty(value) {
       .filter(([, entry]) => entry !== undefined);
     return entries.length ? Object.fromEntries(entries) : undefined;
   }
-  if (value === null || value === undefined) return undefined;
-  if (typeof value === 'string' && value.trim() === '') return undefined;
+  if (value === null || (typeof value === 'string' && !value.trim())) return undefined;
   return value;
 }
 
@@ -70,10 +71,16 @@ function helix6({
   });
   const readJson = async (path) => {
     const resp = await call(`${base}${path}`);
-    return resp.ok ? { json: await resp.json() } : { status: resp.status };
+    if (!resp.ok) return { status: resp.status };
+    try {
+      return { json: await resp.json() };
+    } catch {
+      return { status: 'not valid JSON' };
+    }
   };
 
   return {
+    kind: 'helix6',
     readDocument: (path) => readJson(`/source${path}.json`),
     async readSchema(name) {
       const { json, status } = await readJson(`/source${SCHEMAS}/${name}.json`);
@@ -91,7 +98,7 @@ function helix6({
       if (!json) return { status };
       const items = json
         .filter(({ name }) => name.endsWith('.json') && !name.startsWith('.'))
-        .map(({ name, 'last-modified': lastModified }) => ({ path: `${folder}/${name.slice(0, -5)}`, lastModified }));
+        .map(({ name, 'last-modified': lastModified }) => ({ path: `${folder}/${name.replace(/\.json$/, '')}`, lastModified }));
       return { items };
     },
     /** The rows of the "channels" sheet of the site's DA config, or { status }. */
@@ -117,6 +124,7 @@ function legacy({
   const read = (path) => daFetch(`${DA_ADMIN}${path}`, { cache: 'no-store' });
 
   return {
+    kind: 'legacy',
     async readDocument(path) {
       const resp = await read(`/source/${org}/${site}${path}.html`);
       if (!resp.ok) return { status: resp.status };
@@ -152,24 +160,16 @@ function legacy({
       return { rows: (await resp.json()).channels?.data ?? [] };
     },
     aem: (route, path, method = 'POST') => daFetch(`${AEM_ADMIN}/${route}/${org}/${site}/main${path}`, { method }),
-    // as in DA's form editor, warnings (such as a data schema) don't block
+    // DA sites use data schemas, which the SDK warns about; as in DA's form editor,
+    // warnings don't block
     schemaIssues: (issues) => (issues ?? []).filter(({ severity }) => severity !== 'warning'),
   };
 }
 
+const STORES = { helix6, legacy };
+
 /** The store for a site of the given kind (see siteKind). */
-export function createSource({
-  org, site, kind, daFetch, limit, sdk,
-}) {
-  if (kind === 'helix6') {
-    return helix6({
-      org, site, daFetch, limit,
-    });
-  }
-  if (kind === 'legacy') {
-    return legacy({
-      org, site, daFetch, sdk,
-    });
-  }
-  throw new Error(`Unknown kind of site: ${kind}`);
+export function createSource({ kind, ...options }) {
+  if (!Object.hasOwn(STORES, kind)) throw new Error(`Unknown kind of site: ${kind}`);
+  return STORES[kind](options);
 }
