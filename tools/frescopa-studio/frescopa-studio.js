@@ -13,7 +13,8 @@
  * - The app is a channel from the "channels" sheet of the DA site config (see README).
  *   Studio sends it the draft as you type; it shows it without saving or publishing.
  * - Fields the schema marks "format": "fragment" get a Choose button (fragment picker).
- * - Changes save as you type. Preview and Publish go through the AEM admin API.
+ * - Changes save as you type. Preview and Publish go through the AEM API (on a DA site,
+ *   the AEM admin API).
  */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import * as sdk from 'https://da.live/deps/da-sc-sdk/dist/index.js';
@@ -44,7 +45,7 @@ const TEXT = {
   failed: (action, status) => `${action} failed (${status}).`,
   fixFirst: (n) => `Fix ${n} ${n === 1 ? 'field' : 'fields'} before you preview or publish.`,
   schemaIssues: (name) => `The "${name}" schema has problems, so some fields can't be shown or checked. Fix it in the Schema Editor before you preview or publish.`,
-  oldSchema: (name) => `The "${name}" schema is in the older format, which DA’s form editor doesn’t open on this site. Update it in the Schema Editor before you preview or publish.`,
+  oldSchema: (name) => `The "${name}" schema is in the older format, which DA’s form editor doesn’t open on this site. Update it with the Schema Editor app before you preview or publish.`,
   published: (time) => `Published ${time}`,
   previewed: (time) => `Previewed ${time}, not published yet`,
   notPreviewed: 'Saved, not previewed yet',
@@ -132,20 +133,26 @@ const saveDocument = (engine) => source.saveDocument(DOCUMENT, engine.getState()
 async function pacing() {
   const { createLimiter, withRetry } = await import('https://da.live/nx2/utils/rate-limit.js');
   const limit = createLimiter();
+  // One note for all calls: while a call waits, say so. When no call waits any more, put back
+  // what the status said before, unless something else replaced the note meanwhile.
+  let waiting = 0;
+  let before;
+  let note;
   return async (task) => {
-    // while it waits, say so; then put back what the status said, unless something else replaced it
-    let before;
-    let pausedText;
+    let paused = false;
     const onPause = (ms) => {
-      if (pausedText === undefined) before = statusText.textContent;
-      pausedText = TEXT.paused(Math.ceil(ms / 1000));
-      setStatus(pausedText);
+      if (statusText.textContent !== note) before = statusText.textContent;
+      note = TEXT.paused(Math.ceil(ms / 1000));
+      setStatus(note);
+      if (!paused) waiting += 1;
+      paused = true;
     };
     try {
       // a browser call to a new API URL also sends a preflight, which counts too
       return await withRetry(task, { limit, cost: 2, onPause });
     } finally {
-      if (pausedText !== undefined && statusText.textContent === pausedText) setStatus(before);
+      if (paused) waiting -= 1;
+      if (paused && !waiting && statusText.textContent === note) setStatus(before);
     }
   };
 }
@@ -551,7 +558,8 @@ async function init() {
     },
   });
   lastDocument = engine.getState().document;
-  // When the document was last saved in DA, by Studio or anyone else
+  // When the document was last saved, by Studio or anyone else (unknown if its folder
+  // couldn't be listed)
   let known = loadedRevision;
   save = autosave(engine, async () => {
     known = (await lastEdited()) ?? known;
@@ -566,7 +574,9 @@ async function init() {
     form.inert = true;
     freshness = (async () => {
       if (!await save.done()) return;
-      if (await lastEdited() > known) window.location.reload();
+      const edited = await lastEdited();
+      if (known === undefined) known = edited;
+      else if (edited > known) window.location.reload();
     })().catch(() => {}).finally(() => {
       freshness = null;
       form.inert = publishing;
