@@ -7,7 +7,7 @@ import {
   advance, newJob, publicView, checkNameFree, buildNewSiteConfig, rewriteDaConfig,
 } from '../clone.js';
 import worker, {
-  techFetch, grantDemoPermissions, provisionStandalone, originMatches,
+  techFetch, grantDemoPermissions, grantBrowse, provisionStandalone, originMatches,
 } from '../index.js';
 import {
   platformOf, platformFor, helix5, hlx6,
@@ -876,7 +876,7 @@ describe('clone routes on a Helix 6 template', () => {
   });
 });
 
-describe('edit access on a Helix 6 clone', () => {
+describe("the requester's access to a Helix 6 template", () => {
   const gh = async (path) => {
     if (path.endsWith('/topics')) return { ok: true, status: 200, json: { names: ['customer-demo'] } };
     return { ok: true, status: 200, json: { description: 'Customer demo: acme (requested by sc@adobe.com)' } };
@@ -885,29 +885,77 @@ describe('edit access on a Helix 6 clone', () => {
     site: 'acme', email: 'sc@adobe.com', template: 'demo-hlx6', platform: 'hlx6',
   }, { ORG }, { adminFetch, gh }, async () => {});
 
-  it("adds the requester to the template's author and publish roles, not to config_admin or the DA sheet", async () => {
+  it("adds the requester to the template's view role, never to author, publish, config_admin or the DA sheet", async () => {
     const aem = fakeAem({
       roles: {
         'demo-hlx6': {
-          admin: ['lead@adobe.com'], author: ['team@adobe.com'], publish: [], config_admin: ['lead@adobe.com'],
+          admin: ['lead@adobe.com'], author: ['team@adobe.com'], publish: [], config_admin: ['lead@adobe.com'], view: ['rugh@adobe.com'],
         },
       },
     });
-    expect(await grant(aem.adminFetch)).toEqual({ site: 'acme', email: 'sc@adobe.com', joined: ['author', 'publish'] });
+    expect(await grant(aem.adminFetch)).toEqual({ site: 'acme', email: 'sc@adobe.com', joined: ['view'] });
     expect(aem.roleSheets['demo-hlx6']).toEqual({
-      admin: ['lead@adobe.com'], author: ['team@adobe.com', 'sc@adobe.com'], publish: ['sc@adobe.com'], config_admin: ['lead@adobe.com'],
+      admin: ['lead@adobe.com'], author: ['team@adobe.com'], publish: [], config_admin: ['lead@adobe.com'], view: ['rugh@adobe.com', 'sc@adobe.com'],
     });
     expect(aem.calls.every((c) => c.includes('/config/scdemos/sites/demo-hlx6/access/admin/role.json'))).toBe(true);
   });
 
-  it('changes nothing for a requester already on the team', async () => {
-    const aem = fakeAem({ roles: { 'demo-hlx6': { author: ['SC@adobe.com'], publish: ['sc@adobe.com'] } } });
+  it('makes the view role when the template has none', async () => {
+    const aem = fakeAem({ roles: { 'demo-hlx6': { admin: ['lead@adobe.com'] } } });
+    expect((await grant(aem.adminFetch)).joined).toEqual(['view']);
+    expect(aem.roleSheets['demo-hlx6']).toEqual({ admin: ['lead@adobe.com'], view: ['sc@adobe.com'] });
+  });
+
+  it('changes nothing for a requester the view role names', async () => {
+    const aem = fakeAem({ roles: { 'demo-hlx6': { view: ['SC@adobe.com'] } } });
+    expect((await grant(aem.adminFetch)).joined).toEqual([]);
+    expect(aem.calls).toEqual(['helix GET /config/scdemos/sites/demo-hlx6/access/admin/role.json']);
+  });
+
+  it("changes nothing for a requester the view role's *@domain entry takes in (demo-hlx6 has *@adobe.com)", async () => {
+    const aem = fakeAem({ roles: { 'demo-hlx6': { author: ['team@adobe.com'], view: ['*@ADOBE.com'] } } });
     expect((await grant(aem.adminFetch)).joined).toEqual([]);
     expect(aem.calls).toEqual(['helix GET /config/scdemos/sites/demo-hlx6/access/admin/role.json']);
   });
 
   it("says so when the roles can't be read", async () => {
     await expect(grant(async () => text('', 403))).rejects.toMatchObject({ message: 'template_roles_read_failed_403', status: 502 });
+  });
+});
+
+describe('browsing the templates before cloning (people outside Adobe)', () => {
+  /** A fake AEM with a DA template (demo) and a Helix 6 one (demo-hlx6), and the org's DA permissions sheet. */
+  function browseAem(over = {}) {
+    let org = { ':type': 'multi-sheet', permissions: { total: 0, data: [] } };
+    const aem = fakeAem({
+      sites: { demo: { content: { source: { url: 'https://content.da.live/scdemos/demo/' } } }, 'demo-hlx6': HLX6_CONFIG },
+      roles: { 'demo-hlx6': structuredClone(HLX6_CONFIG.access.admin.role) },
+      override: async (kind, method, path, init) => {
+        if (kind !== 'da' || path !== '/config/scdemos/') return null;
+        if (method === 'GET') return json(org);
+        org = JSON.parse(init.body.get('config'));
+        return text('', 200);
+      },
+      ...over,
+    });
+    return { aem, org: () => org };
+  }
+  const browse = (aem) => grantBrowse({ email: 'bob@partnerco.com', templates: ['demo', 'demo-hlx6'] }, { ORG }, aem.adminFetch, async () => {});
+
+  it("adds them to a Helix 6 template's view role and to a DA template's read rows, once", async () => {
+    const { aem, org } = browseAem();
+    expect(await browse(aem)).toEqual({ email: 'bob@partnerco.com', joined: ['/demo/CONFIG', '/demo/+**', 'demo-hlx6: view'] });
+    expect(aem.roleSheets['demo-hlx6'].view).toEqual(['*@adobe.com', 'bob@partnerco.com']);
+    expect(aem.roleSheets['demo-hlx6'].author).toEqual(HLX6_CONFIG.access.admin.role.author);
+    expect(org().permissions.data.map((r) => `${r.path} ${r.groups} ${r.actions}`)).toEqual([
+      '/demo/CONFIG bob@partnerco.com read', '/demo/+** bob@partnerco.com read',
+    ]);
+    expect((await browse(aem)).joined).toEqual([]);
+  });
+
+  it("says so when a template's site config can't be read", async () => {
+    const { aem } = browseAem({ override: async (kind, method, path) => (path === '/config/scdemos/sites/demo-hlx6.json' ? text('', 503) : null) });
+    await expect(browse(aem)).rejects.toMatchObject({ message: 'template_config_read_failed', status: 502 });
   });
 });
 
