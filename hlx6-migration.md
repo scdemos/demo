@@ -227,6 +227,13 @@ Known problems that won't be fixed.
 
 ## Pending: Blocked on Helix 6
 
+- [ ] **Sidekick publish and the query index** ([#275](https://github.com/scdemos/demo/issues/275)): a bulk publish on Helix 6
+  only updates the internal sitemap index ([adobe/helix-api-service#632](https://github.com/adobe/helix-api-service/issues/632)), and Sidekick
+  publishes through that route, also for one page, so pages published from Sidekick on demo-hlx6 stay out of
+  `query-index.json`. Clone it and the Demo Admin reset update the index themselves.
+  [adobe/helix-api-service#633](https://github.com/adobe/helix-api-service/pull/633) (draft) updates all indexes; it stays a draft until it's
+  clear whether the sitemap-only filter was on purpose.
+
 Things Helix 6 doesn't support yet, or supports differently. We can't fix these in our apps or config.
 
 - [ ] **Media over ~4.5 MB**: source writes answer 413 from 4.55 MB up, which is why the videos were
@@ -535,8 +542,8 @@ These bugs exist on main too. They turned up while the Helix 6 fixes were compar
 Most of these came with main since Nov 17. They call `admin.da.live` and admin.hlx.page directly, or
 only accept demo's hosts. Read from the code, not tried on demo-hlx6.
 
-- [ ] **Clone it**: [#166](https://github.com/scdemos/demo/pull/166) (open, in review; branch
-  [demo/clonehx6](https://github.com/scdemos/demo/tree/clonehx6)). Main is merged in since Dec 11 (`efce67c`), with Kunwar's Clone it
+- [x] **Clone it**: [#166](https://github.com/scdemos/demo/pull/166) (merged Dec 11 by Kunwar Saluja, which deployed the production worker;
+  branch `clonehx6` deleted). Main was merged in before (`efce67c`), with Kunwar's Clone it
   changes ([#265](https://github.com/scdemos/demo/pull/265) share, [#266](https://github.com/scdemos/demo/pull/266) public access switch, [#269](https://github.com/scdemos/demo/pull/269) template
   status). On Dec 10 it was ported onto the worker
   clone from [#243](https://github.com/scdemos/demo/pull/243): the Helix 6 steps are a second platform, `hlx6`,
@@ -561,10 +568,9 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   clones on 65 paths, and its delete left nothing behind, live redirects included. Open: on Helix 6 the requester
   joins the template's `author` and `publish` roles, while main gives a requester only read on the template, so a
   partner who clones demo-hlx6 could edit and publish it. A viewer share ([#265](https://github.com/scdemos/demo/pull/265)) adds no site role,
-  so from the code a viewer gets nothing on a Helix 6 demo. Merging changes
-  `workers/cloneit_token/**`, which deploys the production worker.
+  so from the code a viewer gets nothing on a Helix 6 demo. Both are open under "Open demo-hlx6 to everyone".
 
-- [ ] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204)): works per template since
+- [x] **Demo Admin** ([#204](https://github.com/scdemos/demo/issues/204), closed Dec 11): works per template since
   [#249](https://github.com/scdemos/demo/pull/249). With `?templates=test` it lists demo-hlx6. On main, backup and
   reset go through admin.da.live, whose Helix 6 forwarding answers copy and delete with 410 (tried Dec 10 on
   demo-hlx6), so a backup or reset there fails at its first copy and changes nothing. On main the worker refuses to delete a source-bus clone.
@@ -584,19 +590,22 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   what differs, moves what was added to `.trash`, republishes the restored pages, unpublishes the added ones and
   updates the query index. Tested in the browser: a backup of demo-hlx6 (335 files, byte for byte) and a reset of a
   test clone (source, aem.page, aem.live and query index match the backup). The first backup of demo-hlx6 into `scdemos/demo-backup` ran from da.live with `?ref=adminhx6` (Dec 10): 335 files in about 12 minutes, byte for byte, with its row in the operations log. Kunwar approved and merged
-  [#263](https://github.com/scdemos/demo/pull/263) on Dec 10. Done here once [#166](https://github.com/scdemos/demo/pull/166) (open) is merged too.
+  [#263](https://github.com/scdemos/demo/pull/263) on Dec 10, and [#166](https://github.com/scdemos/demo/pull/166) (merged Dec 11) brought the delete. The production
+  worker hasn't deleted a Helix 6 demo yet.
 
 - [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): with a
   caution that it's a Helix 6 demo and not every tool works there yet. The caution goes in the row's
   description, which Clone it shows under the template choice since
-  [#262](https://github.com/scdemos/demo/pull/262) (merged Dec 10, `tpldesc`); the text is in the issue. Needs a merge of
-  [#166](https://github.com/scdemos/demo/pull/166) (open), then the row gets the new description and status `live`
-  instead of `test`. Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
+  [#262](https://github.com/scdemos/demo/pull/262) (merged Dec 10, `tpldesc`); the text is in the issue. With [#166](https://github.com/scdemos/demo/pull/166)
+  (merged Dec 11) the row can get the new description and status `live` instead of `test`; today it still
+  says "Demo Admin can't delete these demos yet". Open first: on Helix 6 every requester joins demo-hlx6's
+  `author` and `publish` roles and stays there after a delete, and a viewer share grants nothing (see Clone it). Since [#269](https://github.com/scdemos/demo/pull/269) (merged Dec 10), `live` means everyone Clone it lets in;
   with `PUBLIC_ACCESS` at `partners` ([#266](https://github.com/scdemos/demo/pull/266), merged Dec 10) that includes the partners in
   `scdemos/demo-registry/partners` (one tester today), which is fine (Ben, Dec 11). Demo Admin backup and reset
   don't block it.
 
-- [ ] **Frescopa Studio**: [#239](https://github.com/scdemos/demo/pull/239) (draft, `studiohlx6`).
+- [ ] **Frescopa Studio** ([#205](https://github.com/scdemos/demo/issues/205)): [#239](https://github.com/scdemos/demo/pull/239) (open, in review, `studiohlx6`; main
+  merged in Dec 11, Kiran and Kunwar requested).
   Preview, Publish and Status use the Helix 6 API on upgraded sites. The browser fixture stops with
   404 on main and publishes on the branch. The three routes returned 200 on a disposable demo-hlx6
   page, then the page was taken down. DA still handles the app's source and config requests. The phone
@@ -634,8 +643,8 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   Dec 10 the form editor and the aem-apps schema editor read and write only `.json` there. demo-hlx6's 5
   schemas and 8 documents are still `.html`, so the form editor shows "No schemas available". Frescopa
   Studio: [#273](https://github.com/scdemos/demo/pull/273) (draft, `scjson`) reads and saves `.json` on
-  Helix 6 and `.html` on DA sites; it conflicts with [#239](https://github.com/scdemos/demo/pull/239) (draft)
-  in `admin()` and should merge first. Slides presenter: [#274](https://github.com/scdemos/demo/pull/274)
+  Helix 6 and `.html` on DA sites; it conflicts with [#239](https://github.com/scdemos/demo/pull/239) (open)
+  in `admin()`, gets main merged in after that one merges. Slides presenter: [#274](https://github.com/scdemos/demo/pull/274)
   (draft, `slidjson`). Frescopa app: [frescopa-app#7](https://github.com/scdemos/frescopa-app/pull/7) (draft,
   `appjson`, `?site=scdemos/demo-hlx6`). A converter (sc2json, outside the repo) ran as a dry run on
   demo-hlx6 on Dec 11: 5 schemas and 8 documents to create, no problems. The
