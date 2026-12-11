@@ -604,13 +604,15 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   [#263](https://github.com/scdemos/demo/pull/263) on Dec 10, and [#166](https://github.com/scdemos/demo/pull/166) (merged Dec 11) brought the delete. The production
   worker hasn't deleted a Helix 6 demo yet.
 
-- [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): done Dec 11 except one test. After
+- [ ] **Open demo-hlx6 to everyone on demo** ([#261](https://github.com/scdemos/demo/issues/261)): done Dec 11 except a cleanup. After
   [#276](https://github.com/scdemos/demo/pull/276) merged (Kunwar, `e625a9a`), the row got status `live` and a caution as its description:
   it's a Helix 6 demo and not every tool works there yet. Clone it shows the description under the template choice
   since [#262](https://github.com/scdemos/demo/pull/262) (merged Dec 10, `tpldesc`). [#276](https://github.com/scdemos/demo/pull/276) gives requesters (and partners
   browsing before they clone) the template's `view` role instead of `author` and `publish`, and adds viewer shares
-  to the demo's `view` role. Its live test passed on Dec 11. Left: the same test with a requester outside Adobe,
-  who couldn't see demo-hlx6 while it was `test`. The test also found, not caused by the PR, that da-collab saves a
+  to the demo's `view` role. Its live test passed on Dec 11, and so did the test with a partner account on
+  production after the switch: `view` on demo-hlx6 and no `author` or `publish` after its clone. Left: that test
+  account's 4 entries in the scdemos DA permissions sheet (read on `/demo` and `/demo-hlx6`), which need
+  someone with `CONFIG` write to remove. The first test also found, not caused by the PR, that da-collab saves a
   `view` user's edits under an author's account while the author has the same doc open: it treats every Helix 6
   connection as writable and saves with the first writable connection's token. demo-hlx6 gives `*@adobe.com` the
   `view` role, so this applies today; [#277](https://github.com/scdemos/demo/issues/277) tracks it, and the switch didn't wait for it. Since
