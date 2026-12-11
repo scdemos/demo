@@ -8,18 +8,19 @@
  *   Its schema is the one the document names.
  *   Studio edits it with the same SDK as DA's own form editor, so both open it:
  *   https://www.aem.live/docs/ew/administering/structured-content
+ * - On a Helix 6 site the document and its schema are JSON files in the site's source
+ *   (<path>.json); on a DA site they are HTML documents in DA (see source.js).
  * - The app is a channel from the "channels" sheet of the DA site config (see README).
  *   Studio sends it the draft as you type; it shows it without saving or publishing.
  * - Fields the schema marks "format": "fragment" get a Choose button (fragment picker).
- * - Changes save to DA as you type. Preview and Publish go through the AEM admin API.
+ * - Changes save as you type. Preview and Publish go through the AEM API (on a DA site,
+ *   the AEM admin API).
  */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
-import { createEngine, convertHtmlToJson, convertJsonToHtml } from 'https://da.live/nx/deps/da-sc-sdk/dist/index.js';
+import * as sdk from 'https://da.live/deps/da-sc-sdk/dist/index.js';
 import { renderForm, showErrors } from './form.js';
+import { siteKind, createSource, signInAware } from './source.js';
 
-const DA_ADMIN = 'https://admin.da.live';
-const AEM_ADMIN = 'https://admin.hlx.page';
-const AEM_API = 'https://api.aem.live';
 // The fragment picker plugin from AEM Apps, for fields marked "format": "fragment"
 // (https://github.com/adobe-rnd/aem-apps/tree/main/tools/plugins/fragments).
 const FRAGMENT_PICKER = new URL('https://main--aem-apps--adobe-rnd.aem.live/tools/plugins/fragments/fragments.html');
@@ -43,17 +44,22 @@ const TEXT = {
   publishing: 'Publishing…',
   failed: (action, status) => `${action} failed (${status}).`,
   fixFirst: (n) => `Fix ${n} ${n === 1 ? 'field' : 'fields'} before you preview or publish.`,
-  schemaIssues: (name) => `The "${name}" schema has problems, so some fields can't be shown or checked. Fix it in the Schema Editor before you preview or publish.`,
+  schemaIssues: (name) => `The "${name}" schema has problems, so some fields can't be shown or checked. Fix it with the Schema Editor app before you preview or publish.`,
+  oldSchema: (name) => `The "${name}" schema is in the older format, which DA’s form editor doesn’t open on this site. Update it with the Schema Editor app before you preview or publish.`,
   published: (time) => `Published ${time}`,
   previewed: (time) => `Previewed ${time}, not published yet`,
   notPreviewed: 'Saved, not previewed yet',
   noDocument: 'Add the document to the address after #, like #/scdemos/demo/en/app/experience',
   notFound: (path) => `${path} isn’t in DA. Create it with DA’s form editor first.`,
+  notFoundJson: (path) => `${path}.json isn’t in this site. Create it with DA’s form editor; older HTML documents need converting first.`,
   loadFailed: (status) => `Couldn’t load the document (${status}).`,
-  noAccess: 'Your account can’t read this site’s content in DA (403). Ask a site admin to add you to the site’s DA permissions, and check you signed in with the right organization.',
-  noSchemaName: 'This document doesn’t name a schema. Open it in DA’s form editor and pick one.',
+  noAccess: 'Your account can’t read this site’s content (403). Ask a site admin for access, and check you signed in with the right organization.',
+  noSchemaName: 'This document doesn’t name a schema, or isn’t structured content. Open it in DA’s form editor and pick one.',
   schemaFailed: (name, status) => `Couldn’t read the "${name}" schema (${status}).`,
-  noSchema: (name) => `The "${name}" schema isn’t in DA. Add it with the Schema Editor app.`,
+  noSchema: (name) => `The "${name}" schema isn’t in this site. Add it with the Schema Editor app.`,
+  siteUnknown: (status) => `Couldn’t check how this site stores its content (${status}), so Studio doesn’t read or save anything. Reload to try again.`,
+  signedOut: 'Your sign-in has expired. Reload DA to sign in again.',
+  paused: (seconds) => `The AEM API is busy. Trying again in ${seconds} s…`,
   phoneNote: 'Your changes show here as you type. Preview and Publish update it for everyone else.',
   devices: {
     phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop', kiosk: 'Kiosk', car: 'Car display',
@@ -67,13 +73,11 @@ const TEXT = {
 
 const { context, token, actions } = await DA_SDK;
 // DA's fetch adds the author's current token, which DA refreshes during long sessions
-const { daFetch } = actions;
-// reads from the DA admin API, always fresh (DA's responses allow the browser to reuse them)
-const readDA = (path) => daFetch(`${DA_ADMIN}${path}`, { cache: 'no-store' });
+const daFetch = signInAware(actions.daFetch, TEXT.signedOut);
 // the document, from the address as DA's form editor writes it: #/{org}/{site}/en/app/experience.
 // Studio's own address first: Open changes it, while DA keeps the address Studio was opened with.
 const [, org = '', site = '', ...rest] = (window.location.hash || context.hash || '')
-  .replace(/^#/, '').replace(/\.html$/, '').split('/');
+  .replace(/^#/, '').replace(/\.(html|json)$/, '').split('/');
 // no path after # (DA's Apps page): ?doc= from the apps sheet, like other DA apps' settings
 const DOCUMENT = rest.filter(Boolean).length ? `/${rest.join('/')}`
   : new URLSearchParams(window.location.search).get('doc') || DEFAULT_DOCUMENT;
@@ -99,34 +103,58 @@ const when = (date) => new Date(date).toLocaleString([], {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 
+// where the site keeps its structured content (see source.js), set by init()
+let source;
+
 /** A schema by name. */
 async function loadSchema(name) {
-  const resp = await readDA(`/source/${org}/${site}/.da/forms/schemas/${name}.html`);
-  if (resp.status === 404) throw new Error(TEXT.noSchema(name));
-  if (!resp.ok) throw new Error(TEXT.schemaFailed(name, resp.status));
-  // DA stores a schema as JSON inside <pre><code> (see DA's Schema Editor)
-  const code = new DOMParser().parseFromString(await resp.text(), 'text/html').querySelector('code');
-  if (!code) throw new Error(TEXT.schemaFailed(name, resp.status));
-  return JSON.parse(code.textContent);
+  const { schema, status } = await source.readSchema(name);
+  if (status === 404) throw new Error(TEXT.noSchema(name));
+  if (!schema) throw new Error(TEXT.schemaFailed(name, status));
+  return schema;
 }
 
 /** The document, with its schema name in metadata.schemaName. */
 async function loadDocument() {
-  const resp = await readDA(`/source/${org}/${site}${DOCUMENT}.html`);
-  if (resp.status === 404) throw new Error(TEXT.notFound(DOCUMENT));
-  if (resp.status === 403) throw new Error(TEXT.noAccess);
-  if (!resp.ok) throw new Error(TEXT.loadFailed(resp.status));
-  const { json, error } = convertHtmlToJson({ html: await resp.text() });
+  const { json, status, error } = await source.readDocument(DOCUMENT);
+  if (status === 404) throw new Error(source.kind === 'helix6' ? TEXT.notFoundJson(DOCUMENT) : TEXT.notFound(DOCUMENT));
+  if (status === 403) throw new Error(TEXT.noAccess);
   if (error) throw new Error(error);
+  if (!json) throw new Error(TEXT.loadFailed(status));
   return json;
 }
 
-function saveDocument(engine) {
-  const { document: json, model } = engine.getState();
-  const { html } = convertJsonToHtml({ json, model });
-  const body = new FormData();
-  body.append('data', new Blob([html], { type: 'text/html' }));
-  return daFetch(`${DA_ADMIN}/source/${org}/${site}${DOCUMENT}.html`, { method: 'POST', body });
+const saveDocument = (engine) => source.saveDocument(DOCUMENT, engine.getState());
+
+/**
+ * Paces a Helix 6 site's calls to the AEM API, which takes 10 requests a second per site,
+ * with DA's shared limiter: it waits out a rate limit (429, or a network error) and tries again.
+ */
+async function pacing() {
+  const { createLimiter, withRetry } = await import('https://da.live/nx2/utils/rate-limit.js');
+  const limit = createLimiter();
+  // One note for all calls: while a call waits, say so. When no call waits any more, put back
+  // what the status said before, unless something else replaced the note meanwhile.
+  let waiting = 0;
+  let before;
+  let note;
+  return async (task) => {
+    let paused = false;
+    const onPause = (ms) => {
+      if (statusText.textContent !== note) before = statusText.textContent;
+      note = TEXT.paused(Math.ceil(ms / 1000));
+      setStatus(note);
+      if (!paused) waiting += 1;
+      paused = true;
+    };
+    try {
+      // a browser call to a new API URL also sends a preflight, which counts too
+      return await withRetry(task, { limit, cost: 2, onPause });
+    } finally {
+      if (paused) waiting -= 1;
+      if (paused && !waiting && statusText.textContent === note) setStatus(before);
+    }
+  };
 }
 
 /**
@@ -186,14 +214,9 @@ let savedBeforeLeaving = () => Promise.resolve(true);
 async function showDocuments() {
   const select = document.getElementById('document');
   const folder = DOCUMENT.slice(0, DOCUMENT.lastIndexOf('/'));
-  const resp = await readDA(`/list/${org}/${site}${folder}`);
-  if (!resp.ok) return;
-  const prefix = `/${org}/${site}`;
-  const paths = (await resp.json())
-    .filter((item) => item.ext === 'html')
-    .map((item) => item.path.slice(prefix.length).replace(/\.html$/, ''))
-    .filter((path) => SITE_PATH.test(path))
-    .sort();
+  const { items } = await source.list(folder);
+  if (!items) return;
+  const paths = items.map((item) => item.path).filter((path) => SITE_PATH.test(path)).sort();
   if (!paths.includes(DOCUMENT)) paths.unshift(DOCUMENT);
   if (paths.length < 2) return;
   select.replaceChildren(...paths.map((path) => new Option(path, path, false, path === DOCUMENT)));
@@ -276,7 +299,9 @@ function fragmentFields(schema) {
     ['oneOf', 'anyOf', 'allOf'].forEach((keyword) => (field[keyword] ?? [])
       .forEach((option) => walk(option, pointer, refsFor(own[keyword]))));
   };
-  walk(schema, '/data', new Set());
+  // a document schema ({ metadata, data }) has the form's fields in data; refs stay at its root
+  const { metadata, data } = schema.properties ?? {};
+  walk(metadata && data ? data : schema, '/data', new Set());
   return patterns;
 }
 
@@ -304,29 +329,16 @@ function addPickers(engine, patterns) {
   });
 }
 
-let hlx6;
-
-/** Preview, publish or check status on the site's AEM API. */
-async function admin(route, method = 'POST') {
-  hlx6 ??= daFetch(`${AEM_ADMIN}/ping/${org}/${site}`)
-    .then((resp) => resp.headers.has('x-api-upgrade-available'))
-    .catch(() => false);
-  const url = (await hlx6)
-    ? `${AEM_API}/${org}/sites/${site}/${route}${DOCUMENT}`
-    : `${AEM_ADMIN}/${route}/${org}/${site}/main${DOCUMENT}`;
-  return daFetch(url, { method });
-}
+/** Preview, publish or status for the document. */
+const admin = (route, method = 'POST') => source.aem(route, DOCUMENT, method);
 
 const time = (date) => (date ? new Date(date).getTime() : 0);
 
-/** When the document was last saved in DA, from DA's list of its folder. */
+/** When the document was last saved, from the list of its folder; undefined if it can't be listed. */
 async function lastEdited() {
   const folder = DOCUMENT.slice(0, DOCUMENT.lastIndexOf('/'));
-  const name = DOCUMENT.slice(folder.length + 1);
-  const resp = await readDA(`/list/${org}/${site}${folder}`);
-  if (!resp.ok) return 0;
-  const item = (await resp.json()).find((i) => i.name === name && i.ext === 'html');
-  return item?.lastModified ?? 0;
+  const { items } = await source.list(folder);
+  return items && time(items.find((item) => item.path === DOCUMENT)?.lastModified);
 }
 
 /** Where the saved document stands: not previewed, previewed, or published. */
@@ -386,10 +398,8 @@ function autosave(engine, saved) {
  * localhost channels show only while Studio itself runs locally (aem up, ?ref=local).
  */
 async function loadChannels(schemaName) {
-  const resp = await readDA(`/config/${org}/${site}`);
-  if (resp.status === 404) return [];
-  if (!resp.ok) throw new Error(TEXT.configFailed(resp.status));
-  const rows = (await resp.json()).channels?.data ?? [];
+  const { rows, status } = await source.readChannels();
+  if (!rows) throw new Error(TEXT.configFailed(status));
   return rows
     .map((row) => ({ ...row, device: (row.device || 'phone').trim().toLowerCase() }))
     .filter((row) => row.label && DEVICES[row.device]
@@ -480,12 +490,24 @@ async function init() {
     setStatus(TEXT.noDocument);
     return;
   }
-  // the other documents work even when this one can't be loaded: pick another one
-  showDocuments().catch(() => {});
   setStatus(TEXT.loading);
   document.getElementById('open-in-da').href = `https://da.live/form#/${org}/${site}${DOCUMENT}`;
   // the site config, where the channels sheet says which apps show which schema
   document.getElementById('channels-config').href = `https://da.live/config#/${org}/${site}/`;
+  // Helix 6 or DA: if that can't be told, nothing is read or saved, so nothing lands in the wrong place
+  let kind;
+  try {
+    kind = await siteKind({ org, site, daFetch });
+  } catch (error) {
+    setStatus(error.status ? TEXT.siteUnknown(error.status) : error.message);
+    return;
+  }
+  const limit = kind === 'helix6' ? await pacing() : undefined;
+  source = createSource({
+    org, site, kind, daFetch, sdk, limit,
+  });
+  // the other documents work even when this one can't be loaded: pick another one
+  showDocuments().catch(() => {});
 
   // when DA last saved the document, read before it: a save in between only causes a reload
   const loadedRevision = await lastEdited();
@@ -511,16 +533,18 @@ async function init() {
   /** Preview and Publish need a valid document; the status says what to fix. */
   const checkErrors = () => {
     const errors = errorCount();
-    const schemaBroken = (engine.getState().schemaIssues?.length ?? 0) > 0;
+    const issues = source.schemaIssues(engine.getState().schemaIssues);
+    const schemaBroken = issues.length > 0;
     const busy = publishing || Boolean(freshness);
     previewButton.disabled = busy || errors > 0 || schemaBroken;
     publishButton.disabled = busy || errors > 0 || schemaBroken;
-    if (schemaBroken) setStatus(TEXT.schemaIssues(schemaName));
+    const old = issues.some(({ reason }) => reason === 'missing-document-schema');
+    if (schemaBroken) setStatus(old ? TEXT.oldSchema(schemaName) : TEXT.schemaIssues(schemaName));
     else if (errors) setStatus(TEXT.fixFirst(errors));
     return errors + Number(schemaBroken);
   };
 
-  engine = createEngine({
+  engine = sdk.createEngine({
     schema,
     document: json,
     onChange: () => {
@@ -534,10 +558,11 @@ async function init() {
     },
   });
   lastDocument = engine.getState().document;
-  // When the document was last saved in DA, by Studio or anyone else
+  // When the document was last saved, by Studio or anyone else (unknown if its folder
+  // couldn't be listed)
   let known = loadedRevision;
   save = autosave(engine, async () => {
-    known = await lastEdited();
+    known = (await lastEdited()) ?? known;
     if (!checkErrors()) setStatus(TEXT.notPreviewed);
   });
   savedBeforeLeaving = () => save.done();
@@ -549,7 +574,9 @@ async function init() {
     form.inert = true;
     freshness = (async () => {
       if (!await save.done()) return;
-      if (await lastEdited() > known) window.location.reload();
+      const edited = await lastEdited();
+      if (known === undefined) known = edited;
+      else if (edited > known) window.location.reload();
     })().catch(() => {}).finally(() => {
       freshness = null;
       form.inert = publishing;
