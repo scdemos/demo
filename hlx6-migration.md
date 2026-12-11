@@ -40,7 +40,8 @@ Site setup and content:
   took down (`how-to-use-msm`, `how-to-manage-translations-and-rollouts`). The other 4 are unlinked
   videos under `/demo-docs/media/old/`. `/query-index.json` has the same 110 rows as demo's.
 - [x] `/en/offers/member-week` (the header's announcement bar links to it) is live on demo without a DA
-  source. Rebuilt on demo-hlx6 from demo's delivered HTML; the rendered page matches demo's.
+  source. Rebuilt on demo-hlx6 from demo's delivered HTML; the rendered page matches demo's. Restored in
+  demo's DA on Dec 11 ([#200](https://github.com/scdemos/demo/issues/200)).
 - [x] DA site config copied again into `editor.da`, with every demo URL pointed at demo-hlx6: the new
   `apps` (Frescopa Studio, Manage Tags, Media Library, Manage Schemas, Workfront, FindReplace Pro),
   the new `library` rows (Page Insights, Brand Visibility, Block Inspector, LanguageTool, Anchor Links),
@@ -688,15 +689,19 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   Check the remaining links after #213, then run the signed-in walkthrough with the roles in #190.
 
 - [ ] **Event template images** ([#201](https://github.com/scdemos/demo/issues/201)): the hero and image
-  metadata use demo's host. The eight images match today. A relative URL alone resolves against the
-  JSON-to-HTML worker and returns 404. Before changing the template, test a per-site `relativeURLPrefix`
-  with quotes in event data: the worker decodes entities across the HTML, including the JSON-LD.
+  metadata use demo's host. Dec 11: the JSON-to-HTML `/en/events/` entry has a per-site
+  `relativeURLPrefix` on both sites, and [#279](https://github.com/scdemos/demo/pull/279) (open,
+  `evimg201`, review requested from Kunwar) makes the template use the relative `{{image}}`. Through the
+  worker, the branch renders all 8 events on each site with that site's host and valid JSON-LD. Known
+  limit: the worker turns `&quot;` back into `"`, so a double quote in event text would break the
+  JSON-LD; today's events have none. After the merge, preview the 8 event pages on both sites again.
 
-- [ ] **Orphan pages on demo**: `/en/offers/member-week` is live on demo but has no DA source, so authors
-  can't edit it there (rebuilt on demo-hlx6, see above). demo also still serves 7 pages whose source is
-  gone (`/de/fragments/contact-us`, `feedback`, `got-feedback`, `tabs-about-us`, the two
-  `/fragments/offers/hero-*` Target offers, `/docs/library/blocks/journey-map`); demo-hlx6 kept their
-  October copies live. Keep these eight paths out of removal ([#200](https://github.com/scdemos/demo/issues/200)).
+- [ ] **Orphan pages on demo** ([#200](https://github.com/scdemos/demo/issues/200)): `/en/offers/member-week`
+  has a DA source on demo again (restored Dec 11 from the published page, then previewed and published).
+  demo still serves 7 pages whose source is gone (`/de/fragments/contact-us`, `feedback`, `got-feedback`,
+  `tabs-about-us`, the two `/fragments/offers/hero-*` Target offers, `/docs/library/blocks/journey-map`);
+  demo-hlx6 kept their October copies live. Ask their last editors (Mark, Kunwar, Jian) whether to
+  restore or unpublish them; a Slack draft is ready. Keep these eight paths out of removal.
 
 - [ ] **Access roles** ([#190](https://github.com/scdemos/demo/issues/190)): policy checks predict an
   unlisted Adobe user can read but not save, and an author who only has the IMS group can save and
@@ -708,10 +713,10 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   explains the IMS group roles and links to User Admin. The legacy guide is unchanged. Preserve the
   demo-hlx6 note on each resync; the pages differ on purpose.
 
-- [ ] **Broken images and videos** ([#193](https://github.com/scdemos/demo/issues/193)): on
-  demo-hlx6, both membership pages use their hero as the social image, the event template no
-  longer has the broken picture under Where, and the GA4 video serves its MP4 on live. Legacy demo is
-  unchanged. Fix its images and video before the next content copy.
+- [x] **Broken images and videos** ([#193](https://github.com/scdemos/demo/issues/193)): on
+  demo-hlx6 and, since Dec 11, on legacy demo, both membership pages use their hero as the social
+  image, the event template no longer has the broken picture under Where, and the GA4 video serves its
+  MP4 on live. A later copy from demo keeps the fixes.
 
 - [x] **xmod reskin prompt** ([#195](https://github.com/scdemos/demo/issues/195)): the
   [demo-hlx6 sample](https://main--demo-hlx6--scdemos.aem.live/demo-docs/media/healthdemo-xmod-prompt)
@@ -719,12 +724,15 @@ only accept demo's hosts. Read from the code, not tried on demo-hlx6.
   repo for code sync. Preview and live match. The legacy sample is unchanged; keep the updated
   demo-hlx6 copy when resyncing. The unlinked `media/old` copy was not edited.
 
-- [ ] **Canvas metadata recheck** ([#196](https://github.com/scdemos/demo/issues/196)): da-universal#307
-  is deployed. The renderer keeps page and section metadata in the local source-bus fixture. The gated
-  [guide preview](https://main--demo-hlx6--scdemos.aem.page/en/guides/first-90-days) shows the correct
-  sections in both auth states. The signed canvas preview read returned 403. Keep the live canvas check
-  open. The canvas still lets `metadata.json` override page-level nav and footer on both backends.
+- [x] **Canvas metadata recheck** ([#196](https://github.com/scdemos/demo/issues/196)): the signed canvas
+  read of the gated [guide](https://main--demo-hlx6--scdemos.aem.page/en/guides/first-90-days) returns
+  200 since Dec 11, and the auth state toggle switches between the sign-in prompt and the member
+  sections. The canvas still lets `metadata.json` override page-level nav and footer (confirmed on
+  `/drafts/hlx6-tests/g1-authoring/nav-override`); a da-universal issue is drafted. demo-hlx6 pages
+  that set nav or footer use the same paths as `metadata.json`, so the demo isn't affected.
 
 - [ ] **Test content** ([#197](https://github.com/scdemos/demo/issues/197)): keep `/drafts/hlx6-tests/`
-  while open PRs link there. #944 still uses the Media Library probe. The drafts are outside the
-  query index and Clone It skips the folder. List it again before removing anything.
+  (13 folders, 45 files on Dec 11) while open PRs link there.
+  [da-nx#944](https://github.com/adobe/da-nx/pull/944) (open) uses the Media Library probe, the `faq-g2`
+  `.json` is structured content, and `g1-authoring/nav-override` is the canvas metadata test case. The
+  drafts are outside the query index and Clone It skips the folder. List it again before removing anything.
