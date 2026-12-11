@@ -104,13 +104,15 @@
                 Every demo gets its own repo and DA folder, starting from a template site in scdemos (code and content). The customer site is optional: if you enter it, the site name is suggested from its domain (change it if you like). CloneIt doesn't copy the customer's website: it's used for the ready-to-paste AI prompt you get at the end.
               </p>
             </div>
+            <p class="cloneit-blocked" id="blocked-note" role="alert" hidden></p>
             <div class="card-content">
               <div class="cloneit-config-inline" id="template-field" hidden>
                 <div class="cloneit-config-field">
                   <label for="template-select" class="cloneit-config-label">Template</label>
                   <span class="cloneit-config-colon" aria-hidden="true">:</span>
-                  <select id="template-select" class="cloneit-baseline-select"></select>
+                  <select id="template-select" class="cloneit-baseline-select" aria-describedby="template-desc"></select>
                 </div>
+                <p class="label-hint" id="template-desc" hidden></p>
               </div>
               <div class="cloneit-config-inline">
                 <div class="cloneit-config-field">
@@ -121,7 +123,7 @@
                       type="url"
                       id="customer-site-input"
                       class="input-field"
-                      placeholder="e.g. https://www.acme-investments.com/en"
+                      placeholder="e.g. https://www.acme.com"
                       autocomplete="off"
                       maxlength="300"
                       spellcheck="false"
@@ -155,7 +157,7 @@
                       type="text"
                       id="github-user-input"
                       class="input-field"
-                      placeholder="your GitHub username (made repo admin)"
+                      placeholder="added as repo admin"
                       autocomplete="off"
                       maxlength="39"
                     >

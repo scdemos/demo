@@ -8,7 +8,7 @@ and deletes demos; other apps can call the same API ([`workers/API.md`](../API.m
 |---|---|
 | `index.js` | Routes and sign-in (IMS token check) |
 | `clone.js` | The clone steps |
-| `platform.js` | Every call to AEM and DA: the one place to change for Helix 6 |
+| `platform.js` | Every call to AEM and DA: `helix5` (Admin API and DA) and `hlx6` (Helix 6 Source Bus) |
 | `admin.js` | The delete steps, and the Demo Admin list of demos |
 | `clone-job.js` | `CloneJob` Durable Object that runs a clone or delete to the end |
 | `org-config.js` | `OrgConfig` Durable Object: every change the worker makes to the org's DA permissions sheet, one at a time |
@@ -25,8 +25,11 @@ The calls other apps use (create, follow and delete a demo) are documented with 
 A demo is made from a template site: its repo `scdemos/<template>`, its DA content and config, and its AEM site
 config. The templates are the rows of the DA sheet `scdemos/demo-registry/templates` (`site`, `title`,
 `description`, `status`, `skip`); only demo admins can edit it, since it decides what may be copied. The first live row
-is the default. `status` `test` keeps a template to demo admins (listed and cloneable only for them); blank or
-`live` is for everyone. `skip` lists the template's paths a clone leaves out, comma-separated and from the
+is the default. CloneIt lists `title` in its template choice and shows the picked template's `description` under
+it, so the description is the place for what someone should know before cloning (e.g. what doesn't work on that
+template yet). `status` `test` keeps a template to demo admins (listed and cloneable only for them); blank or
+`live` is for everyone CloneIt lets in: Adobe people, and partners or anyone else once `PUBLIC_ACCESS` lets them
+in (see [API.md](../API.md#people-outside-adobe)). `skip` lists the template's paths a clone leaves out, comma-separated and from the
 template's root (`/de, /en/internal, /en/old-page, /en/products.json`): a folder with everything in it, a
 page (without `.html`), or another file (with its extension). `/drafts` and
 `/demo-docs` are always left out. A clone keeps the list it started with, also when it's run again.
@@ -38,11 +41,26 @@ To add a template site `<t>`:
 1. Make `scdemos/<t>` a GitHub template repository and add it to AEM Code Sync.
 2. Give its AEM site config the technical account's roles (as `demo` has), so the worker can read it.
 3. Put its content and DA config in `scdemos/<t>/`, and add a DA permissions row `/<t>/+**` (`write`) for the
-   people who should edit it; requesters are added to it like to `/demo/+**`.
+   groups who maintain it. Requesters never get write on it: CloneIt adds them to its shared read rows (below).
 4. Add the row to the sheet with `status` `test`, and try it as a demo admin: open CloneIt (and Demo Admin) with
    `?templates=test` to see it in the template choice, or call `POST /cloneit/clones` with `"template": "<t>"`;
    then delete the test demo. Without that parameter, and for everyone else, nothing changes.
 5. Clear `status` (or set it to `live`). CloneIt shows everyone a template choice once two or more are live.
+
+A template whose content is in the Helix 6 Source Bus (`demo-hlx6`) makes Helix 6 demos: each gets its own Source
+Bus site and a repo made from the one the template's site config names (`scdemos/demo`, so step 1 is that repo).
+The site config's roles decide who edits: the requester and the template's admins are the demo's admins, and the
+requester joins the template's `author` and `publish` roles. The template's editor config (`editor.da` in its site
+config) comes along, the pages its content overlay makes don't.
+
+Demo Admin deletes Helix 6 demos too. The Helix 6 API's bulk jobs unpublish and unpreview everything under `/`, so
+there's no scan. They leave out the redirects and metadata sheets, which the delete removes one by one first, and
+`/.helix/` and `/.snapshots/`. The Source Bus content goes to its trash, and then the trash is emptied. Some things
+stay: the versions the Source Bus keeps of each deleted file, the images in the media bus, and the requester's
+place in the template's `author` and `publish` roles. The redirects on live and any snapshots stay too, and a later
+demo with the same name gets them back: it has the same content bus. Unpublishing the redirects sheet doesn't
+remove the redirects on Helix 6 (`live/unpublish.js` passes the request where the partition name belongs), and the
+bulk job keeps every redirect it finds.
 
 ## How a job runs
 
@@ -53,8 +71,13 @@ and so can a branch Preview's jobs: each Preview has its own Durable Objects but
 
 A clone or a delete runs in a Durable Object per site name (`CloneJob`, `workers/cloneit_token/clone-job.js`), one slice per
 alarm, with retries, so the two can't overlap. A delete runs the steps in `admin.js`, one per slice. The site config and DA config are created right after the repo, so code sync runs while the
-content is copied; folders are listed and files copied 8 at a time. The steps are in `clone.js`; every call to AEM goes through `platform.js` (Admin API and DA
-today), so Helix 6 (`api.aem.live`, Source Bus) can be added there without changing the steps.
+content is copied; folders are listed and files copied 8 at a time. The steps are in `clone.js`; every call to AEM goes through `platform.js`, the
+template's platform: `helix5` (Admin API and DA) or `hlx6` (Helix 6 API, `api.aem.live`, content in the Source Bus).
+
+On Helix 6 each file is read from the template and written to the demo, with links to the template pointed at the
+demo. The Helix 6 API allows 10 requests a second per site, so the worker sends 4 and slows down near the limit.
+When the API refuses (429) or fails for now (5xx), the job waits and tries again; after 3 minutes without getting
+anywhere, the copy stops and the demo is done but incomplete (`copyStopped`), other steps fail (`rate_limited`).
 
 ## APIs Used
 
@@ -73,12 +96,17 @@ The worker makes these calls during a clone, with the technical account:
 | AEM Admin | `PUT /config/scdemos/sites/{site}/content/query.yaml` | Create index config (or `POST` if 409 = update) |
 | AEM Admin | `POST /code/scdemos/{site}/main/*`, `GET …/scripts/aem.js` | Own repo: full code sync, then wait until code is served |
 | AEM Admin | `POST /preview|live/scdemos/{site}/main/*`, `GET /job/…/details` | Bulk preview + publish of every copied path |
+| Helix 6 API | `GET /scdemos/sites/{template}/source/{path}/`, `GET …/source/{path}` | Helix 6: list and read the template's files |
+| Helix 6 API | `POST /scdemos/sites/{site}/source/{path}` | Helix 6: write each file to the demo (images are fetched and stored by the API) |
+| Helix 6 API | `POST /scdemos/sites/{site}/preview/` and `…/live/` (`forceAsync`), `GET …/jobs/{topic}/{job}/details` | Helix 6: bulk preview + publish |
+| Helix 6 API | `POST /scdemos/sites/{site}/index/` | Helix 6: build the query index after the publish |
+| AEM Admin | `GET/POST /config/scdemos/sites/{template}/access/admin/role.json` | Helix 6: add the requester to the template's `author` and `publish` roles |
 | DA Admin | `GET/POST /source/scdemos/demo-registry/demos.json` | Registry row (best effort) |
 | CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
 | CloneIt worker | `POST …/clones`, `GET …/clones/<site>`, `DELETE …/clones/<site>` | Starts a clone or delete and reports its progress (see [`workers/API.md`](../API.md)) |
 | CloneIt worker | `POST …/admin/clones` | Demo admins: the CloneIt demos, for Demo Admin |
 | CloneIt worker | `POST …/standalone` | Own repo: create `scdemos/<site>` from the default template's repo, add it to the AEM Code Sync installation (auto-discovered), make the requester's GitHub user admin, grant `GITHUB_TEAM` push (if set) |
-| CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the existing `write` row for `/<template>/+**` (skipped when it doesn't exist). Never to the org's `CONFIG` row: whoever can write that can rewrite every permission. Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
+| CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the template's shared `read` rows for `/<template>/CONFIG` and `/<template>/+**` (made by the first requester, comment `CloneIt: people who cloned this template can browse it (read only)`), for everyone, Adobe or not: nobody gets write on the template by cloning it. Never to the org's `CONFIG` row: whoever can write that can rewrite every permission. Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
 | CloneIt worker | `POST …/` | Readiness ping (the technical account's token never leaves the worker) |
 
 ## Authentication

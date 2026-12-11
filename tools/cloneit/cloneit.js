@@ -25,11 +25,18 @@ const GH_USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
 
 /** User-facing messages (avoid scattering literals). */
+const HELP = 'Adobe employees: ask in #aem-da-scdemos on Slack. Partners: reach out in your partner channel on Slack or Teams.';
 const UI = {
   toastSdkFailed:
     'Sign in to Document Authoring and open CloneIt from DA, then refresh.',
   toastReady: 'CloneIt is ready. Enter a site name and your GitHub username to start.',
-  toastNoTemplates: 'No template sites are set up for CloneIt yet. Ask a demo admin.',
+  toastReadyPartner: 'CloneIt is ready. Enter a site name to start. A GitHub username is optional: add one to work on the code too.',
+  toastNotAllowed: `CloneIt is open to Adobe employees and invited partners. ${HELP}`,
+  toastPartnersDown: 'The partner list can\'t be read right now. Reload CloneIt in a minute.',
+  toastNotVerified: 'Verify the email address of your Adobe account (account.adobe.com), then reload CloneIt.',
+  toastSignIn: 'Sign in to da.live with your Adobe account and open CloneIt from DA.',
+  ghPlaceholderPartner: 'optional: added as maintainer',
+  toastNoTemplates: `No template sites are set up for CloneIt yet. ${HELP}`,
 };
 
 /** The worker requires the caller's own IMS token (from the DA SDK) on every request. */
@@ -50,11 +57,21 @@ async function loadTemplates() {
   select.replaceChildren(...app.templates.map((t) => Object.assign(new Option(t.status === 'test' ? `${t.title} (test)` : t.title, t.site), { title: t.description })));
   // the default is the first live template, as in the worker (a test one may come first for demo admins)
   select.value = (app.templates.find((t) => t.status !== 'test') || app.templates[0]).site;
+  showTemplateDescription();
   document.getElementById('template-field').hidden = app.templates.length < 2;
 }
 
 const selectedTemplate = () => document.getElementById('template-select')?.value || '';
 const templateNames = () => app.templates.map((t) => t.site);
+
+/** The picked template's description goes under the picker, e.g. what doesn't work on a Helix 6 demo yet. */
+function showTemplateDescription() {
+  const desc = document.getElementById('template-desc');
+  if (!desc) return;
+  const site = selectedTemplate();
+  desc.textContent = app.templates.find((t) => t.site === site)?.description || '';
+  desc.hidden = !desc.textContent;
+}
 
 async function ensureWorkerReady() {
   const response = await fetch(`${CLONEIT_WORKER_URL}whoami`, { method: 'POST', headers: authHeaders() });
@@ -64,6 +81,10 @@ async function ensureWorkerReady() {
   }
   app.userEmail = data.email || '';
   app.standaloneAvailable = !!data.standalone;
+  // partners (people outside Adobe CloneIt lets in) need no GitHub account
+  app.external = data.audience === 'external';
+  const ghInput = document.getElementById('github-user-input');
+  if (app.external && ghInput) ghInput.placeholder = UI.ghPlaceholderPartner;
 }
 
 function wait(ms) {
@@ -80,6 +101,7 @@ const app = {
   imsToken: '',
   userEmail: '',
   standaloneAvailable: false,
+  external: false,
   templates: [],
 };
 
@@ -200,18 +222,23 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
     codeSynced = true,
     publish = null,
     copyFailed = [],
+    copyStopped = false,
     permissions = null,
+    hlx6 = false,
+    overlaySkipped = false,
   } = options;
   const baselineSite = baselineSiteOpt || '—';
+  const contentLabel = hlx6 ? 'Content (source bus)' : 'DA content';
   const {
     copied: queryIndexCopied = false,
     verified: queryIndexVerified = false,
     skippedNoBaseline = false,
     error: queryIndexError = null,
+    buildError: indexBuildError = null,
   } = queryIndex;
 
   const plainLines = [];
-  plainLines.push(`DA content: ${ORG}/${baselineSite}/ → ${ORG}/${siteName}/`);
+  plainLines.push(`${contentLabel}: ${ORG}/${baselineSite}/ → ${ORG}/${siteName}/`);
   if (daConfigCopied) plainLines.push('DA config copied');
   plainLines.push('AEM site config created');
 
@@ -223,6 +250,9 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
   } else if (queryIndexError) {
     queryLine = `<li class="result-summary-warn">Query index (<code>query.yaml</code>): <strong>not copied</strong> — ${escapeHtml(queryIndexError)}</li>`;
     plainLines.push(`Query index (query.yaml): not copied — ${queryIndexError}`);
+  } else if (queryIndexCopied && indexBuildError) {
+    queryLine = `<li class="result-summary-warn">Query index (<code>query.yaml</code>): copied, but <strong>the index wasn't built</strong> — ${escapeHtml(indexBuildError)}</li>`;
+    plainLines.push(`Query index (query.yaml): copied, but the index wasn't built — ${indexBuildError}`);
   } else if (queryIndexCopied && queryIndexVerified) {
     queryLine = `<li>Query index (<code>query.yaml</code>): copied and <strong>verified</strong></li>`;
     plainLines.push('Query index (query.yaml): copied and verified');
@@ -236,17 +266,30 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
 
   const extra = [];
   if (copyFailed.length) {
-    extra.push([`<strong>${copyFailed.length} file${copyFailed.length === 1 ? '' : 's'} couldn't be copied</strong>: ${copyFailed.map((f) => `<code>${escapeHtml(f)}</code>`).join(', ')}`, `Not copied: ${copyFailed.join(', ')}`]);
+    const why = copyStopped ? ' (the Helix 6 API kept refusing requests, so the copy stopped and the demo is incomplete)' : '';
+    extra.push([`<strong>${copyFailed.length} file${copyFailed.length === 1 ? '' : 's'} couldn't be copied</strong>${why}: ${copyFailed.map((f) => `<code>${escapeHtml(f)}</code>`).join(', ')}`, `Not copied${why}: ${copyFailed.join(', ')}`]);
   }
   extra.push([`Own repository <code>${ORG}/${escapeHtml(siteName)}</code>, added to AEM Code Sync`, `Own repository ${ORG}/${siteName}, added to AEM Code Sync`]);
   if (!codeSynced) extra.push(['<strong>Code sync still running</strong>: the site may show unstyled for a minute', 'Code sync still running']);
+  if (overlaySkipped) {
+    extra.push(['<strong>Pages generated by the template\'s content overlay</strong> (e.g. <code>json2html</code> event pages) were not copied', 'Pages generated by the template\'s content overlay were not copied']);
+  }
   if (publish?.error) {
     extra.push([`<strong>Automatic preview/publish failed</strong> (${escapeHtml(publish.error)}): use Bulk Preview/Publish below`, `Automatic preview/publish failed: ${publish.error}`]);
   } else if (publish) {
     const failed = publish.failed?.length ? `, ${publish.failed.length} not published (see below)` : '';
     extra.push([`Previewed and published ${publish.published} pages and assets${escapeHtml(failed)}`, `Published ${publish.published}${failed}`]);
   }
-  if (permissions?.error) {
+  if (hlx6 && permissions) {
+    // Helix 6: the site config's roles decide who can edit, not the DA permissions sheet. The requester is
+    // admin of the new site through its config, even when joining the template's team roles failed
+    const joined = permissions.joined || [];
+    const team = joined.length ? `, and added to <code>${escapeHtml(baselineSite)}</code> roles <code>${joined.map(escapeHtml).join('</code>, <code>')}</code>` : '';
+    extra.push([`You can edit the demo's content and config (admin role on the new site${team})`, `Edit access: admin role on the new site${joined.length ? `; added to ${baselineSite} roles ${joined.join(', ')}` : ''}`]);
+    if (permissions.error) {
+      extra.push([`<strong>Not added to the <code>${escapeHtml(baselineSite)}</code> team roles</strong> (${escapeHtml(permissions.error)}): ask an scdemos admin`, `Not added to the ${baselineSite} team roles: ${permissions.error}`]);
+    }
+  } else if (permissions?.error) {
     extra.push([`<strong>Edit access not added</strong> (${escapeHtml(permissions.error)}): ask an scdemos admin for write on <code>/${escapeHtml(siteName)}/CONFIG</code> and <code>/${escapeHtml(siteName)}/**</code>`, `Edit access not added: ${permissions.error}`]);
   } else if (permissions) {
     const shared = (permissions.joined || []).length ? `, and added to <code>${permissions.joined.map(escapeHtml).join('</code>, <code>')}</code>` : '';
@@ -258,7 +301,7 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
   const adminLine = '';
 
   const html = `
-    <li>DA content: <code>${ORG}/${escapeHtml(baselineSite)}/</code> → <code>${ORG}/${siteName}/</code></li>
+    <li>${contentLabel}: <code>${ORG}/${escapeHtml(baselineSite)}/</code> → <code>${ORG}/${siteName}/</code></li>
     ${daConfigCopied ? '<li>DA config copied</li>' : ''}
     <li>AEM site config created</li>
     ${adminLine}
@@ -493,6 +536,8 @@ function cloneError(code, siteName, githubUser, details = {}) {
     no_content: `No content could be copied from ${ORG}/${selectedTemplate()}.`,
     unknown_template: `"${selectedTemplate()}" can't be cloned anymore. Refresh CloneIt and pick a template again.`,
     standalone_not_configured: 'Demo creation isn\'t enabled yet: an admin has to set GITHUB_PROVISION_TOKEN on the worker.',
+    rate_limited: `AEM kept refusing requests, so the demo stopped. Run CloneIt again with the name "${siteName}" in a few minutes to finish it.`,
+    template_config_read_failed: `Couldn't read the settings of ${ORG}/${selectedTemplate()}. Try again in a minute.`,
   };
   if (/^github_user_not_in/.test(code)) {
     return Object.assign(new Error(`GitHub user "${githubUser}" isn't in the demo's GitHub group yet. Sign up with the Access App first.`), { signUp: true });
@@ -570,7 +615,10 @@ async function startClone(siteName, githubUser, customerSite) {
     // the requester's own failed clone of this name goes on with the template it was started from
     if (e.message === 'template_differs_from_failed_run' && e.data?.template) {
       const select = document.getElementById('template-select');
-      if ([...select.options].some((o) => o.value === e.data.template)) select.value = e.data.template;
+      if ([...select.options].some((o) => o.value === e.data.template)) {
+        select.value = e.data.template;
+        showTemplateDescription();
+      }
       return startCloneWith(siteName, githubUser, customerSite, e.data.template);
     }
     const job = e.data?.job;
@@ -610,9 +658,14 @@ async function cloneSite(siteName, opts = {}) {
       publish: r.publish,
       customerSite: r.customerSite || customerSite,
       copyFailed: r.copyFailed || [],
+      copyStopped: !!r.copyStopped,
       permissions: r.permissions,
+      hlx6: job.platform === 'hlx6',
+      overlaySkipped: !!r.overlaySkipped,
     });
-    showToast(`Site ${siteName} created successfully!`, 'success');
+    // the page has no warning toast: a stopped copy gets the plain one
+    if (r.copyStopped) showToast(`Site ${siteName} was created, but some files weren't copied (see below).`, 'info');
+    else showToast(`Site ${siteName} created successfully!`, 'success');
   } catch (error) {
     console.error('Clone failed:', error);
     showResult(false, siteName, error.message, { signUp: !!error.signUp });
@@ -634,6 +687,16 @@ function getGithubUser() {
   return (document.getElementById('github-user-input')?.value || '').trim();
 }
 
+/** The signed-in person can't use CloneIt: say why where the form was, and leave it out (not a passing toast). */
+function showBlocked(message) {
+  const note = document.getElementById('blocked-note');
+  const form = document.querySelector('#config-card .card-content');
+  if (!note) { showToast(message, 'error'); return; }
+  note.textContent = message;
+  note.hidden = false;
+  if (form) form.hidden = true;
+}
+
 /** Without the worker's GitHub token, demos can't be created: say so instead of failing later. */
 function applyAvailability() {
   const note = document.getElementById('unavailable-note');
@@ -644,8 +707,9 @@ function updateCloneButtonState() {
   const cloneBtn = document.getElementById('clone-btn');
   const siteInput = document.getElementById('site-name-input');
   const { value } = validateSiteName(siteInput?.value || '', templateNames());
-  // the requester's GitHub username is required: they become admin of the new repo
-  const ghOk = GH_USER_RE.test(getGithubUser());
+  // Adobe people need their GitHub username (they become admin of the new repo); for partners it's optional
+  const gh = getGithubUser();
+  const ghOk = GH_USER_RE.test(gh) || (app.external && !gh);
   const urlOk = getCustomerSite() !== null;
   if (cloneBtn) {
     cloneBtn.disabled = !app.workerReady || !app.sdkReady || !app.standaloneAvailable || !value || !ghOk || !urlOk;
@@ -688,11 +752,13 @@ function setupEventListeners() {
         return;
       }
       const gh = getGithubUser();
-      if (!GH_USER_RE.test(gh)) {
-        showToast('Enter your GitHub username: you become admin of the new repo.', 'error');
+      if (!GH_USER_RE.test(gh) && !(app.external && !gh)) {
+        showToast(app.external ? 'That isn\'t a valid GitHub username. Leave it empty to clone without one.' : 'Enter your GitHub username: you become admin of the new repo.', 'error');
         return;
       }
-      try { localStorage.setItem(GH_USER_KEY, gh); } catch { /* storage unavailable */ }
+      if (gh) {
+        try { localStorage.setItem(GH_USER_KEY, gh); } catch { /* storage unavailable */ }
+      }
       cloneSite(value, { githubUser: gh, customerSite });
     });
   }
@@ -760,6 +826,7 @@ function setupEventListeners() {
   if (bulkBtn) bulkBtn.addEventListener('click', handleBulkAction);
 
   document.getElementById('github-user-input')?.addEventListener('input', updateCloneButtonState);
+  document.getElementById('template-select')?.addEventListener('change', showTemplateDescription);
 
   // the site name is suggested from the customer site until the SC edits it; clearing it resumes the suggestion
   const customerInput = document.getElementById('customer-site-input');
@@ -829,15 +896,18 @@ async function init() {
   } catch (error) {
     console.error('Init failed:', error);
     if (error.message === 'templates_not_configured') showToast(UI.toastNoTemplates, 'error');
-    else showToast(/sign_in|token|user_not_allowed/.test(error.message)
-      ? 'Sign in to da.live with your Adobe account and open CloneIt from DA.'
+    else if (error.message === 'user_not_allowed') showBlocked(UI.toastNotAllowed);
+    else if (error.message === 'email_not_verified') showBlocked(UI.toastNotVerified);
+    else if (String(error.message).startsWith('partners_read_failed')) showBlocked(UI.toastPartnersDown);
+    else showToast(/sign_in|token/.test(error.message)
+      ? UI.toastSignIn
       : 'CloneIt worker unavailable. Check ALLOWED_ORIGINS and deployment.', 'error');
   }
   if (!app.sdkReady) showToast(UI.toastSdkFailed, 'error');
   applyAvailability();
   updateCloneButtonState();
   if (app.workerReady && app.sdkReady && app.standaloneAvailable) {
-    showToast(UI.toastReady, 'success');
+    showToast(app.external ? UI.toastReadyPartner : UI.toastReady, 'success');
   }
 }
 

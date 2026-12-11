@@ -6,7 +6,8 @@
 // never from the request body. Only emails on ALLOWED_EMAIL_DOMAINS (adobe.com) may call; they get:
 //   1. GitHub: added to the scdemos team (GITHUB_TEAM), so CloneIt can create demo repos for them
 //   2. Admin Console (User Management API): user created in the CAS Hub org and added to
-//      ADMIN_GROUP (da-demosite-authors), which has write on /demo in the DA permissions sheet
+//      ADMIN_GROUP (da-demosite-authors), which has read on /demo in the DA permissions sheet (write is
+//      for da-demosite-admins; everyone else works in their own demo, made with CloneIt)
 // Anyone else gets 403 user_not_allowed. Other apps can call it the same way (see README): Origin is only a
 // browser check, the IMS token is what authenticates.
 

@@ -4,10 +4,10 @@
 // after a failure: copies, config writes and bulk jobs are safe to repeat.
 // Phases: repo → config → list → copy → codesync → publish → permissions → registry → done. Code sync starts
 // with the config and runs while the content is copied; files are listed and copied several at a time.
-// It talks to AEM only through deps.platform (platform.js), never with URLs, so it doesn't change when a
-// site moves to Helix 6.
+// It talks to AEM only through deps.platform (platform.js, the template's platform), never with URLs.
 
 import { updateRegistry } from './registry.js';
+import { platformOf } from './platform.js';
 
 const LIST_PER_SLICE = 40; // DA folder listings per slice
 const COPY_PER_SLICE = 48; // files per slice (up to 3 calls each)
@@ -16,6 +16,7 @@ const BULK_CHUNK = 400; // paths per bulk preview/publish job
 const BULK_POLLS = 180; // job polls, 2s apart
 const CODE_SYNC_TRIES = 40; // code checks, 3s apart
 const RECENT = 60; // progress lines kept for the status (more than a copy slice)
+const RATE_LIMIT_WAIT = 3 * 60 * 1000; // waiting for AEM without getting anywhere: the copy stops, other phases fail
 // the template's working folders, never copied; a template's sheet row can skip more (its skip column)
 export const ALWAYS_SKIPPED = ['drafts', 'demo-docs'];
 
@@ -28,6 +29,14 @@ const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED_NAMES = ['admin', 'api', 'config', 'main', 'live', 'preview', 'status', 'job', 'demo-registry'];
 
 const codeError = (code, status = 400, extra = {}) => Object.assign(new Error(code), { code, status, ...extra });
+/** How long to wait after an error with retryAfter: what AEM asked for, or 5s, 15s, then 30s when it failed for now. */
+function waitFor(e, waited = 0) {
+  if (!e.transient) return e.retryAfter;
+  if (waited < 5000) return 5000;
+  return waited < 20000 ? 15000 : 30000;
+}
+// whether waiting once more would take the job past the time it waits for AEM in a row
+const waitedOut = (job, e) => (job.waited || 0) + waitFor(e, job.waited) > RATE_LIMIT_WAIT;
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Runs fn on every item, at most `limit` at a time; results in item order. */
@@ -84,6 +93,8 @@ export async function checkNameFree(site, { platform, allowContent = false }) {
     check('content', platform.listContent(site, '')),
   ]);
   if (config && config.code?.repo !== site) throw codeError('site_exists', 409);
+  // a Helix 6 demo's config is never taken over by a clone into DA
+  if (config && platformOf(config) === 'hlx6' && platform.name !== 'hlx6') throw codeError('site_exists', 409);
   if (items.length && !allowContent) throw codeError('da_folder_exists', 409);
 }
 
@@ -97,12 +108,15 @@ function rewriteBaselineRefs(value, { org, template, site }) {
 }
 
 /**
- * Site config for the new site: content from its DA folder, code from its own repo. Roles: the requester
- * as admin, *@adobe.com author/publish, plus the template's technical accounts so automation keeps working.
+ * Site config for the new site: content from its own folder, code from its own repo. Roles: the requester
+ * as admin, plus the template's technical accounts so automation keeps working. Nobody else may preview or
+ * publish it until the requester shares it with them as an editor (share.js adds them to author and publish).
+ * Helix 6 (its roles decide who edits): the template's admins are admins too, and it gets the template's editor config.
  */
 export function buildNewSiteConfig(baselineConfig, {
   org, template, site, email, contentSource, now = new Date(),
 }) {
+  const hlx6 = platformOf(baselineConfig) === 'hlx6';
   const ts = now.toISOString();
   const config = {
     version: baselineConfig.version ?? 1,
@@ -138,13 +152,26 @@ export function buildNewSiteConfig(baselineConfig, {
     delete pub.xwalk;
     config.public = pub;
   }
-  const role = { admin: [email].filter(Boolean), author: ['*@adobe.com'], publish: ['*@adobe.com'] };
-  Object.entries(baselineConfig.access?.admin?.role || {}).forEach(([name, members]) => {
+  const baseRoles = baselineConfig.access?.admin?.role || {};
+  const role = hlx6
+    ? { admin: [...new Set([email, ...(baseRoles.admin || [])].filter(Boolean))] }
+    : { admin: [email].filter(Boolean) };
+  Object.entries(baseRoles).forEach(([name, members]) => {
     (members || []).filter((m) => /@techacct\.adobe\.com$/i.test(m)).forEach((m) => {
       role[name] = [...new Set([...(role[name] || []), m])];
     });
   });
   if (role.admin.length) config.access = { admin: { role } };
+  if (hlx6 && baselineConfig.editor?.da) {
+    // apps that take the site as query parameters (?org=scdemos&site=<template>) open the new site too
+    const editor = JSON.stringify(baselineConfig.editor.da)
+      .replace(new RegExp(`([?&]org=${esc(org)}&site=)${esc(template)}(?=[&#"]|$)`, 'g'), `$1${site}`);
+    config.editor = {
+      da: JSON.parse(rewriteDaConfig(editor, {
+        org, template, site, email,
+      })),
+    };
+  }
   return config;
 }
 
@@ -161,12 +188,16 @@ export function rewriteDaConfig(configJson, {
   let cfg;
   try { cfg = JSON.parse(rewritten); } catch { return rewritten; }
   const sheet = cfg['publish-workflow-config'];
+  const approvers = email ? [{
+    pattern: '/*', approvers: email, cc: '', notifyonreject: 'true',
+  }] : [];
   if (sheet && Array.isArray(sheet.data)) {
-    sheet.data = email ? [{
-      pattern: '/*', approvers: email, cc: '', notifyonreject: 'true',
-    }] : [];
+    sheet.data = approvers;
     sheet.total = sheet.data.length;
     sheet.limit = sheet.data.length;
+  } else if (Array.isArray(sheet)) {
+    // a site config's editor.da keeps each sheet as its rows
+    cfg['publish-workflow-config'] = approvers;
   }
   return JSON.stringify(cfg);
 }
@@ -215,12 +246,18 @@ export function redirectSources(text) {
 
 export function newJob({
   site, githubUser, customerSite = '', email, preview = true, publish = preview, template, skip = [],
+  platform = 'helix5', templateRepo = '', external = false,
 }, now = Date.now()) {
   return {
     site,
     template,
     skip,
+    // the template's platform, and the repo the demo is made from when the template runs another one's code
+    platform,
+    templateRepo,
     githubUser,
+    // a requester outside Adobe (audience.js): no team check, no access to the template
+    external: !!external,
     customerSite,
     email,
     preview,
@@ -257,7 +294,7 @@ export function publicView(job) {
   };
   // a delete names whose demo it was (they may follow it too); a clone, what it was made from
   if (job.action === 'delete') view.demoRequester = job.demoRequester || '';
-  else Object.assign(view, { template: job.template, skip: job.skip || [], customerSite: job.customerSite, ...pubOptions(job) });
+  else Object.assign(view, { template: job.template, skip: job.skip || [], platform: job.platform, templateRepo: job.templateRepo, customerSite: job.customerSite, ...pubOptions(job) });
   if (job.status === 'done') view.result = job.result;
   if (job.status === 'failed') Object.assign(view, { error: job.error, details: job.details || {} });
   return view;
@@ -274,6 +311,11 @@ function addLine(job, line) {
   job.lines = (job.lines || 0) + 1;
 }
 
+function busy(job, ms) {
+  const line = `AEM is busy: waiting ${Math.ceil(ms / 1000)}s`;
+  progress(job, job.percent, line, job.count, line);
+}
+
 function next(job, phase) {
   job.phase = phase;
   return 0;
@@ -282,7 +324,9 @@ function next(job, phase) {
 /* ----- repo ----- */
 
 async function phaseRepo(job, deps) {
-  const args = { site: job.site, githubUser: job.githubUser, email: job.email };
+  const args = {
+    site: job.site, githubUser: job.githubUser, email: job.email, external: !!job.external,
+  };
   let repo;
   let resumed = false;
   try {
@@ -335,8 +379,8 @@ async function phaseList(job, deps) {
       if (skipPath && isSkipped(skipPath.toLowerCase(), deps.skip)) return;
       if (isFile) {
         list.files.push(rel || item.name);
-        // the page's attachments live in a hidden folder next to it
-        if (item.ext === 'html') list.queue.push({ path: bp ? `${bp}/.${item.name}` : `.${item.name}`, optional: true });
+        // the page's attachments live in a hidden folder next to it, which DA doesn't list (the Source Bus does)
+        if (item.ext === 'html' && !deps.platform.listsHiddenFolders) list.queue.push({ path: bp ? `${bp}/.${item.name}` : `.${item.name}`, optional: true });
       } else if (isFolder) {
         list.queue.push({ path: bp ? `${bp}/${item.name}` : item.name });
       }
@@ -356,7 +400,8 @@ async function phaseList(job, deps) {
 
 async function copyFile(path, deps, ctx) {
   const p = deps.platform;
-  await p.copyContent(deps.template, path, ctx.site);
+  // a platform that rewrote the links on the way says so (Helix 6 reads the file and writes it again)
+  if (await p.copyContent(deps.template, path, ctx.site)) return;
   if (!/\.(html|json)$/.test(path)) return;
   const original = await p.readContent(ctx.site, path);
   if (original == null) return;
@@ -373,26 +418,52 @@ async function phaseCopy(job, deps) {
     fromBase: deps.platform.contentBase(deps.template),
     toBase: deps.platform.contentBase(job.site),
   };
+  if (!copy.index) await keepOwnConfig(job, deps);
   const batch = copy.files.slice(copy.index, copy.index + COPY_PER_SLICE);
-  // one failing file shouldn't stop the rest of the site from being copied
+  // one failing file shouldn't stop the rest of the site from being copied; one AEM refused or failed for now
+  // (an error with retryAfter) is copied again after the wait
   const ok = await mapLimit(batch, PARALLEL, (file) => copyFile(file, deps, ctx).then(() => true, (e) => {
     deps.log?.(e.message);
-    return false;
+    return e.retryAfter != null ? e : false;
   }));
+  // the Source Bus doesn't know the site (anymore): AEM Code Sync may have replaced its config
+  if (ok.some((r) => r?.notReady)) await keepOwnConfig(job, deps);
+  const refused = (n) => ok[n]?.retryAfter != null;
+  // the refused files go right after the others, so the next slice starts with them
+  copy.files.splice(copy.index, batch.length, ...batch.filter((f, n) => !refused(n)), ...batch.filter((f, n) => refused(n)));
   batch.forEach((file, n) => {
+    if (refused(n)) return;
     const into = ok[n] ? copy.copied : copy.failed;
     if (!into.includes(file)) into.push(file);
     copy.index += 1;
     progress(job, 15 + Math.floor((copy.index / copy.files.length) * 45), file, `${copy.index} / ${copy.files.length}`, file);
   });
+  if (ok.includes(true)) delete copy.waited;
+  if (batch.some((f, n) => refused(n))) {
+    const wait = Math.max(...ok.filter((r) => r?.retryAfter != null).map((r) => waitFor(r, copy.waited)));
+    copy.waited = (copy.waited || 0) + wait;
+    if (copy.waited <= RATE_LIMIT_WAIT) {
+      busy(job, wait);
+      return wait;
+    }
+    // AEM keeps refusing: the demo is incomplete, every file not copied yet counts as failed
+    copy.failed.push(...copy.files.slice(copy.index).filter((f) => !copy.failed.includes(f)));
+    copy.index = copy.files.length;
+    job.result.copyStopped = true;
+    addLine(job, 'AEM kept refusing requests: the copy stopped');
+  }
   if (copy.index < copy.files.length) return 0;
   if (!copy.copied.length) throw codeError('no_content', 502, { final: true });
   job.result.copyFailed = copy.failed;
   const paths = daPathsToApiPaths(copy.copied);
   // the redirects sheet's sources too: AEM applies a redirect on preview only once its source was previewed
   if (copy.copied.includes('redirects.json')) {
-    const sources = redirectSources(await deps.platform.readContent(job.site, 'redirects.json').catch(() => null));
-    paths.push(...sources.filter((p) => !paths.includes(p)));
+    const sources = redirectSources(await deps.platform.readContent(job.site, 'redirects.json').catch(() => null))
+      .filter((p) => !paths.includes(p));
+    paths.push(...sources);
+    // Helix 6 previews a source without a page as 404, though the redirect works: not a failure there. Helix 5
+    // previews it as 200 once its redirect is in place, so a 404 there is one
+    if (deps.platform.name === 'hlx6') job.redirectSources = sources;
   }
   job.result.contentPaths = paths;
   delete job.copy;
@@ -401,6 +472,30 @@ async function phaseCopy(job, deps) {
 }
 
 /* ----- config: DA config, AEM site config, query index ----- */
+
+/** Creates (or replaces) the new site's config from the template's; true when it has the template's editor config. */
+async function saveSiteConfig(job, deps) {
+  const { org, template, platform: p } = deps;
+  const base = await p.siteConfig(template);
+  if (!base) throw codeError('template_config_missing', 502, { final: true });
+  const config = buildNewSiteConfig(base, {
+    org, template, site: job.site, email: job.email, contentSource: p.contentSource(job.site), now: new Date(deps.now()),
+  });
+  await p.saveSiteConfig(job.site, config);
+  // Helix 6: the clone gets the template's stored files, not the pages its content overlay makes (json2html)
+  if (platformOf(base) === 'hlx6' && base.content?.overlay) job.result.overlaySkipped = true;
+  return !!config.editor;
+}
+
+/**
+ * Helix 6: AEM Code Sync gives a new repo a default site config (content in DA), sometimes after the clone wrote
+ * its own. Then the clone's goes back, before more is written to or previewed from the wrong place.
+ */
+async function keepOwnConfig(job, deps) {
+  const p = deps.platform;
+  if (p.name !== 'hlx6') return;
+  if (platformOf(await p.siteConfig(job.site).catch(() => null)) !== 'hlx6') await saveSiteConfig(job, deps);
+}
 
 async function phaseConfig(job, deps) {
   const { org, template, platform: p } = deps;
@@ -418,11 +513,8 @@ async function phaseConfig(job, deps) {
   }
 
   progress(job, 11, 'Creating the site config');
-  const base = await p.siteConfig(template);
-  if (!base) throw codeError('template_config_missing', 502, { final: true });
-  await p.saveSiteConfig(site, buildNewSiteConfig(base, {
-    ...ctx, contentSource: p.contentSource(site), now: new Date(deps.now()),
-  }));
+  // a Helix 6 site has the editor's config in its site config
+  if (await saveSiteConfig(job, deps)) job.result.daConfigCopied = true;
 
   progress(job, 12, 'Copying the query index config');
   const queryIndex = {
@@ -468,6 +560,7 @@ async function phaseCodeSync(job, deps) {
     progress(job, 62, `Waiting for AEM Code Sync (${job.codesync.tries * 3}s)`);
     return 3000;
   }
+  await keepOwnConfig(job, deps);
   job.result.codeSynced = ready;
   delete job.codesync;
   const { preview, publish } = pubOptions(job);
@@ -562,8 +655,9 @@ async function phasePublish(job, deps) {
         return 2000;
       }
       const { resources } = d;
+      const redirectOnly = (x) => x.status === 404 && job.redirectSources?.includes(x.path);
       pub.preview.ok.push(...resources.filter((x) => x.status === 200).map((x) => x.path));
-      pub.preview.failed.push(...resources.filter((x) => x.status !== 200).map((x) => ({ path: x.path, status: x.status })));
+      pub.preview.failed.push(...resources.filter((x) => x.status !== 200 && !redirectOnly(x)).map((x) => ({ path: x.path, status: x.status })));
       pub.job = null;
       pub.chunk += 1;
       if (pub.chunk * BULK_CHUNK >= pub.paths.length) {
@@ -574,6 +668,8 @@ async function phasePublish(job, deps) {
       }
     }
   } catch (e) {
+    // AEM refuses requests for now: the job comes back after the wait (advance), until it waited long enough
+    if (e.retryAfter != null && !waitedOut(job, e)) throw e;
     // automatic publish is best effort: the result says so and the manual Bulk app is the fallback
     deps.log?.(e.message);
     job.result.publish = { error: e.message };
@@ -592,6 +688,10 @@ async function phasePublish(job, deps) {
     ...(pub.andPublish === false ? { publishSkipped: true } : {}),
   };
   delete job.pub;
+  // on Helix 6 a bulk publish updates only the sitemap: the query indexes are built once everything is live
+  if (p.buildIndex && job.result.publish.published && job.result.queryIndex?.copied) {
+    await p.buildIndex(job.site).catch((e) => { job.result.queryIndex.buildError = e.message; });
+  }
   progress(job, 99, 'Giving you edit access in DA');
   return next(job, 'permissions');
 }
@@ -600,7 +700,7 @@ async function phasePublish(job, deps) {
 
 async function phasePermissions(job, deps) {
   try {
-    job.result.permissions = await deps.grantPermissions({ site: job.site, email: job.email });
+    job.result.permissions = await deps.grantPermissions({ site: job.site, email: job.email, external: !!job.external });
   } catch (e) {
     job.result.permissions = { error: e.message };
   }
@@ -661,9 +761,28 @@ export async function advance(job, deps) {
   if (job.status !== 'running') return null;
   const run = PHASES[job.phase];
   if (!run) throw codeError(`unknown_phase_${job.phase}`, 500, { final: true });
-  const delay = await run(job, deps);
+  let delay;
+  try {
+    delay = await run(job, deps);
+    delete job.waited;
+  } catch (e) {
+    delay = retryLater(job, e);
+  }
   job.updatedAt = new Date(deps.now()).toISOString();
   return job.status === 'running' ? delay : null;
+}
+
+/**
+ * AEM refuses requests (rate limit) or fails for now (an error with retryAfter): the slice of a clone or delete
+ * ends and runs again after the wait this returns, for a few minutes at most. Any other error is thrown again.
+ */
+export function retryLater(job, e) {
+  if (e.retryAfter == null) throw e;
+  if (waitedOut(job, e)) throw codeError('rate_limited', 503, { final: true });
+  const delay = waitFor(e, job.waited);
+  job.waited = (job.waited || 0) + delay;
+  busy(job, delay);
+  return delay;
 }
 
 /**
