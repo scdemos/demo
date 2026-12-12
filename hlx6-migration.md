@@ -327,8 +327,8 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   without [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526): keep unnamed uploads and add the `media_` images of
   previewed pages. A review comment on [adobe/helix-api-service#522](https://github.com/adobe/helix-api-service/pull/522) (Dec 10) asks to also log
   images added to source documents; the reply proposes an `ingest` with the original URL when a save pulls
-  in an outside image, as its own PR after both (no answer yet). Even with
-  [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526) merged, editor uploads come back as `media_<hash>` once their
+  in an outside image, as its own PR after both (no answer yet). Even after a merge of
+  [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526) (open), editor uploads come back as `media_<hash>` once their
   page is previewed again, and images saved from a URL (AEM Assets selector, copied `media_` URLs) lose the
   original URL, because nothing logs at save. [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526) only logs pages
   previewed after it's deployed, and bulk preview skips unchanged pages unless `forceUpdate: true` (read
