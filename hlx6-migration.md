@@ -1,3 +1,5 @@
+> retired on dec 12, 2026. the hlx6 backlog is the github project https://github.com/orgs/scdemos/projects/1 ('scdemos/demo on hlx6'): one issue per item in scdemos/demo, label hlx6. this file isn't updated anymore and shows the state on dec 12.
+
 # scdemos/demo -> Helix 6 Migration
 
 ## Overview
