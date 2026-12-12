@@ -315,23 +315,25 @@ Things Helix 6 doesn't support yet, or supports differently. We can't fix these 
   429 with `retry-after: 60`, but no `x-ratelimit-*`, and count in the bucket at the POP da-admin reaches.
   Tested Dec 8.
 
-- [ ] **Medialog**: nothing writes the medialog for Helix 6 sites. [adobe/helix-api-service#177](https://github.com/adobe/helix-api-service/issues/177)
-  ported the endpoint, but no source write, `/media` upload or preview logs an entry. The media library's
-  Images view stays empty because of it. Two open PRs add the logging:
-  [adobe/helix-api-service#522](https://github.com/adobe/helix-api-service/pull/522) (media uploads,
-  previews and unpreviews) and [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526)
-  (the images of Helix 6 previews and the path of uploads). tripodsan's "changes requested" on
-  [#522](https://github.com/adobe/helix-api-service/pull/522) from Oct 30 (a hold for a proper review) is still its review
-  decision. Amol Anand approved it on Dec 11, after the fixes for his review (`6d8ebc4`, `f25c1b7`).
-  Dominique Pfister started reviewing it on Dec 11. Tobias Bocanegra asked on Dec 11 why a remove-job test expects
-  one media log entry for three paths ([comment](https://github.com/adobe/helix-api-service/pull/522#discussion_r4889039890)); not answered yet.
-  [#526](https://github.com/adobe/helix-api-service/pull/526) builds on it. Raphael Wegmueller asked on Dec 10 to also log images
-  added to source documents; the reply proposes an `ingest` with the original URL when a save pulls in an
-  outside image, as its own PR after both (no answer yet). Even with both merged, editor uploads
-  come back as `media_<hash>` once their page is previewed again, and images saved from a URL (AEM Assets
-  selector, copied `media_` URLs) lose the original URL, because nothing logs at save. After deployment,
-  existing images only show up after every page is previewed again with `forceUpdate: true`, since bulk
-  preview skips unchanged pages (read from code).
+- [ ] **Medialog**: [adobe/helix-api-service#522](https://github.com/adobe/helix-api-service/pull/522) merged Dec 12 (Tobias
+  Bocanegra) and is live in helix-api-service 1.96.0: `/media` uploads, previews of image files and unpreviews
+  write the medialog on Helix 6 sites. Page previews still log nothing. Live results per case:
+  [scdemos/demo#172 comment](https://github.com/scdemos/demo/issues/172#issuecomment-7660529584).
+  [adobe/helix-api-service#177](https://github.com/adobe/helix-api-service/issues/177) ported the endpoint.
+  [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526) (open, no review yet) logs the images of
+  Helix 6 page previews and the upload path as the name of an upload; until it's merged, editor uploads are
+  logged without a name or a page. The media library ([adobe/da-nx#944](https://github.com/adobe/da-nx/pull/944)) drops entries with
+  neither and only links a page to images already in its index, so neither shows. da-nx can fix both
+  without [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526): keep unnamed uploads and add the `media_` images of
+  previewed pages. A review comment on [adobe/helix-api-service#522](https://github.com/adobe/helix-api-service/pull/522) (Dec 10) asks to also log
+  images added to source documents; the reply proposes an `ingest` with the original URL when a save pulls
+  in an outside image, as its own PR after both (no answer yet). Even with
+  [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526) merged, editor uploads come back as `media_<hash>` once their
+  page is previewed again, and images saved from a URL (AEM Assets selector, copied `media_` URLs) lose the
+  original URL, because nothing logs at save. [adobe/helix-api-service#526](https://github.com/adobe/helix-api-service/pull/526) only logs pages
+  previewed after it's deployed, and bulk preview skips unchanged pages unless `forceUpdate: true` (read
+  from code); the media library's full build reads every previewed page, so the da-nx fix also covers
+  older images.
 
 - [ ] **MSM inheritance**: demo is the MSM base for `demo-ca` (the org's `msm` sheet; `demo-us`,
   `demo-wealth` and `demo-advisor` are gone). The da-msm worker reads pages only from legacy DA, and
