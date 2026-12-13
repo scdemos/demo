@@ -1359,3 +1359,24 @@
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   }
 }
+
+/* Variants `clamp-2`, `clamp-3`, `clamp-4`: descriptions stop after that many lines, so one
+   long text doesn't stretch every card in the row (titles, eyebrows and links stay whole) */
+.cards.clamp-2 {
+  --cards-clamp: 2;
+}
+
+.cards.clamp-3 {
+  --cards-clamp: 3;
+}
+
+.cards.clamp-4 {
+  --cards-clamp: 4;
+}
+
+.cards:is(.clamp-2, .clamp-3, .clamp-4) .cards-card-body > p:not(.cards-card-eyebrow, .cards-card-tag, .cards-card-title, .button-container, :has(picture), :last-child:has(a)) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--cards-clamp);
+}
