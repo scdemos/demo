@@ -21,7 +21,10 @@ import {
 import {
   initMartech, martechEager, martechLazy, updateUserConsent,
 } from '../plugins/martech/src/index.js';
-import { getMarket, getStoredConsent, isGatedPage } from './shared.js';
+import {
+  fetchFragment, getMarket, getStoredConsent, groupButtons, isGatedPage, loadPlaceholders,
+  withTimeout,
+} from './shared.js';
 import { runExperimentation, runExperimentationLazy } from './experiment-loader.js';
 import { INTEGRATIONS, martechConfigured } from './integrations.js';
 import {
@@ -678,6 +681,121 @@ export async function buildProductPage(main, page = window.location) {
   if (page === window.location && !document.title.trim()) document.title = product.name;
 }
 
+/**
+ * The 404 page's text and links come from the /fragments/404 document, so authors edit them in
+ * Experience Workspace; a market can have its own (/de/fragments/404, see fragmentPaths).
+ * 404.html holds only the decorative "404" graphic, which goes at the top of the first section.
+ * @param {Element} main
+ */
+async function loadErrorPage(main) {
+  if (window.errorCode !== '404') return;
+  applyErrorLabels(main);
+  const fetching = fetchFragment('/fragments/404').catch(() => null);
+  // the page stays hidden until this is done, so a slow fragment mustn't hold it up
+  const found = await withTimeout(fetching, 3000);
+  const content = errorContent(found);
+  if (content) {
+    placeErrorContent(main, content);
+    return;
+  }
+  // too slow: the page shows now (not waiting here), and gets its content when the fragment arrives
+  if (!found) {
+    fetching.then(async (arrived) => {
+      const late = errorContent(arrived);
+      if (!late) return;
+      // the same steps as the rest of the page: decorate, then load each section with its
+      // fragments, then tabs and modals
+      decorateMain(late);
+      placeErrorContent(main, late);
+      addBackButton(main);
+      const sections = [...main.querySelectorAll(':scope > .section')];
+      for (let i = 0; i < sections.length; i += 1) {
+        await loadSection(sections[i], loadFragments);
+      }
+      await dynamicBlocks(main);
+    }).catch(() => {});
+  }
+}
+
+/**
+ * The fragment's sections, in a detached <main>; null when there's no fragment or it's empty.
+ * @param {{ path: string, html: string } | null} found
+ * @returns {Element | null}
+ */
+function errorContent(found) {
+  if (!found) return null;
+  const content = document.createElement('main');
+  content.innerHTML = found.html;
+  if (!content.children.length || !content.textContent.trim()) return null;
+  // images of the fragment are relative to the fragment, not to the missing page
+  const base = new URL(found.path, window.location.href);
+  content.querySelectorAll('img[src^="./media_"]').forEach((img) => {
+    img.src = new URL(img.getAttribute('src'), base).href;
+  });
+  content.querySelectorAll('source[srcset^="./media_"]').forEach((source) => {
+    source.srcset = new URL(source.getAttribute('srcset'), base).href;
+  });
+  return content;
+}
+
+/** Puts the fragment's sections in the page, with the "404" graphic on top. */
+function placeErrorContent(main, content) {
+  const sections = [...content.children];
+  const art = main.querySelector('.error-code');
+  main.replaceChildren(...sections);
+  if (art) sections[0].prepend(art);
+}
+
+/**
+ * The 404 page's title and Go back label from the placeholders sheets (`page-not-found`,
+ * `go-back`), per market. Until they load, or without them, 404.html's own title and label stay.
+ * Doesn't hold up the page.
+ * @param {Element} main
+ */
+function applyErrorLabels(main) {
+  loadPlaceholders().then((labels) => {
+    const title = labels['page-not-found'];
+    if (title) {
+      document.title = title;
+      document.querySelector('meta[property="og:title"]')?.setAttribute('content', title);
+    }
+    if (labels['go-back']) {
+      main.dataset.backLabel = labels['go-back'];
+      const back = main.querySelector('.error-button-back');
+      if (back) back.textContent = labels['go-back'];
+    }
+  }).catch(() => {});
+}
+
+/**
+ * On the 404 page, a "Go back" button next to the others when the visitor came from a page of
+ * this site. Its label is the `go-back` placeholder, else the data-back-label of <main> in 404.html.
+ * @param {Element} main
+ */
+function addBackButton(main) {
+  if (!document.referrer) return;
+  const { origin, pathname } = new URL(document.referrer);
+  if (origin !== window.location.origin) return;
+  const first = main.querySelector('.button-container');
+  if (!first) return;
+  const back = document.createElement('a');
+  back.className = 'button secondary error-button-back';
+  // a fragment link would be loaded into the page in place of the button (loadFragments)
+  back.href = `${origin}${pathname}${pathname.includes('/fragments/') ? DNB_HASH : ''}`;
+  back.textContent = main.dataset.backLabel || 'Go back';
+  const p = document.createElement('p');
+  p.className = 'button-container';
+  p.append(back);
+  // in the row of the other buttons; a single button has no row yet, so one is made
+  const group = main.querySelector('.button-group');
+  if (group) {
+    group.append(p);
+  } else {
+    first.after(p);
+    groupButtons(first.parentElement);
+  }
+}
+
 async function loadEager(doc) {
   document.documentElement.lang = getMarket().lang;
   decorateTemplateAndTheme();
@@ -698,7 +816,9 @@ async function loadEager(doc) {
     // Authors edit the authored sections, so Journey Optimizer content stays out of editors.
     if (!IS_EDITOR) await applyAjoSections(main);
     await buildProductPage(main);
+    if (window.isErrorPage) await loadErrorPage(main);
     decorateMain(main);
+    if (window.isErrorPage) addBackButton(main);
     // Target offers can bring in block markup after the page was decorated
     if (personalizationEnabled && !IS_EDITOR) decorateOfferBlocks(main);
     document.body.classList.add('appear');
