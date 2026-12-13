@@ -21,7 +21,9 @@ import {
 import {
   initMartech, martechEager, martechLazy, updateUserConsent,
 } from '../plugins/martech/src/index.js';
-import { getMarket, getStoredConsent, isGatedPage } from './shared.js';
+import {
+  fetchFragment, getMarket, getStoredConsent, isGatedPage, withTimeout,
+} from './shared.js';
 import { runExperimentation, runExperimentationLazy } from './experiment-loader.js';
 import { INTEGRATIONS, martechConfigured } from './integrations.js';
 import {
@@ -678,6 +680,58 @@ export async function buildProductPage(main, page = window.location) {
   if (page === window.location && !document.title.trim()) document.title = product.name;
 }
 
+/**
+ * The 404 page's text and links come from the /fragments/404 document, so authors edit them in
+ * Experience Workspace; a market can have its own (/de/fragments/404, see fragmentPaths).
+ * 404.html keeps its own copy for when there's no fragment, it's empty, or it takes too long.
+ * The decorative "404" graphic stays in code, at the top of the first section.
+ * @param {Element} main
+ */
+async function loadErrorPage(main) {
+  if (window.errorCode !== '404') return;
+  // the page stays hidden until this is done, so a slow fragment mustn't hold it up
+  const found = await withTimeout(fetchFragment('/fragments/404').catch(() => null), 3000);
+  if (!found) return;
+  const content = document.createElement('main');
+  content.innerHTML = found.html;
+  const sections = [...content.children];
+  // an empty document keeps the 404.html copy rather than leaving the page blank
+  if (!sections.length || !content.textContent.trim()) return;
+  // images of the fragment are relative to the fragment, not to the missing page
+  const base = new URL(found.path, window.location.href);
+  content.querySelectorAll('img[src^="./media_"]').forEach((img) => {
+    img.src = new URL(img.getAttribute('src'), base).href;
+  });
+  content.querySelectorAll('source[srcset^="./media_"]').forEach((source) => {
+    source.srcset = new URL(source.getAttribute('srcset'), base).href;
+  });
+  const art = main.querySelector('.error-code');
+  main.replaceChildren(...sections);
+  if (art) sections[0].prepend(art);
+}
+
+/**
+ * On the 404 page, a "Go back" button next to the others when the visitor came from a page of
+ * this site. Its label is the data-back-label of <main> in 404.html.
+ * @param {Element} main
+ */
+function addBackButton(main) {
+  if (!document.referrer) return;
+  const { origin, pathname } = new URL(document.referrer);
+  if (origin !== window.location.origin) return;
+  const group = main.querySelector('.button-group')
+    || main.querySelector('.button-container')?.parentElement;
+  if (!group) return;
+  const back = document.createElement('a');
+  back.className = 'button secondary error-button-back';
+  back.href = `${origin}${pathname}`;
+  back.textContent = main.dataset.backLabel || 'Go back';
+  const p = document.createElement('p');
+  p.className = 'button-container';
+  p.append(back);
+  group.append(p);
+}
+
 async function loadEager(doc) {
   document.documentElement.lang = getMarket().lang;
   decorateTemplateAndTheme();
@@ -698,7 +752,9 @@ async function loadEager(doc) {
     // Authors edit the authored sections, so Journey Optimizer content stays out of editors.
     if (!IS_EDITOR) await applyAjoSections(main);
     await buildProductPage(main);
+    if (window.isErrorPage) await loadErrorPage(main);
     decorateMain(main);
+    if (window.isErrorPage) addBackButton(main);
     // Target offers can bring in block markup after the page was decorated
     if (personalizationEnabled && !IS_EDITOR) decorateOfferBlocks(main);
     document.body.classList.add('appear');

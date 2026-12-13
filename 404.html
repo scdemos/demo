@@ -8,32 +8,16 @@
     move-to-http-header="true"
   >
   <title>Page not found | Frescopa</title>
+  <script nonce="aem">
+    window.isErrorPage = true;
+    window.errorCode = '404';
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <meta name="breadcrumbs" content="off">
   <meta name="social-share" content="off">
   <meta property="og:title" content="Page not found">
   <script nonce="aem" src="/scripts/scripts.js" type="module"></script>
-  <script nonce="aem" type="module">
-    window.addEventListener('load', () => {
-      if (document.referrer) {
-        const { origin, pathname } = new URL(document.referrer);
-        if (origin === window.location.origin) {
-          const label = document.querySelector('main.error')?.dataset.backLabel || 'Go back';
-          const backBtn = document.createElement('a');
-          backBtn.classList.add('button', 'secondary', 'error-button-back');
-          backBtn.href = `${origin}${pathname}`;
-          backBtn.textContent = label;
-          const p = document.createElement('p');
-          p.className = 'button-container';
-          p.append(backBtn);
-          const group = document.querySelector('main.error .button-group')
-            || document.querySelector('main.error .button-container')?.parentElement;
-          group?.append(p);
-        }
-      }
-    });
-  </script>
   <script nonce="aem" type="module">
     import { sampleRUM } from '/scripts/aem.js';
     sampleRUM('404', { source: document.referrer });
@@ -102,6 +86,8 @@
 
 <body>
   <header></header>
+  <!-- The text and links below show until /fragments/404 is published in Experience Workspace;
+       after that they come from the fragment (see loadErrorPage in scripts/scripts.js). -->
   <main class="error" data-back-label="Go back">
     <div>
       <svg class="error-code" viewBox="0 0 120 48" aria-hidden="true" focusable="false">
