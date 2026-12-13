@@ -7,7 +7,7 @@
     content="script-src 'nonce-aem' 'strict-dynamic' 'unsafe-inline' http: https:; base-uri 'self'; object-src 'none';"
     move-to-http-header="true"
   >
-  <title>Page not found | Frescopa</title>
+  <title>Page not found</title>
   <script nonce="aem">
     window.isErrorPage = true;
     window.errorCode = '404';
@@ -86,8 +86,9 @@
 
 <body>
   <header></header>
-  <!-- The text and links below show until /fragments/404 is published in Experience Workspace;
-       after that they come from the fragment (see loadErrorPage in scripts/scripts.js). -->
+  <!-- Fallback for a site without its own 404 content: the text and links come from the
+       /fragments/404 document, the title and "Go back" from the placeholders sheet
+       (page-not-found, go-back). See loadErrorPage in scripts/scripts.js. -->
   <main class="error" data-back-label="Go back">
     <div>
       <svg class="error-code" viewBox="0 0 120 48" aria-hidden="true" focusable="false">
@@ -102,8 +103,7 @@
       </svg>
       <h1>This page took a different path.</h1>
       <p>The page you’re looking for may have moved or no longer exists. Let’s get you somewhere useful.</p>
-      <p><strong><a href="/en/us/">Go to Frescopa home</a></strong></p>
-      <p><em><a href="/en/us/support">Visit the help centre</a></em></p>
+      <p><strong><a href="/">Go to the home page</a></strong></p>
     </div>
   </main>
   <footer></footer>

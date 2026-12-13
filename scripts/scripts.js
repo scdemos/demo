@@ -22,7 +22,7 @@ import {
   initMartech, martechEager, martechLazy, updateUserConsent,
 } from '../plugins/martech/src/index.js';
 import {
-  fetchFragment, getMarket, getStoredConsent, isGatedPage, withTimeout,
+  fetchFragment, getMarket, getStoredConsent, isGatedPage, loadPlaceholders, withTimeout,
 } from './shared.js';
 import { runExperimentation, runExperimentationLazy } from './experiment-loader.js';
 import { INTEGRATIONS, martechConfigured } from './integrations.js';
@@ -689,6 +689,7 @@ export async function buildProductPage(main, page = window.location) {
  */
 async function loadErrorPage(main) {
   if (window.errorCode !== '404') return;
+  applyErrorLabels(main);
   // the page stays hidden until this is done, so a slow fragment mustn't hold it up
   const found = await withTimeout(fetchFragment('/fragments/404').catch(() => null), 3000);
   if (!found) return;
@@ -711,8 +712,29 @@ async function loadErrorPage(main) {
 }
 
 /**
+ * The 404 page's title and Go back label from the placeholders sheets (`page-not-found`,
+ * `go-back`), per market. Until they load, or without them, 404.html's own text stays.
+ * Doesn't hold up the page.
+ * @param {Element} main
+ */
+function applyErrorLabels(main) {
+  loadPlaceholders().then((labels) => {
+    const title = labels['page-not-found'];
+    if (title) {
+      document.title = title;
+      document.querySelector('meta[property="og:title"]')?.setAttribute('content', title);
+    }
+    if (labels['go-back']) {
+      main.dataset.backLabel = labels['go-back'];
+      const back = main.querySelector('.error-button-back');
+      if (back) back.textContent = labels['go-back'];
+    }
+  }).catch(() => {});
+}
+
+/**
  * On the 404 page, a "Go back" button next to the others when the visitor came from a page of
- * this site. Its label is the data-back-label of <main> in 404.html.
+ * this site. Its label is the `go-back` placeholder, else the data-back-label of <main> in 404.html.
  * @param {Element} main
  */
 function addBackButton(main) {
@@ -724,7 +746,8 @@ function addBackButton(main) {
   if (!group) return;
   const back = document.createElement('a');
   back.className = 'button secondary error-button-back';
-  back.href = `${origin}${pathname}`;
+  // a fragment link would be loaded into the page in place of the button (loadFragments)
+  back.href = `${origin}${pathname}${pathname.includes('/fragments/') ? DNB_HASH : ''}`;
   back.textContent = main.dataset.backLabel || 'Go back';
   const p = document.createElement('p');
   p.className = 'button-container';
