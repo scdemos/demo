@@ -28,15 +28,23 @@ function getAbsoluteUrl(value) {
   }
 }
 
+/* the brand comes from the site metadata sheet (`site-name`, `site-description`);
+   without a name no organization is described */
+const siteName = () => getMetadata('site-name');
+const logoUrl = () => `${window.location.origin}/icons/logo.svg`;
+
 function buildOrganizationSchema() {
-  return {
+  const name = siteName();
+  if (!name) return null;
+  const schema = {
     '@type': 'Organization',
-    name: 'Frescopa',
+    name,
     url: window.location.origin,
-    logo: `${window.location.origin}/icons/logo.svg`,
-    description: 'Frescopa brings products, services, experiences and membership together for customers in markets worldwide.',
-    sameAs: [],
+    logo: logoUrl(),
   };
+  const description = getMetadata('site-description');
+  if (description) schema.description = description;
+  return schema;
 }
 
 function buildWebPageSchema() {
@@ -83,14 +91,13 @@ function buildArticleSchema() {
   const keywords = getMetadata('keywords');
   if (keywords) schema.keywords = keywords;
 
-  schema.publisher = {
-    '@type': 'Organization',
-    name: 'Frescopa',
-    logo: {
-      '@type': 'ImageObject',
-      url: `${window.location.origin}/icons/logo.svg`,
-    },
-  };
+  if (siteName()) {
+    schema.publisher = {
+      '@type': 'Organization',
+      name: siteName(),
+      logo: { '@type': 'ImageObject', url: logoUrl() },
+    };
+  }
 
   return schema;
 }
@@ -136,11 +143,9 @@ function buildEventSchema() {
     };
   }
 
-  schema.organizer = {
-    '@type': 'Organization',
-    name: 'Frescopa',
-    url: window.location.origin,
-  };
+  if (siteName()) {
+    schema.organizer = { '@type': 'Organization', name: siteName(), url: window.location.origin };
+  }
 
   return schema;
 }

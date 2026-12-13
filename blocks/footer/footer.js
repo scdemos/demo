@@ -57,7 +57,7 @@ function linkList(list, cls, label) {
 
 /**
  * `footer-layout: legal`: logo + link row, copyright/legal paragraphs, stacked legal links.
- * Section 1: brand link (optional, its text is the wordmark) and a list of links.
+ * Section 1: brand link (optional, its text is the wordmark, else the `site-name` metadata) and a list of links.
  * Section 2: copyright and legal paragraphs (`{year}` is replaced).
  * Section 3: legal links; a list of market links becomes the market switcher and a list of
  * social profile links becomes icons.
@@ -75,7 +75,7 @@ function decorateLegal(block, sections) {
   const brand = createTag(brandLink ? 'a' : 'p', { class: 'footer-legal-brand' });
   if (brandLink) brand.setAttribute('href', authoredHref(brandLink));
   brand.append(brandLogo('footer-logo'));
-  const wordmark = brandLink?.textContent.trim();
+  const wordmark = brandLink?.textContent.trim() || getMetadata('site-name');
   if (wordmark) brand.append(createTag('span', {}, wordmark));
   row.append(brand);
   const rowList = rowSec?.querySelector('ul');

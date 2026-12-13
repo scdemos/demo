@@ -326,9 +326,10 @@ export default async function decorate(block) {
   const brandLink = brandSec?.querySelector('a');
   const brand = createTag('a', { class: 'header-brand', href: brandLink ? authoredHref(brandLink) : getMarket().root });
   if (labels.home) brand.setAttribute('aria-label', labels.home);
-  /* the mark is the content's /icons/logo.svg; the wordmark is the brand link's text */
+  /* the mark is the content's /icons/logo.svg; the wordmark is the brand link's text, else
+     the `site-name` metadata */
   brand.append(brandLogo('header-logo'));
-  const wordmark = brandLink?.textContent.trim();
+  const wordmark = brandLink?.textContent.trim() || getMetadata('site-name');
   if (wordmark) brand.append(createTag('span', labels.home ? { 'aria-hidden': 'true' } : {}, wordmark));
   if (rail) {
     /* square brand mark above the rail: authored `:rail-mark:` icon, else the logo */
