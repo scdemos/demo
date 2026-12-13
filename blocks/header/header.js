@@ -35,6 +35,10 @@ const ICON_PATHS = {
   instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.2 6.8h.01"/>',
   linkedin: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 10.5V16M8 7.8h.01M11.5 16v-5.5M11.5 13c0-1.5 1-2.6 2.4-2.6s2.1 1 2.1 2.6V16"/>',
   youtube: '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="m10 9.2 5 2.8-5 2.8Z"/>',
+  facebook: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M15.5 8H14a2.5 2.5 0 0 0-2.5 2.5v10M9 13.5h5.5"/>',
+  x: '<path d="M4.5 4h4l11 16h-4Z"/><path d="M19 4l-6.1 6.9M11.1 13.1 5 20"/>',
+  tiktok: '<path d="M14 3.5v11.25a3.75 3.75 0 1 1-3.75-3.75"/><path d="M14 3.5c.4 2.8 2.2 4.5 5 4.75"/>',
+  pinterest: '<circle cx="12" cy="12" r="8.5"/><path d="M9.8 10.2c.4-2 5.7-2.4 5.7 1 0 2.6-2.7 3.7-4 2.4M11.6 11.2 9.6 20.3"/>',
   link: '<path d="M7 17 17 7M8 7h9v9"/>',
   bag: '<path d="M5.5 8h13l-1 12.5h-11L5.5 8Z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/>',
   sparkle: '<path d="M12 3.5 13.9 9l5.6 2-5.6 2L12 18.5 10.1 13l-5.6-2 5.6-2Z"/><path d="M18.5 3v3M17 4.5h3"/>',
@@ -358,6 +362,15 @@ export default async function decorate(block) {
   const navList = createTag('ul', { class: 'header-nav-list' });
   items.forEach((item) => {
     const li = createTag('li');
+    /* an item with no sub-links (and no promo) is a plain link, not an empty dropdown */
+    if (!item.links.length && !item.promo && item.href) {
+      const link = createTag('a', { class: 'header-nav-trigger', href: item.href }, item.label);
+      if (rail) link.prepend(buildRailIcon(item.railIcon, item.label));
+      if (isActive(item)) link.setAttribute('aria-current', 'true');
+      li.append(link);
+      navList.append(li);
+      return;
+    }
     const btn = createTag('button', {
       class: 'header-nav-trigger', type: 'button', 'aria-expanded': 'false', 'aria-controls': `mega-${item.id}`,
     });
@@ -508,6 +521,10 @@ export default async function decorate(block) {
   const drawer = createTag('div', { class: 'header-drawer', id: 'header-drawer', hidden: '' });
   const drawerNav = createTag('nav', { 'aria-label': primaryLabel });
   items.forEach((item) => {
+    if (!item.links.length && !item.promo && item.href) {
+      drawerNav.append(createTag('a', { class: 'header-drawer-link', href: item.href }, item.label));
+      return;
+    }
     const details = createTag('details');
     if (isActive(item)) details.open = true;
     const summary = createTag('summary', {}, item.label);
@@ -544,7 +561,7 @@ export default async function decorate(block) {
   onScroll();
 
   /* mega menu behaviour */
-  const triggers = [...navList.querySelectorAll('.header-nav-trigger')];
+  const triggers = [...navList.querySelectorAll('button.header-nav-trigger')];
   const panelOf = (btn) => block.querySelector(`#${btn.getAttribute('aria-controls')}`);
   const closeAll = (except) => triggers.forEach((b) => {
     if (b === except) return;

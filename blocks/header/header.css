@@ -138,6 +138,7 @@ header:has(> .header) {
   font: inherit;
   font-size: var(--step-n1);
   font-weight: var(--weight-semibold);
+  text-decoration: none;
   cursor: pointer;
   transition: background-color var(--duration-1) var(--ease-out);
 }
@@ -582,7 +583,8 @@ header:has(> .header) {
   border-bottom: var(--border);
 }
 
-.header .header-drawer nav summary {
+.header .header-drawer nav summary,
+.header .header-drawer nav .header-drawer-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -594,6 +596,11 @@ header:has(> .header) {
   letter-spacing: var(--tracking-snug);
   list-style: none;
   cursor: pointer;
+}
+
+.header .header-drawer nav .header-drawer-link {
+  border-bottom: var(--border);
+  text-decoration: none;
 }
 
 .header .header-drawer nav summary::-webkit-details-marker {

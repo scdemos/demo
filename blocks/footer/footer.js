@@ -9,6 +9,10 @@ const SOCIAL = [
   ['instagram', /instagram\.com$/],
   ['linkedin', /linkedin\.com$/],
   ['youtube', /(youtube\.com|youtu\.be)$/],
+  ['facebook', /(^|\.)(facebook|fb)\.com$/],
+  ['x', /(^|\.)(x|twitter)\.com$/],
+  ['tiktok', /(^|\.)tiktok\.com$/],
+  ['pinterest', /(^|\.)pinterest\.[a-z.]+$/],
 ];
 
 const isExternal = (a) => /^https?:/.test(authoredHref(a));
@@ -123,14 +127,19 @@ export default async function decorate(block) {
   /* optional layout from page/site metadata, e.g. `footer-layout: legal` */
   const layout = getMetadata('footer-layout').trim().toLowerCase();
   if (layout) block.classList.add(`footer-layout-${layout}`);
+  /* optional alignment, e.g. `footer-align: center` */
+  const align = getMetadata('footer-align').trim().toLowerCase();
+  if (align === 'center') block.classList.add('footer-align-center');
   if (layout === 'legal') {
     block.textContent = '';
     decorateLegal(block, sections);
     return;
   }
 
-  const [introSec, colsSec, bottomSec] = sections;
-  const labels = readLabels(introSec);
+  /* sections in order: intro, link columns, bottom row (an empty section skips one);
+     a footer with a single section is just the bottom row */
+  const [introSec, colsSec, bottomSec] = sections.length === 1 ? [null, null, ...sections] : sections;
+  const labels = sections.reduce((all, sec) => ({ ...all, ...readLabels(sec) }), {});
   block.textContent = '';
   block.classList.add('surface-ink');
 
@@ -180,7 +189,9 @@ export default async function decorate(block) {
     });
     top.append(nav);
   }
-  inner.append(top);
+  /* the top area only when there is something to show besides the logo */
+  if (top.textContent.trim() || top.querySelector('img, .footer-fragment')) inner.append(top);
+  else block.classList.add('footer-no-top');
 
   /* bottom row: market, legal, copyright, social */
   const bottom = createTag('div', { class: 'footer-bottom' });
