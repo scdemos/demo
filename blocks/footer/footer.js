@@ -1,8 +1,8 @@
 import { getMetadata } from '../../scripts/aem.js';
-import { createTag } from '../../scripts/shared.js';
+import { brandLogo, createTag } from '../../scripts/shared.js';
 import { loadFragment } from '../fragment/fragment.js';
 import {
-  authoredHref, buildMarketSwitcher, fetchChrome, icon, LOGO_MARK, readLabels,
+  authoredHref, buildMarketSwitcher, fetchChrome, icon, readLabels,
 } from '../header/header.js';
 
 const SOCIAL = [
@@ -74,8 +74,9 @@ function decorateLegal(block, sections) {
   const brandLink = rowSec?.querySelector(':scope > p a, :scope > h2 a, :scope > h3 a');
   const brand = createTag(brandLink ? 'a' : 'p', { class: 'footer-legal-brand' });
   if (brandLink) brand.setAttribute('href', authoredHref(brandLink));
-  brand.innerHTML = LOGO_MARK;
-  brand.append(createTag('span', {}, brandLink?.textContent.trim() || 'Frescopa'));
+  brand.append(brandLogo('footer-logo'));
+  const wordmark = brandLink?.textContent.trim();
+  if (wordmark) brand.append(createTag('span', {}, wordmark));
   row.append(brand);
   const rowList = rowSec?.querySelector('ul');
   if (rowList) {
@@ -137,8 +138,7 @@ export default async function decorate(block) {
 
   /* brand statement + newsletter */
   const intro = createTag('div', { class: 'footer-intro' });
-  const brand = createTag('p', { class: 'footer-brand' });
-  brand.innerHTML = LOGO_MARK;
+  const brand = createTag('p', { class: 'footer-brand' }, brandLogo('footer-logo'));
   const heading = introSec?.querySelector('h1, h2, h3, h4');
   if (heading) {
     const statement = createTag('p', { class: 'footer-statement' });

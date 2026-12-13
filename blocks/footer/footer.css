@@ -38,9 +38,17 @@ footer .footer {
   color: var(--color-text-strong);
 }
 
-.footer .footer-brand svg {
+.footer .footer-logo {
+  display: block;
+  flex: none;
   width: 2.5rem;
   height: 2.5rem;
+}
+
+.footer .footer-logo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .footer .footer-statement {
@@ -269,7 +277,7 @@ footer .footer.footer-layout-legal {
   color: var(--color-text-strong);
 }
 
-.footer .footer-legal-brand svg {
+.footer .footer-legal-brand .footer-logo {
   width: 2.25rem;
   height: 2.25rem;
 }

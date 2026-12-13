@@ -141,6 +141,72 @@ export function createTag(tag, attributes = {}, content = null) {
   return el;
 }
 
+const svgRequests = new Map();
+
+/**
+ * Fetches one of the site's own SVG files (for example the logo authors keep in the content's
+ * /icons folder) and returns an inline copy, so it can take theme colours from currentColor
+ * and CSS variables. Scripts and event handlers are stripped.
+ * @param {string} path site-relative path, e.g. /icons/logo.svg
+ * @returns {Promise<SVGSVGElement|null>} null when the file is missing or not an SVG
+ */
+export async function loadInlineSvg(path) {
+  const url = new URL(path, window.location.href);
+  if (url.origin !== window.location.origin) return null;
+  if (!svgRequests.has(url.href)) {
+    svgRequests.set(url.href, fetch(url)
+      .then((resp) => (resp.ok ? resp.text() : ''))
+      .catch(() => ''));
+  }
+  const text = await svgRequests.get(url.href);
+  if (!text) return null;
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const svg = doc.documentElement;
+  if (svg.localName !== 'svg' || doc.querySelector('parsererror')) return null;
+  /* decorative artwork only: no scripts, embedded content, animation or links */
+  svg.querySelectorAll('script, foreignObject, iframe, embed, object, set, animate, animateMotion, animateTransform, discard')
+    .forEach((el) => el.remove());
+  svg.querySelectorAll('a').forEach((a) => a.replaceWith(...a.childNodes));
+  [svg, ...svg.querySelectorAll('*')].forEach((el) => {
+    [...el.attributes].forEach(({ name, value }) => {
+      const local = name.toLowerCase().replace(/^xlink:/, '');
+      /* href may only point inside the file (gradients, <use>); every handler goes */
+      const external = local === 'href' && !value.trim().startsWith('#');
+      if (local.startsWith('on') || external) el.removeAttribute(name);
+    });
+  });
+  return document.importNode(svg, true);
+}
+
+/**
+ * The brand logo from the content's /icons/logo.svg, inlined into a sized, decorative slot.
+ * The slot is returned at once (its size is reserved in CSS); it is removed when the site
+ * has no logo, so a brand without one shows just its wordmark.
+ * @param {string} className class of the slot, sized by the block's CSS
+ * @param {string} [path] another SVG to use, falling back to the logo when it is missing
+ * @returns {HTMLSpanElement}
+ */
+export function brandLogo(className, path) {
+  const slot = createTag('span', { class: className, 'aria-hidden': 'true' });
+  const logo = `${window.hlx?.codeBasePath || ''}/icons/logo.svg`;
+  (async () => {
+    const svg = (path && await loadInlineSvg(path)) || await loadInlineSvg(logo);
+    if (!svg) {
+      slot.remove();
+      return;
+    }
+    svg.setAttribute('focusable', 'false');
+    /* the slot sets the size: keep the artwork's coordinates so it scales instead of clipping */
+    const w = parseFloat(svg.getAttribute('width'));
+    const h = parseFloat(svg.getAttribute('height'));
+    if (!svg.hasAttribute('viewBox') && w > 0 && h > 0) svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.removeAttribute('width');
+    svg.removeAttribute('height');
+    slot.append(svg);
+  })();
+  return slot;
+}
+
 /**
  * Wraps a container's direct button paragraphs (p.button-container) in .button-group rows,
  * merging consecutive ones into the same row.

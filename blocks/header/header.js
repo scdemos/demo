@@ -1,5 +1,7 @@
 import { getMetadata, readBlockConfig } from '../../scripts/aem.js';
-import { createTag, fetchFragment, getMarket } from '../../scripts/shared.js';
+import {
+  brandLogo, createTag, fetchFragment, getMarket,
+} from '../../scripts/shared.js';
 
 /**
  * The header's sign-in link always goes through the auth worker (demo login),
@@ -39,8 +41,6 @@ const ICON_PATHS = {
   bag: '<path d="M5.5 8h13l-1 12.5h-11L5.5 8Z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/>',
   sparkle: '<path d="M12 3.5 13.9 9l5.6 2-5.6 2L12 18.5 10.1 13l-5.6-2 5.6-2Z"/><path d="M18.5 3v3M17 4.5h3"/>',
 };
-
-export const LOGO_MARK = '<svg class="header-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M11.5 23V9h10" stroke="var(--color-bg)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M11.5 16h7.5" stroke="var(--flame-500, #e8471c)" stroke-width="3.6" stroke-linecap="round"/></svg>';
 
 /**
  * Inline stroke icon (inherits currentColor).
@@ -326,21 +326,14 @@ export default async function decorate(block) {
   const brandLink = brandSec?.querySelector('a');
   const brand = createTag('a', { class: 'header-brand', href: brandLink ? authoredHref(brandLink) : getMarket().root });
   if (labels.home) brand.setAttribute('aria-label', labels.home);
-  brand.innerHTML = LOGO_MARK;
-  brand.append(createTag('span', labels.home ? { 'aria-hidden': 'true' } : {}, brandLink?.textContent.trim() || 'Frescopa'));
+  /* the mark is the content's /icons/logo.svg; the wordmark is the brand link's text */
+  brand.append(brandLogo('header-logo'));
+  const wordmark = brandLink?.textContent.trim();
+  if (wordmark) brand.append(createTag('span', labels.home ? { 'aria-hidden': 'true' } : {}, wordmark));
   if (rail) {
-    /* square brand mark above the rail: authored `:rail-mark:` icon, else the logo mark */
-    const tile = createTag('span', { class: 'header-rail-mark', 'aria-hidden': 'true' });
-    if (brandSec?.querySelector('.icon-rail-mark')) {
-      const img = createTag('img', {
-        src: `${window.hlx.codeBasePath}/icons/rail-mark.svg`, alt: '', width: 32, height: 32, loading: 'lazy',
-      });
-      img.addEventListener('error', () => { tile.innerHTML = LOGO_MARK; }, { once: true });
-      tile.append(img);
-    } else {
-      tile.innerHTML = LOGO_MARK;
-    }
-    brand.prepend(tile);
+    /* square brand mark above the rail: authored `:rail-mark:` icon, else the logo */
+    const railMark = brandSec?.querySelector('.icon-rail-mark') ? `${window.hlx.codeBasePath}/icons/rail-mark.svg` : undefined;
+    brand.prepend(brandLogo('header-rail-mark', railMark));
   }
 
   /* desktop mega navigation */
