@@ -431,15 +431,6 @@ describe('hlx6 platform', () => {
     await expect(p.bulkJob('acme', 'preview', 'preview/job-1')).rejects.toThrow('404');
   });
 
-  it('builds the query indexes', async () => {
-    const { p, aem } = platformOn();
-    await p.buildIndex('acme');
-    expect(aem.calls).toEqual(['api POST /scdemos/sites/acme/index/']);
-    expect(aem.jobs['job-1'].body).toEqual({ paths: ['/*'], forceAsync: true });
-    const { p: p2 } = platformOn({ override: (kind, method, path) => (path.endsWith('/index/') ? text('', 403, { 'x-error': 'no' }) : null) });
-    await expect(p2.buildIndex('acme')).rejects.toThrow('index: 403 no');
-  });
-
   it("keeps the site's content in its Source Bus and its editor config in its site config", async () => {
     const { p } = platformOn();
     expect(p.contentSource('acme')).toEqual({ type: 'sourcebus', url: 'https://api.aem.live/scdemos/sites/acme/source' });
@@ -476,13 +467,13 @@ describe('Helix 6 clone job', () => {
     const firstWrite = aem.calls.findIndex((c) => c.startsWith('api POST /scdemos/sites/acme/source/'));
     expect(configWrites(aem).some((n) => n > codeSync && n < firstWrite)).toBe(true);
 
-    // preview without .da, publish what previewed, then build the indexes
+    // preview without .da, publish what previewed: the publish updates the indexes, no index job of its own
     const preview = Object.values(aem.jobs).find((j) => j.route === 'preview');
     expect(preview.paths).not.toContain('/.da/translate.json');
     expect(preview.paths).toEqual(expect.arrayContaining(['/', '/en/', '/en/video.mp4', '/redirects.json', '/old']));
     const live = Object.values(aem.jobs).find((j) => j.route === 'live');
     expect(live.paths).toEqual(expect.arrayContaining(['/', '/en/']));
-    expect(aem.calls.indexOf('api POST /scdemos/sites/acme/index/')).toBeGreaterThan(aem.calls.indexOf('api POST /scdemos/sites/acme/live/'));
+    expect(aem.calls).not.toContain('api POST /scdemos/sites/acme/index/');
 
     // the registry row goes to DA, like every clone's
     expect(JSON.parse(aem.da['demo-registry/demos.json']).data[0]).toMatchObject({ site: 'acme', template: 'demo-hlx6' });
@@ -494,7 +485,6 @@ describe('Helix 6 clone job', () => {
       publish: { failed: [] },
     });
     expect(job.result.copyStopped).toBeUndefined();
-    expect(job.result.queryIndex.buildError).toBeUndefined();
     // the template's overlay (json2html event pages) isn't copied: the result says so
     expect(job.result.overlaySkipped).toBe(true);
     expect(aem.configs.acme.content.overlay).toBeUndefined();
@@ -529,12 +519,6 @@ describe('Helix 6 clone job', () => {
     expect(job.result.copyFailed).toEqual([]);
     expect(Object.keys(aem.store.acme)).toHaveLength(6);
     expect(aem.configs.acme.content.source.type).toBe('sourcebus');
-  });
-
-  it('says when the indexes could not be built', async () => {
-    const { job } = await clone({ override: (kind, method, path) => (path.endsWith('/index/') ? text('', 403, { 'x-error': 'down' }) : null) });
-    expect(job.status).toBe('done');
-    expect(job.result.queryIndex.buildError).toBe('index: 403 down');
   });
 
   it('waits for the Source Bus to know the new site before it writes', async () => {
