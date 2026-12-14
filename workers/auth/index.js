@@ -19,7 +19,23 @@ const HTML_HEADERS = {
 const DEFAULT_RETURN_PATH = '/auth/session';
 const SESSION_MAX_AGE = 3600;
 const SAME_ORIGIN_PATH = /^\/(?![/\\])/;
-const PREVIEW_HOST = /^[a-z0-9-]+--demo--scdemos\.aem\.page$/;
+// Sites that sign in here and get the session back: any scdemos site on aem.page/aem.live (the demo,
+// its branches and the CloneIt clones) and a local dev server. The session goes to them in the URL
+// fragment, which the browser never sends to a server.
+const SITE_HOST = /^[a-z0-9-]+--[a-z0-9-]+--scdemos\.aem\.(?:page|live)$/;
+const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
+const HANDOFF = 'demo-session';
+
+/** Whether an origin is one of the sites above (not this worker's own origin). */
+function isSite(origin) {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    return (protocol === 'https:' && SITE_HOST.test(hostname))
+      || (LOCAL_HOSTS.includes(hostname) && ['http:', 'https:'].includes(protocol));
+  } catch {
+    return false;
+  }
+}
 
 function getSafeReturnPath(value, requestUrl) {
   if (!value || !SAME_ORIGIN_PATH.test(value)) return DEFAULT_RETURN_PATH;
@@ -35,23 +51,66 @@ function getSafeReturnPath(value, requestUrl) {
   }
 }
 
+/**
+ * Where to go after signing in or out: a path here (as before), or a page on one of the sites. A site
+ * page sent as a full URL (`handoff`) gets the session in the fragment. A site page sent only as a
+ * path (an older copy of the site code, found from the Referer) comes back without it, since that
+ * code can't use it.
+ * @returns {{ target: string, handoff: boolean }} target: a path here, or an absolute URL on a site
+ */
+function getReturnTarget(value, requestUrl, referer = '') {
+  const raw = String(value || '');
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const target = new URL(raw);
+      if (target.origin === requestUrl.origin) {
+        return { target: getSafeReturnPath(`${target.pathname}${target.search}`, requestUrl), handoff: false };
+      }
+      if (isSite(target.origin)) return { target: `${target.origin}${target.pathname}${target.search}`, handoff: true };
+    } catch { /* not a URL */ }
+    return { target: DEFAULT_RETURN_PATH, handoff: false };
+  }
+  const path = getSafeReturnPath(raw, requestUrl);
+  let from = '';
+  try { from = new URL(referer).origin; } catch { /* no Referer */ }
+  if (path !== DEFAULT_RETURN_PATH && from !== requestUrl.origin && isSite(from)) {
+    const target = new URL(path, from);
+    return { target: `${target.origin}${target.pathname}${target.search}`, handoff: false };
+  }
+  return { target: path, handoff: false };
+}
+
+/** The URL to go to: a site page, with the session (or an empty one) in the fragment when handed off. */
+function returnUrl({ target, handoff }, requestUrl, token) {
+  if (!/^https?:/.test(target)) return new URL(target, requestUrl.origin).toString();
+  return handoff ? `${target}#${HANDOFF}=${encodeURIComponent(token)}` : target;
+}
+
+/**
+ * Headers for the sign-in page. The form may only post here (`form-action 'self'`), and browsers
+ * apply that to the redirect after it too, so a page returning to a site also allows that origin.
+ */
+function htmlHeaders({ target }) {
+  let site = '';
+  try { site = /^https?:/.test(target) ? ` ${new URL(target).origin}` : ''; } catch { /* path */ }
+  return {
+    ...HTML_HEADERS,
+    'Content-Security-Policy': HTML_HEADERS['Content-Security-Policy'].replace("form-action 'self'", `form-action 'self'${site}`),
+  };
+}
+
 function getCorsHeaders(request) {
   const origin = request.headers.get('Origin');
   if (!origin) return {};
   let allowed = false;
   try {
-    const source = new URL(origin);
-    const target = new URL(request.url);
-    allowed = source.origin === target.origin
-      || (source.protocol === 'https:' && PREVIEW_HOST.test(source.hostname))
-      || (['localhost', '127.0.0.1'].includes(source.hostname)
-        && ['http:', 'https:'].includes(source.protocol));
+    allowed = new URL(origin).origin === new URL(request.url).origin || isSite(origin);
   } catch {
     return {};
   }
   return allowed ? {
     'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Origin': origin,
     Vary: 'Origin',
@@ -85,13 +144,15 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-function loginPage(returnTo, error = '') {
+function loginPage({ target, handoff }, error = '') {
+  let site = '';
+  try { site = /^https?:/.test(target) ? new URL(target).host : ''; } catch { /* path */ }
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Demo login | AEM Examples</title>
+  <title>Demo sign-in</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
     body { display: grid; min-height: 100vh; margin: 0; place-items: center; background: #f5f5f5; color: #222; }
@@ -106,11 +167,13 @@ function loginPage(returnTo, error = '') {
 </head>
 <body>
   <main>
-    <h1>Demo login</h1>
-    <p class="notice">This example does not verify your identity. Use any display name.</p>
+    <h1>Demo sign-in</h1>
+    <p class="notice">This demo does not verify your identity. Use any display name.</p>
+    ${site ? `<p>You'll go back to ${escapeHtml(site)}.</p>` : ''}
     ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
     <form method="post" action="/auth/login">
-      <input type="hidden" name="returnTo" value="${escapeHtml(returnTo)}">
+      <input type="hidden" name="returnTo" value="${escapeHtml(target)}">
+      ${handoff ? '<input type="hidden" name="handoff" value="1">' : ''}
       <label>Display name <input name="name" required maxlength="80" autocomplete="nickname"></label>
       <button type="submit">Continue</button>
     </form>
@@ -128,7 +191,9 @@ function sessionCookie(token, maxAge = SESSION_MAX_AGE) {
 }
 
 async function getSession(request) {
-  const token = readCookie(request, DEMO_SESSION_COOKIE);
+  // a site keeps its session itself and sends it as a bearer token; this origin uses the cookie
+  const bearer = (request.headers.get('Authorization') || '').match(/^Bearer\s+(\S+)$/i)?.[1];
+  const token = bearer || readCookie(request, DEMO_SESSION_COOKIE);
   return verifyDemoSession(token);
 }
 
@@ -145,18 +210,22 @@ async function submitLogin(request, url) {
     return json(request, { error: 'Invalid form data' }, { status: 400 });
   }
   const name = normalizeName(data.get('name'));
-  const returnTo = getSafeReturnPath(data.get('returnTo'), url);
+  const back = getReturnTarget(data.get('returnTo'), url);
+  // a site page sent as a path (older site code) came back here as a full URL without the handoff flag
+  back.handoff = back.handoff && data.get('handoff') === '1';
   if (!name) {
-    return new Response(loginPage(returnTo, 'Enter a display name.'), {
+    return new Response(loginPage(back, 'Enter a display name.'), {
       status: 400,
-      headers: HTML_HEADERS,
+      headers: htmlHeaders(back),
     });
   }
 
   const token = await createDemoSession({ name, email: DEMO_EMAIL }, {
     ttlSeconds: SESSION_MAX_AGE,
   });
-  return redirect(new URL(returnTo, url.origin).toString(), {
+  // a site gets the session in the fragment; this origin (demo.bbird.live) keeps it in the cookie
+  if (/^https?:/.test(back.target)) return redirect(returnUrl(back, url, token));
+  return redirect(returnUrl(back, url), {
     'Set-Cookie': sessionCookie(token),
   });
 }
@@ -172,8 +241,8 @@ export default {
 
     if (pathname === '/auth/login') {
       if (request.method === 'GET') {
-        const returnTo = getSafeReturnPath(url.searchParams.get('returnTo'), url);
-        return new Response(loginPage(returnTo), { headers: HTML_HEADERS });
+        const back = getReturnTarget(url.searchParams.get('returnTo'), url, request.headers.get('Referer'));
+        return new Response(loginPage(back), { headers: htmlHeaders(back) });
       }
       if (request.method === 'POST') return submitLogin(request, url);
       return json(request, { error: 'Method not allowed' }, {
@@ -190,7 +259,10 @@ export default {
     }
 
     if (pathname === '/auth/logout') {
-      return redirect(new URL('/', url.origin).toString(), {
+      // a site page sent as a full URL gets an empty session in the fragment, which signs it out there
+      const back = getReturnTarget(url.searchParams.get('returnTo'), url, request.headers.get('Referer'));
+      const to = back.target === DEFAULT_RETURN_PATH ? { target: '/', handoff: false } : back;
+      return redirect(returnUrl(to, url, ''), {
         'Set-Cookie': sessionCookie('', 0),
       });
     }

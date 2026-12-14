@@ -14,13 +14,32 @@ the demo login handler with OAuth or OpenID Connect while keeping the same site-
 
 | Route | Purpose |
 | --- | --- |
-| `GET /auth/login?returnTo=<path>` | Shows the demo login form. |
-| `POST /auth/login` | Creates the signed demo session and returns to the requested path. |
-| `GET /auth/session` | Returns the current session as JSON. |
-| `GET /auth/logout` | Clears the demo session and returns to the home page. |
+| `GET /auth/login?returnTo=<path or URL>` | Shows the demo sign-in form. |
+| `POST /auth/login` | Creates the signed demo session and returns to `returnTo`. |
+| `GET /auth/session` | Returns the session as JSON, from the cookie or an `Authorization: Bearer <token>` header. |
+| `GET /auth/logout?returnTo=<URL>` | Clears the demo session and returns to the home page, or to `returnTo`. |
 
-`returnTo` must be a path on this site. Absolute, protocol-relative, malformed, and non-HTTP targets
-fall back to `/auth/session`, preventing an open redirect after login.
+`returnTo` is a path on this site, or a full URL on one of the sites that sign in here: any
+`*--*--scdemos.aem.page` / `.aem.live` site (the demo, its branches and its CloneIt clones) and a local
+dev server (`localhost`, `127.0.0.1`). Anything else (another host, protocol-relative, malformed or
+non-HTTP targets) falls back to `/auth/session`, so the worker can't be used as an open redirect.
+
+### Sites other than this one
+
+The session cookie belongs to this host, so another site can't use it. A site sends its page as a
+full URL; after sign-in the worker returns to it with the session in the fragment
+(`#demo-session=<token>`), which the browser never sends to a server. The site's `scripts.js` stores
+it and takes it off the URL, then checks it with `GET /auth/session` and an `Authorization: Bearer`
+header (CORS allows those sites). Signing out with `returnTo` comes back with an empty
+`#demo-session=`, which clears it there.
+
+The token can show up in the first RUM beacon of a sampled visit, as `aem.js` reports the page URL
+before `scripts.js` runs. That's acceptable only because this is demo sign-in with a public key:
+anyone can create a token anyway. A real sign-in should hand off through a page that loads no
+telemetry, or exchange a one-time code instead.
+
+An older copy of the site code sends only a path. The worker then returns to that site (found from
+the `Referer`) without the token, since that code can't use it.
 
 ## Session
 
