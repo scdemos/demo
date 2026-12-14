@@ -62,8 +62,8 @@ function helix6({
   org, site, daFetch, limit,
 }) {
   const base = `${AEM_API}/${org}/sites/${site}`;
-  // daFetch answers a request that failed (e.g. a rate-limited preflight) with a 500 it
-  // made itself; the limiter waits on a TypeError, so it gets one
+  // daFetch answers a fetch that threw (a network error) with a 500 it made itself; throw a
+  // TypeError again, so the limiter and callers see the network error, not a 500 from the API
   const call = (url, opts = {}) => limit(async () => {
     const resp = await daFetch(url, opts);
     if (resp.type === 'default') throw new TypeError(resp.statusText || 'Failed to fetch');

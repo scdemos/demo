@@ -128,7 +128,7 @@ const saveDocument = (engine) => source.saveDocument(DOCUMENT, engine.getState()
 
 /**
  * Paces a Helix 6 site's calls to the AEM API, which takes 10 requests a second per site,
- * with DA's shared limiter: it waits out a rate limit (429, or a network error) and tries again.
+ * with DA's shared limiter: it waits out a rate limit (429) and tries again.
  */
 async function pacing() {
   const { createLimiter, withRetry } = await import('https://da.live/nx2/utils/rate-limit.js');
@@ -148,7 +148,7 @@ async function pacing() {
       paused = true;
     };
     try {
-      // a browser call to a new API URL also sends a preflight, which counts too
+      // cost 2: calls start at half the limiter's pace, a quarter of what the API takes
       return await withRetry(task, { limit, cost: 2, onPause });
     } finally {
       if (paused) waiting -= 1;
