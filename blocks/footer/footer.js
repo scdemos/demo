@@ -1,8 +1,8 @@
 import { getMetadata } from '../../scripts/aem.js';
-import { brandLogo, createTag } from '../../scripts/shared.js';
+import { createTag } from '../../scripts/shared.js';
 import { loadFragment } from '../fragment/fragment.js';
 import {
-  authoredHref, buildMarketSwitcher, fetchChrome, icon, readLabels,
+  authoredHref, brandMark, buildMarketSwitcher, fetchChrome, icon, readLabels,
 } from '../header/header.js';
 
 const SOCIAL = [
@@ -74,7 +74,8 @@ function decorateLegal(block, sections) {
   const brandLink = rowSec?.querySelector(':scope > p a, :scope > h2 a, :scope > h3 a');
   const brand = createTag(brandLink ? 'a' : 'p', { class: 'footer-legal-brand' });
   if (brandLink) brand.setAttribute('href', authoredHref(brandLink));
-  brand.append(brandLogo('footer-logo'));
+  const mark = brandMark(rowSec, 'footer-logo');
+  if (mark) brand.append(mark);
   const wordmark = brandLink?.textContent.trim() || getMetadata('site-name');
   if (wordmark) brand.append(createTag('span', {}, wordmark));
   row.append(brand);
@@ -138,18 +139,19 @@ export default async function decorate(block) {
 
   /* brand statement + newsletter */
   const intro = createTag('div', { class: 'footer-intro' });
-  const brand = createTag('p', { class: 'footer-brand' }, brandLogo('footer-logo'));
+  /* the logo is the icon authored in the intro (`:logo:`) */
+  const mark = brandMark(introSec, 'footer-logo');
+  if (mark) intro.append(createTag('p', { class: 'footer-brand' }, mark));
   const heading = introSec?.querySelector('h1, h2, h3, h4');
   if (heading) {
     const statement = createTag('p', { class: 'footer-statement' });
     statement.append(...heading.cloneNode(true).childNodes);
-    intro.append(brand, statement);
-  } else {
-    intro.append(brand);
+    intro.append(statement);
   }
   /* a link to a fragment (e.g. /fragments/newsletter) brings in its content, such as a form */
   const isFragmentLink = (a) => authoredHref(a).startsWith('/fragments/');
   introSec?.querySelectorAll(':scope > p').forEach((p) => {
+    if (!p.textContent.trim()) return; // the `:logo:` line, shown above
     const link = p.querySelector('a');
     if (link && isFragmentLink(link)) {
       const slot = createTag('div', { class: 'footer-fragment' });

@@ -142,26 +142,6 @@ export function createTag(tag, attributes = {}, content = null) {
 }
 
 /**
- * The brand logo: the content's /icons/logo.svg as a decorative image (the wordmark beside it
- * carries the name). Removed when the site has no logo, so a brand without one shows just its
- * wordmark.
- * @param {string} className class of the image, sized by the block's CSS
- * @param {string} [src] another image to use, falling back to the logo when it is missing
- * @returns {HTMLImageElement}
- */
-export function brandLogo(className, src) {
-  const logo = `${window.hlx?.codeBasePath || ''}/icons/logo.svg`;
-  const img = createTag('img', {
-    class: className, src: src || logo, alt: '', width: 32, height: 32,
-  });
-  img.addEventListener('error', () => {
-    if (img.getAttribute('src') !== logo) img.src = logo;
-    else img.remove();
-  });
-  return img;
-}
-
-/**
  * Wraps a container's direct button paragraphs (p.button-container) in .button-group rows,
  * merging consecutive ones into the same row.
  * @param {Element} container

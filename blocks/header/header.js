@@ -1,7 +1,5 @@
 import { getMetadata, readBlockConfig } from '../../scripts/aem.js';
-import {
-  brandLogo, createTag, fetchFragment, getMarket,
-} from '../../scripts/shared.js';
+import { createTag, fetchFragment, getMarket } from '../../scripts/shared.js';
 
 /**
  * The header's sign-in link always goes through the auth worker (demo login),
@@ -50,6 +48,23 @@ const ICON_PATHS = {
  */
 export function icon(name, cls = '') {
   return `<svg class="chrome-icon chrome-icon-${name} ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.link}</svg>`;
+}
+
+/**
+ * The brand mark authors put in a nav or footer section as an icon (`:logo:`), as an image from
+ * the /icons folder. Null when none is authored, so a brand without one shows just its wordmark.
+ * @param {Element} section
+ * @param {string} className
+ * @param {string} [name] a specific icon (e.g. `rail-mark`); default: the first other icon
+ * @returns {HTMLImageElement|null}
+ */
+export function brandMark(section, className, name) {
+  const span = section?.querySelector(name ? `.icon-${name}` : '.icon:not(.icon-rail-mark)');
+  const iconName = span && [...span.classList].find((c) => c.startsWith('icon-'))?.slice(5);
+  if (!iconName) return null;
+  return createTag('img', {
+    class: className, src: `${window.hlx.codeBasePath}/icons/${iconName}.svg`, alt: '', width: 32, height: 32,
+  });
 }
 
 /**
@@ -326,15 +341,16 @@ export default async function decorate(block) {
   const brandLink = brandSec?.querySelector('a');
   const brand = createTag('a', { class: 'header-brand', href: brandLink ? authoredHref(brandLink) : getMarket().root });
   if (labels.home) brand.setAttribute('aria-label', labels.home);
-  /* the mark is the content's /icons/logo.svg; the wordmark is the brand link's text, else
-     the `site-name` metadata */
-  brand.append(brandLogo('header-logo'));
+  /* the mark is the icon authored on the brand (`:logo:`); the wordmark is the brand link's
+     text, else the `site-name` metadata */
+  const mark = brandMark(brandSec, 'header-logo');
+  if (mark) brand.append(mark);
   const wordmark = brandLink?.textContent.trim() || getMetadata('site-name');
   if (wordmark) brand.append(createTag('span', labels.home ? { 'aria-hidden': 'true' } : {}, wordmark));
   if (rail) {
     /* square brand mark above the rail: authored `:rail-mark:` icon, else the logo */
-    const railMark = brandSec?.querySelector('.icon-rail-mark') ? `${window.hlx.codeBasePath}/icons/rail-mark.svg` : undefined;
-    brand.prepend(createTag('span', { class: 'header-rail-mark' }, brandLogo('header-rail-logo', railMark)));
+    const railMark = brandMark(brandSec, 'header-rail-logo', 'rail-mark') || brandMark(brandSec, 'header-rail-logo');
+    if (railMark) brand.prepend(createTag('span', { class: 'header-rail-mark' }, railMark));
   }
 
   /* desktop mega navigation */
