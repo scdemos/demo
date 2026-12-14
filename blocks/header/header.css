@@ -99,9 +99,10 @@ header:has(> .header) {
 }
 
 .header .header-logo {
+  display: block;
+  flex: none;
   width: 2rem;
   height: 2rem;
-  color: var(--color-text-strong);
 }
 
 .header a:focus-visible,
@@ -137,6 +138,7 @@ header:has(> .header) {
   font: inherit;
   font-size: var(--step-n1);
   font-weight: var(--weight-semibold);
+  text-decoration: none;
   cursor: pointer;
   transition: background-color var(--duration-1) var(--ease-out);
 }
@@ -581,7 +583,8 @@ header:has(> .header) {
   border-bottom: var(--border);
 }
 
-.header .header-drawer nav summary {
+.header .header-drawer nav summary,
+.header .header-drawer nav .header-drawer-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -593,6 +596,11 @@ header:has(> .header) {
   letter-spacing: var(--tracking-snug);
   list-style: none;
   cursor: pointer;
+}
+
+.header .header-drawer nav .header-drawer-link {
+  border-bottom: var(--border);
+  text-decoration: none;
 }
 
 .header .header-drawer nav summary::-webkit-details-marker {
@@ -692,7 +700,7 @@ header:has(> .header) {
 /* ==========================================================================
    Layout: rail (metadata `nav-layout: rail`)
    >= 900px: fixed left icon rail for the primary sections (icons from `:rail-*:` on each
-   nav item), square brand mark above it (`:rail-mark:` on the brand, else the logo mark),
+   nav item), square brand mark above it (`:rail-mark:` on the brand, else the logo),
    wide search in the top bar and outlined CTA buttons. Below 900px it is the default
    header with the hamburger drawer.
    ========================================================================== */
@@ -740,13 +748,9 @@ body.nav-layout-rail {
     background: var(--color-accent-fill);
   }
 
-  .header.nav-layout-rail .header-rail-mark :is(img, svg) {
+  .header.nav-layout-rail .header-rail-logo {
     width: 2.25rem;
     height: 2.25rem;
-  }
-
-  .header.nav-layout-rail .header-rail-mark .header-logo {
-    color: var(--color-text-strong);
   }
 
   /* the primary nav becomes the rail, pinned under the sticky bar */
