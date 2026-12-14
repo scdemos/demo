@@ -185,7 +185,7 @@ Poll every few seconds while `status` is `running`:
 - `done`, with `result`. For a create: `previewUrl`, `liveUrl`, `daUrl`, `repoUrl`, `codeSynced`, `daConfigCopied`,
   `queryIndex`, `publish` (`{ previewed, published, failed }`, with `publishSkipped: true` when only previewed;
   `{ skipped: true }`; or `{ error }`), `copyFailed`,
-  `permissions`, `contentPaths`; on Helix 6 also `copyStopped`, `overlaySkipped` and `queryIndex.buildError`.
+  `permissions`, `contentPaths`; on Helix 6 also `copyStopped` and `overlaySkipped`.
   For a delete: see below.
 - `failed`, with `error` (e.g. `code_sync_not_added`, `no_content`, `rate_limited`, `repo_owned_by_someone_else`,
   `unpublish_failed`) and `details`.

@@ -22,8 +22,7 @@
 //   contentSource(site)              → the site config's content source (sync)
 //   contentBase(site)                → absolute URL prefix authored links to the site's content use (sync)
 //   editorUrl(site)                  → where authors edit the site (sync)
-// hlx6 only: buildIndex(site) builds the query index (a Helix 6 bulk publish updates only the sitemap);
-// listsHiddenFolders: its listings have the dot folders, which DA hides. For deleting a demo (admin.js):
+// hlx6 only: listsHiddenFolders (its listings have the dot folders, which DA hides). For deleting a demo (admin.js):
 //   removeAll(site, topic, sheets)   → { topic, name } of the bulk job; topic is preview or publish
 //   removeContent(site)              → { deleted: true }, or { more: true } while files are left
 
@@ -333,14 +332,6 @@ export function hlx6({
         total: d.progress?.total ?? null,
         resources: (d.data?.resources || []).map((x) => ({ path: x.path, status: x.status })),
       };
-    },
-    async buildIndex(site) {
-      const res = await api(site, 'index/', {
-        method: 'POST',
-        body: JSON.stringify({ paths: ['/*'], forceAsync: true }),
-        headers: { 'Content-Type': 'application/json' },
-      });
-      if (!res.ok) throw new Error(`index: ${res.status} ${res.headers.get('x-error') || ''}`.trim());
     },
 
     // A bulk remove of /* removes everything in the preview or live partition except the redirects and metadata
