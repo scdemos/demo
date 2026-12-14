@@ -18,30 +18,42 @@ export function getDefaultAuthLabel(type) {
   return AUTH_LABELS[type] || '';
 }
 
+/** Whether this page is on the worker's own origin, where the session is its cookie. */
+function onAuthOrigin() {
+  return window.location.origin === AUTH_ORIGIN;
+}
+
 /**
- * The auth worker only returns to a path on its own site (no open redirect), so reduce the
- * destination to its path; a page on another site returns to the home page.
+ * Where sign-in or sign-out comes back to. On the auth origin it's a path, as the cookie lives
+ * there. Any other site (a clone, aem.page/aem.live, localhost) sends its full page URL, and the
+ * worker comes back through /auth-handoff.html, which stores the session (`demo-session`).
  * @param {string} returnTo path or URL
  * @returns {string}
  */
-function toReturnPath(returnTo) {
+function toReturnTarget(returnTo) {
   try {
     const target = new URL(returnTo, window.location.href);
-    if (target.origin !== window.location.origin && target.origin !== AUTH_ORIGIN) return '/';
-    return `${target.pathname}${target.search}${target.hash}`;
+    if (target.origin !== window.location.origin && target.origin !== AUTH_ORIGIN) {
+      return onAuthOrigin() ? '/' : `${window.location.origin}/`;
+    }
+    if (onAuthOrigin()) return `${target.pathname}${target.search}${target.hash}`;
+    return `${target.origin}${target.pathname}${target.search}`;
   } catch {
-    return '/';
+    return onAuthOrigin() ? '/' : `${window.location.origin}/`;
   }
 }
 
 export function getLoginUrl(returnTo = window.location.href) {
   const target = new URL(AUTH_PATHS.login, AUTH_ORIGIN);
-  target.searchParams.set('returnTo', toReturnPath(returnTo));
+  target.searchParams.set('returnTo', toReturnTarget(returnTo));
   return target.toString();
 }
 
 export function getLogoutUrl() {
-  return authUrl(AUTH_PATHS.logout);
+  const target = new URL(AUTH_PATHS.logout, AUTH_ORIGIN);
+  // another site comes back to this page, with an empty session that signs it out here too
+  if (!onAuthOrigin()) target.searchParams.set('returnTo', toReturnTarget(window.location.href));
+  return target.toString();
 }
 
 /**
@@ -67,34 +79,53 @@ const ANONYMOUS_SESSION = {
 };
 
 
+/** The session another site got back from sign-in (stored by /auth-handoff.html). */
+const SESSION_KEY = 'demo-session';
+
+function storedSession() {
+  try {
+    return localStorage.getItem(SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Loads `/auth/session` JSON (anonymous on non-OK or failure).
- * `redirect: 'manual'` — never follow a redirect to a login page;
+ * Loads `/auth/session` JSON (anonymous on non-OK or failure). On the auth origin the session is
+ * its cookie; any other site sends the session it stored as a bearer token, and forgets it once
+ * the worker says it's no longer valid (expired).
+ * `redirect: 'manual'` — never follow a redirect to a login page.
  */
 let sessionPromise;
 
 export function getSessionState() {
-  // The session cookie belongs to the auth origin; elsewhere (localhost, aem.page/live) the
-  // browser won't send it cross-site, so asking would only log a cookie issue.
-  if (window.location.origin !== AUTH_ORIGIN) {
+  const token = onAuthOrigin() ? '' : storedSession();
+  if (!onAuthOrigin() && !token) {
     return Promise.resolve({ ...ANONYMOUS_SESSION, path: AUTH_PATHS.session });
   }
-  sessionPromise ??= fetchSessionState();
+  sessionPromise ??= fetchSessionState(token);
   return sessionPromise;
 }
 
-async function fetchSessionState() {
+async function fetchSessionState(token) {
   try {
     const response = await fetch(authUrl(AUTH_PATHS.session), {
       method: 'GET',
-      credentials: 'include',
+      credentials: token ? 'omit' : 'include',
       redirect: 'manual',
-      headers: { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
     });
     if (!response.ok) {
       return { ...ANONYMOUS_SESSION, path: AUTH_PATHS.session };
     }
-    return await response.json();
+    const session = await response.json();
+    if (token && !session.authenticated) {
+      try { localStorage.removeItem(SESSION_KEY); } catch { /* storage unavailable */ }
+    }
+    return session;
   } catch {
     return { ...ANONYMOUS_SESSION, path: AUTH_PATHS.session };
   }

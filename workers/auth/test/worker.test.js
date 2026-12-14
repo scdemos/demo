@@ -131,3 +131,111 @@ describe('demo login flow', () => {
     expect(cookie).toContain('Max-Age=0');
   });
 });
+
+describe('sign-in for other sites (hand-off)', () => {
+  const CLONE = 'https://main--acme--scdemos.aem.live';
+  const page = `${CLONE}/en/offers?x=1`;
+
+  function handoffOf(location) {
+    const url = new URL(location);
+    return { page: `${url.origin}${url.pathname}`, params: new URLSearchParams(url.hash.slice(1)) };
+  }
+
+  function loginFor(returnTo, extra = {}) {
+    return request('/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', Origin: ORIGIN },
+      body: new URLSearchParams({ name: 'Ada', returnTo, ...extra }),
+    });
+  }
+
+  it('keeps a site page sent as a full URL in the form, marks it for hand-off and names the site', async () => {
+    const html = await (await request(`/auth/login?returnTo=${encodeURIComponent(`${page}#top`)}`)).text();
+    expect(html).toContain(`value="${CLONE}/en/offers?x=1"`);
+    expect(html).toContain('name="handoff" value="1"');
+    expect(html).toContain('main--acme--scdemos.aem.live');
+  });
+
+  it('lets the form return to that site, and only that site (CSP form-action)', async () => {
+    const site = await request(`/auth/login?returnTo=${encodeURIComponent(page)}`);
+    expect(site.headers.get('content-security-policy')).toContain(`form-action 'self' ${CLONE};`);
+    const here = await request('/auth/login?returnTo=%2Fen%2F');
+    expect(here.headers.get('content-security-policy')).toContain("form-action 'self';");
+    const evil = await request('/auth/login?returnTo=https%3A%2F%2Fevil.example%2F');
+    expect(evil.headers.get('content-security-policy')).toContain("form-action 'self';");
+  });
+
+  it('hands the session to the site in the fragment, without a cookie', async () => {
+    const response = await loginFor(page, { handoff: '1' });
+    const { page: landing, params } = handoffOf(response.headers.get('location'));
+    expect(response.status).toBe(303);
+    expect(landing).toBe(`${CLONE}/auth-handoff.html`);
+    expect(params.get('to')).toBe('/en/offers?x=1');
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const token = params.get('demo-session');
+    const session = await request('/auth/session', { headers: { Authorization: `Bearer ${token}`, Origin: CLONE } });
+    expect(await session.json()).toMatchObject({ authenticated: true, name: 'Ada' });
+    expect(session.headers.get('access-control-allow-origin')).toBe(CLONE);
+  });
+
+  it('returns an older site (path + Referer) to its own page without the session', async () => {
+    const html = await (await request('/auth/login?returnTo=%2Fen%2Foffers', { headers: { Referer: `${CLONE}/en/offers` } })).text();
+    expect(html).toContain(`value="${CLONE}/en/offers"`);
+    expect(html).not.toContain('name="handoff"');
+    const response = await loginFor(`${CLONE}/en/offers`);
+    expect(response.headers.get('location')).toBe(`${CLONE}/en/offers`);
+  });
+
+  it('ignores a Referer from a site that is not allowed', async () => {
+    const html = await (await request('/auth/login?returnTo=%2Fen%2F', { headers: { Referer: 'https://evil.example/en/' } })).text();
+    expect(html).toContain('value="/en/"');
+  });
+
+  it.each([
+    'https://evil.example/x',
+    'https://main--acme--scdemos.aem.live.evil.example/x',
+    'https://evil.example/main--acme--scdemos.aem.live/x',
+    'http://main--acme--scdemos.aem.live/x',
+    'https://main--acme--scdemosx.aem.live/x',
+    'https://acme--scdemos.aem.live/x',
+    'javascript:alert(1)',
+    '//main--acme--scdemos.aem.live/x',
+  ])('does not hand a session to %s', async (target) => {
+    const response = await loginFor(target, { handoff: '1' });
+    expect(new URL(response.headers.get('location')).origin).toBe(ORIGIN);
+  });
+
+  it('allows a local dev server', async () => {
+    const response = await loginFor('http://localhost:3000/en/', { handoff: '1' });
+    const { page: landing, params } = handoffOf(response.headers.get('location'));
+    expect(landing).toBe('http://localhost:3000/auth-handoff.html');
+    expect(params.get('to')).toBe('/en/');
+    expect(params.get('demo-session')).toBeTruthy();
+  });
+
+  it('lets a site check its session across origins with the Authorization header', async () => {
+    const response = await request('/auth/session', { method: 'OPTIONS', headers: { Origin: CLONE } });
+    expect(response.headers.get('access-control-allow-origin')).toBe(CLONE);
+    expect(response.headers.get('access-control-allow-headers')).toContain('Authorization');
+  });
+
+  it('treats a tampered bearer token as anonymous', async () => {
+    const { params } = handoffOf((await loginFor(page, { handoff: '1' })).headers.get('location'));
+    const token = `${params.get('demo-session')}x`;
+    const session = await request('/auth/session', { headers: { Authorization: `Bearer ${token}` } });
+    expect(await session.json()).toMatchObject({ authenticated: false });
+  });
+
+  it('signs a site out by returning to it with an empty session', async () => {
+    const response = await request(`/auth/logout?returnTo=${encodeURIComponent(page)}`);
+    const { page: landing, params } = handoffOf(response.headers.get('location'));
+    expect(landing).toBe(`${CLONE}/auth-handoff.html`);
+    expect(params.get('demo-session')).toBe('');
+    expect(params.get('to')).toBe('/en/offers?x=1');
+  });
+
+  it('still signs out here to the home page without a site', async () => {
+    const response = await request('/auth/logout?returnTo=https%3A%2F%2Fevil.example%2F');
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/`);
+  });
+});
