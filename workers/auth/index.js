@@ -25,7 +25,6 @@ const SAME_ORIGIN_PATH = /^\/(?![/\\])/;
 const SITE_HOST = /^[a-z0-9-]+--[a-z0-9-]+--scdemos\.aem\.(?:page|live)$/;
 const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
 const HANDOFF = 'demo-session';
-const HANDOFF_PAGE = '/auth-handoff.html';
 
 /** Whether an origin is one of the sites above (not this worker's own origin). */
 function isSite(origin) {
@@ -81,17 +80,10 @@ function getReturnTarget(value, requestUrl, referer = '') {
   return { target: path, handoff: false };
 }
 
-/**
- * The URL to go to. A hand-off goes to the site's /auth-handoff.html with the session (or an empty
- * one) and the page in the fragment; that page stores it and moves on, so the token never sits in
- * the URL of a page that runs analytics.
- */
+/** The URL to go to: a site page, with the session (or an empty one) in the fragment when handed off. */
 function returnUrl({ target, handoff }, requestUrl, token) {
   if (!/^https?:/.test(target)) return new URL(target, requestUrl.origin).toString();
-  if (!handoff) return target;
-  const { origin, pathname, search } = new URL(target);
-  const fragment = new URLSearchParams({ [HANDOFF]: token, to: `${pathname}${search}` });
-  return `${origin}${HANDOFF_PAGE}#${fragment}`;
+  return handoff ? `${target}#${HANDOFF}=${encodeURIComponent(token)}` : target;
 }
 
 /**

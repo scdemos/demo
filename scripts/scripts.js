@@ -796,7 +796,24 @@ function addBackButton(main) {
   }
 }
 
+/**
+ * Sign-in runs on the demo's own domain and comes back here with the session in the URL fragment
+ * (`#demo-session=<token>`, empty after sign-out); see workers/auth. Keep it for this site
+ * (scripts/shared/auth-api.js reads it) and take it off the URL.
+ */
+function takeSignInHandoff() {
+  const { hash, pathname, search } = window.location;
+  if (!hash.startsWith('#demo-session=')) return;
+  try {
+    const token = decodeURIComponent(hash.slice('#demo-session='.length));
+    if (token) localStorage.setItem('demo-session', token);
+    else localStorage.removeItem('demo-session');
+  } catch { /* storage unavailable: stays signed out */ }
+  window.history.replaceState(window.history.state, '', `${pathname}${search}`);
+}
+
 async function loadEager(doc) {
+  takeSignInHandoff();
   document.documentElement.lang = getMarket().lang;
   decorateTemplateAndTheme();
   applyTheme();

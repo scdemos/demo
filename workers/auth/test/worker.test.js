@@ -138,7 +138,7 @@ describe('sign-in for other sites (hand-off)', () => {
 
   function handoffOf(location) {
     const url = new URL(location);
-    return { page: `${url.origin}${url.pathname}`, params: new URLSearchParams(url.hash.slice(1)) };
+    return { page: `${url.origin}${url.pathname}${url.search}`, params: new URLSearchParams(url.hash.slice(1)) };
   }
 
   function loginFor(returnTo, extra = {}) {
@@ -169,8 +169,7 @@ describe('sign-in for other sites (hand-off)', () => {
     const response = await loginFor(page, { handoff: '1' });
     const { page: landing, params } = handoffOf(response.headers.get('location'));
     expect(response.status).toBe(303);
-    expect(landing).toBe(`${CLONE}/auth-handoff.html`);
-    expect(params.get('to')).toBe('/en/offers?x=1');
+    expect(landing).toBe(page);
     expect(response.headers.get('set-cookie')).toBeNull();
     const token = params.get('demo-session');
     const session = await request('/auth/session', { headers: { Authorization: `Bearer ${token}`, Origin: CLONE } });
@@ -208,8 +207,7 @@ describe('sign-in for other sites (hand-off)', () => {
   it('allows a local dev server', async () => {
     const response = await loginFor('http://localhost:3000/en/', { handoff: '1' });
     const { page: landing, params } = handoffOf(response.headers.get('location'));
-    expect(landing).toBe('http://localhost:3000/auth-handoff.html');
-    expect(params.get('to')).toBe('/en/');
+    expect(landing).toBe('http://localhost:3000/en/');
     expect(params.get('demo-session')).toBeTruthy();
   });
 
@@ -229,9 +227,8 @@ describe('sign-in for other sites (hand-off)', () => {
   it('signs a site out by returning to it with an empty session', async () => {
     const response = await request(`/auth/logout?returnTo=${encodeURIComponent(page)}`);
     const { page: landing, params } = handoffOf(response.headers.get('location'));
-    expect(landing).toBe(`${CLONE}/auth-handoff.html`);
+    expect(landing).toBe(page);
     expect(params.get('demo-session')).toBe('');
-    expect(params.get('to')).toBe('/en/offers?x=1');
   });
 
   it('still signs out here to the home page without a site', async () => {

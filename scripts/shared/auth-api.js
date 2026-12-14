@@ -26,7 +26,7 @@ function onAuthOrigin() {
 /**
  * Where sign-in or sign-out comes back to. On the auth origin it's a path, as the cookie lives
  * there. Any other site (a clone, aem.page/aem.live, localhost) sends its full page URL, and the
- * worker comes back through /auth-handoff.html, which stores the session (`demo-session`).
+ * worker comes back with the session in the fragment, which scripts.js stores (`demo-session`).
  * @param {string} returnTo path or URL
  * @returns {string}
  */
@@ -79,7 +79,7 @@ const ANONYMOUS_SESSION = {
 };
 
 
-/** The session another site got back from sign-in (stored by /auth-handoff.html). */
+/** The session another site got back from sign-in (see takeSignInHandoff in scripts.js). */
 const SESSION_KEY = 'demo-session';
 
 function storedSession() {

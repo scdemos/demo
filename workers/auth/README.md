@@ -27,11 +27,16 @@ non-HTTP targets) falls back to `/auth/session`, so the worker can't be used as 
 ### Sites other than this one
 
 The session cookie belongs to this host, so another site can't use it. A site sends its page as a
-full URL; after sign-in the worker returns to that site's `/auth-handoff.html` with the session and
-the page in the fragment (`#demo-session=<token>&to=<path>`), which the browser never sends to a
-server. That page loads no analytics: it stores the token and replaces itself with the page. The site
-then checks the token with `GET /auth/session` and an `Authorization: Bearer` header (CORS allows
-those sites). Signing out with `returnTo` comes back with an empty `demo-session`, which clears it.
+full URL; after sign-in the worker returns to it with the session in the fragment
+(`#demo-session=<token>`), which the browser never sends to a server. The site's `scripts.js` stores
+it and takes it off the URL, then checks it with `GET /auth/session` and an `Authorization: Bearer`
+header (CORS allows those sites). Signing out with `returnTo` comes back with an empty
+`#demo-session=`, which clears it there.
+
+The token can show up in the first RUM beacon of a sampled visit, as `aem.js` reports the page URL
+before `scripts.js` runs. That's acceptable only because this is demo sign-in with a public key:
+anyone can create a token anyway. A real sign-in should hand off through a page that loads no
+telemetry, or exchange a one-time code instead.
 
 An older copy of the site code sends only a path. The worker then returns to that site (found from
 the `Referer`) without the token, since that code can't use it.
