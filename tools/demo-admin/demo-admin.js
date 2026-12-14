@@ -471,7 +471,6 @@ function helix(path, init = {}) {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
-      'x-content-source-authorization': `Bearer ${token}`,
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
     },
   });

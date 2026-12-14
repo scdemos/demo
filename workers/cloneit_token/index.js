@@ -511,14 +511,13 @@ export async function grantBrowse({ email, templates }, env, adminFetch, wait = 
 }
 
 /**
- * Technical-account fetch against the Admin API (helix), the Helix 6 API (api) or DA (da). The Helix 6 API
- * gets the token as Authorization only: a page written with x-content-source-authorization would pass it on
- * to every image host the Source Bus fetches from.
+ * Technical-account fetch against the Admin API (helix), the Helix 6 API (api) or DA (da), with the token as
+ * Authorization only: the admin services pass x-content-source-authorization on to every content source and
+ * image host they fetch from, Adobe or not, and send an Authorization token only to Adobe ones.
  */
 export function techFetch(env) {
   return async (kind, path, init = {}) => {
-    const bearer = `Bearer ${await generateToken(env)}`;
-    const headers = kind === 'helix' ? { Authorization: bearer, 'x-content-source-authorization': bearer } : { Authorization: bearer };
+    const headers = { Authorization: `Bearer ${await generateToken(env)}` };
     const origin = { helix: HELIX_ORIGIN, api: API_ORIGIN }[kind] || DA_ORIGIN;
     return fetch(`${origin}${path}`, { ...init, headers: { ...(init.headers || {}), ...headers } });
   };
