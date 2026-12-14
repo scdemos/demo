@@ -213,15 +213,17 @@ async function run(logId, fn, { action, target }) {
 
 /* ---------- Helix 6 API ---------- */
 
-// The Helix 6 API counts every call to a site, preflights too, and past 10 a second refuses the site's calls
-// for a minute. A call here counts twice: it skips the browser cache (no-store), so Chrome sends a preflight each time.
-// So calls to a site start at most 2.5 a second (5 counted).
+// The Helix 6 API allows 10 calls a second per site and past that refuses the site's calls for a minute
+// (Fastly answers the browser's preflights, which don't count). Calls to a site start at most 2.5 a second,
+// a quarter of the limit, so the template's authors and other tools have the rest. RATE counts each call
+// twice, as the API counted a call and its preflight until Dec 14; the pace stayed as it was.
 const RATE = 5;
 const pace = new Map(); // site -> { next: when the next call may start, until: no calls before (a 429) }
 
 /**
- * Calls the Helix 6 API for `site` at that pace. A 429 or a refused preflight waits for the site and tries again.
- * So do a timeout or server error, and a 401: the API answers it now and then for a token it accepts on the next call.
+ * Calls the Helix 6 API for `site` at that pace. A 429 waits for the site's retry-after and tries again. A timeout,
+ * server error, network error or 401 (the API answers it now and then for a token it accepts on the next call)
+ * is tried again after 2 s. After three tries the call returns its last answer, or throws its network error.
  */
 async function paced(site, url, init = {}) {
   const p = pace.get(site) || { next: 0, until: 0 };
@@ -229,12 +231,12 @@ async function paced(site, url, init = {}) {
   for (let attempt = 0; ; attempt += 1) {
     // other calls take their turn meanwhile, and a 429 can pause the site: look again after each wait
     while (Math.max(p.next, p.until) > Date.now()) await sleep(Math.max(p.next, p.until) - Date.now());
-    p.next = Date.now() + 2000 / RATE; // the call and its preflight
+    p.next = Date.now() + 2000 / RATE; // 400 ms
     let res;
     try {
       res = await fetch(url, { cache: 'no-store', ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } });
     } catch (e) {
-      // a preflight the API refused (429) fails the call itself
+      // a network error, or a URL Fastly refuses (a `//` in the path)
       if (attempt >= 2) throw e;
     }
     const again = !res || [401, 408, 429].includes(res.status) || res.status >= 500;
@@ -245,7 +247,7 @@ async function paced(site, url, init = {}) {
       return res;
     }
     // the limit pauses the site for retry-after; anything else is tried again shortly
-    p.until = Date.now() + (!res || res.status === 429 ? Number(res?.headers.get('retry-after')) || 60 : 2) * 1000;
+    p.until = Date.now() + (res?.status === 429 ? Number(res.headers.get('retry-after')) || 60 : 2) * 1000;
   }
 }
 
