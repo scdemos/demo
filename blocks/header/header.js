@@ -334,7 +334,7 @@ export default async function decorate(block) {
   if (rail) {
     /* square brand mark above the rail: authored `:rail-mark:` icon, else the logo */
     const railMark = brandSec?.querySelector('.icon-rail-mark') ? `${window.hlx.codeBasePath}/icons/rail-mark.svg` : undefined;
-    brand.prepend(brandLogo('header-rail-mark', railMark));
+    brand.prepend(createTag('span', { class: 'header-rail-mark' }, brandLogo('header-rail-logo', railMark)));
   }
 
   /* desktop mega navigation */
