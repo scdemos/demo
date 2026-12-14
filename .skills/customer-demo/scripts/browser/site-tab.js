@@ -32,7 +32,7 @@ async ({
   const AEM = 'https://admin.hlx.page';
   const tok = window.adobeIMS?.getAccessToken?.();
   if (!tok?.token) return { error: 'not signed in: sign in to https://da.live in this tab first' };
-  const auth = { Authorization: `Bearer ${tok.token}`, 'x-content-source-authorization': `Bearer ${tok.token}` };
+  const auth = { Authorization: `Bearer ${tok.token}` };
   const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
   const call = async (url, opts = {}) => {
     const r = await fetch(url, { ...opts, headers: { ...auth, ...(opts.headers || {}) } });

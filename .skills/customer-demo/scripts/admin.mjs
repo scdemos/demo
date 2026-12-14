@@ -29,7 +29,7 @@ const org = opt('org', 'scdemos');
 const ref = opt('ref', 'main');
 const token = process.env.AEM_ADMIN_TOKEN;
 const ims = process.env.DA_TOKEN;
-const authHeaders = token ? { 'x-auth-token': token } : { authorization: `Bearer ${ims}`, 'x-content-source-authorization': `Bearer ${ims}` };
+const authHeaders = token ? { 'x-auth-token': token } : { authorization: `Bearer ${ims}` };
 
 const call = async (method, url, body) => {
   const res = await fetch(`${API}${url}`, {
