@@ -863,6 +863,12 @@ describe('clone routes on a Helix 6 template', () => {
     expect(seen.find((s) => s.url === 'https://api.aem.live/scdemos/sites/acme/source/').headers).toEqual({ Authorization: 'Bearer tech' });
   });
 
+  it('calls the Admin API with the technical token only as Authorization', async () => {
+    const seen = stubNetwork();
+    await techFetch(routeEnv())('helix', '/config/scdemos/sites/acme.json');
+    expect(seen.find((s) => s.url === 'https://admin.hlx.page/config/scdemos/sites/acme.json').headers).toEqual({ Authorization: 'Bearer tech' });
+  });
+
   it('lets CloneIt on demo-hlx6 pages call the worker, in production and Previews', () => {
     const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
     const [production, previews] = [...toml.matchAll(/^ALLOWED_ORIGINS = "([^"]*)"/gm)].map((m) => ({ ALLOWED_ORIGINS: m[1] }));
