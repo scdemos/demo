@@ -50,8 +50,6 @@ When the Admin API's ping says a template is on Helix 6 (header `x-api-upgrade-a
   waits a minute and is tried again, and so is a timeout or server error, after a short wait. The first backup of
   demo-hlx6 (about 340 files) takes a few minutes, and later ones copy only what changed.
 - Deleted files go to the site's `.trash`, which backup and reset leave alone.
-- A Helix 6 publish doesn't update the query index, so reset and **Republish every page** update it for the pages
-  they published.
 - There's no full backup or full reset: they exist for files DA leaves out of its listings, and the Source Bus lists
   every file.
 

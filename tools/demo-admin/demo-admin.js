@@ -808,27 +808,6 @@ async function publishPages(pages, step, notes, { remove = false } = {}) {
 }
 
 /**
- * Updates the query index for published `pages` on a Helix 6 template (its bulk publish updates only the
- * sitemap). Returns the pages that weren't indexed; a job that doesn't start leaves out all of them.
- */
-async function indexPages(pages, step, notes) {
-  if (!HLX6 || !pages.length) return [];
-  const label = 'Updating the index';
-  const s = step(label);
-  let failed = pages;
-  try {
-    const out = await bulkPaths('index', pages, s, label);
-    ({ failed } = out);
-    notes.push(retryComment(label, out));
-  } catch (e) {
-    notes.push(say(e.message));
-  }
-  s(`${label}: ${pages.length - failed.length} of ${pages.length}`, failed.length ? 'fail' : 'done');
-  notes.push(`${label}: ${pages.length - failed.length} of ${pages.length}.`);
-  return failed;
-}
-
-/**
  * Puts the demo back to the backup. Only what differs is touched: files the demo lost or changed
  * since the backup are copied back (over the demo's file, so a page keeps its document ID and its
  * comments), files added since are removed, and only those pages are published or taken offline again.
@@ -944,13 +923,11 @@ async function reset(step, notes) {
     .filter((page) => !restoredPages.has(page));
   const problems = await publishPages(republish, step, notes);
   const stillOnline = await publishPages(offline, step, notes, { remove: true });
-  const notIndexed = await indexPages(republish.filter((p) => !problems.includes(p)), step, notes);
 
   const advice = [];
   if (problems.length) advice.push(`These pages didn't preview or publish, even on retry: ${problems.join(', ')}. Publish them from Experience Workspace, or reset again.`);
   // their DA pages are gone, so another reset won't find them: name them
   if (stillOnline.length) advice.push(`These added pages may still be online: ${stillOnline.join(', ')}. Unpublish them with Sidekick.`);
-  if (notIndexed.length) advice.push(`The index wasn't updated for ${notIndexed.join(', ')}. Republish every page to update it.`);
   const end = advice.length ? `Reset finished with problems. ${advice.join(' ')}` : 'The demo matches the backup';
   step(end)(end, advice.length ? 'fail' : 'done');
   return { result: advice.length ? 'problems' : 'ok' };
@@ -966,10 +943,8 @@ async function republishAll(step, notes) {
   const pages = (await daWalk(ROOT)).filter((f) => PUBLISHABLE.has(f.ext) && !isHidden(f.path, ROOT)).map(webPath);
   s(`${pages.length} pages and sheets`, 'done');
   const problems = await publishPages(pages, step, notes);
-  const notIndexed = await indexPages(pages.filter((p) => !problems.includes(p)), step, notes);
   const advice = [];
   if (problems.length) advice.push(`These pages didn't preview or publish, even on retry: ${problems.join(', ')}.`);
-  if (notIndexed.length) advice.push(`The index wasn't updated for ${notIndexed.join(', ')}.`);
   const end = advice.length ? `Finished with problems. ${advice.join(' ')}` : `Published all ${pages.length} pages and sheets`;
   step(end)(end, advice.length ? 'fail' : 'done');
   return { result: advice.length ? 'problems' : 'ok' };

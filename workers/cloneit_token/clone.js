@@ -688,10 +688,6 @@ async function phasePublish(job, deps) {
     ...(pub.andPublish === false ? { publishSkipped: true } : {}),
   };
   delete job.pub;
-  // on Helix 6 a bulk publish updates only the sitemap: the query indexes are built once everything is live
-  if (p.buildIndex && job.result.publish.published && job.result.queryIndex?.copied) {
-    await p.buildIndex(job.site).catch((e) => { job.result.queryIndex.buildError = e.message; });
-  }
   progress(job, 99, 'Giving you edit access in DA');
   return next(job, 'permissions');
 }

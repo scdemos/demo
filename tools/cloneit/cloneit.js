@@ -234,7 +234,6 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
     verified: queryIndexVerified = false,
     skippedNoBaseline = false,
     error: queryIndexError = null,
-    buildError: indexBuildError = null,
   } = queryIndex;
 
   const plainLines = [];
@@ -250,9 +249,6 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
   } else if (queryIndexError) {
     queryLine = `<li class="result-summary-warn">Query index (<code>query.yaml</code>): <strong>not copied</strong> — ${escapeHtml(queryIndexError)}</li>`;
     plainLines.push(`Query index (query.yaml): not copied — ${queryIndexError}`);
-  } else if (queryIndexCopied && indexBuildError) {
-    queryLine = `<li class="result-summary-warn">Query index (<code>query.yaml</code>): copied, but <strong>the index wasn't built</strong> — ${escapeHtml(indexBuildError)}</li>`;
-    plainLines.push(`Query index (query.yaml): copied, but the index wasn't built — ${indexBuildError}`);
   } else if (queryIndexCopied && queryIndexVerified) {
     queryLine = `<li>Query index (<code>query.yaml</code>): copied and <strong>verified</strong></li>`;
     plainLines.push('Query index (query.yaml): copied and verified');

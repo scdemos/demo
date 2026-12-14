@@ -104,7 +104,6 @@ The worker makes these calls during a clone, with the technical account:
 | Helix 6 API | `GET /scdemos/sites/{template}/source/{path}/`, `GET …/source/{path}` | Helix 6: list and read the template's files |
 | Helix 6 API | `POST /scdemos/sites/{site}/source/{path}` | Helix 6: write each file to the demo (images are fetched and stored by the API) |
 | Helix 6 API | `POST /scdemos/sites/{site}/preview/` and `…/live/` (`forceAsync`), `GET …/jobs/{topic}/{job}/details` | Helix 6: bulk preview + publish |
-| Helix 6 API | `POST /scdemos/sites/{site}/index/` | Helix 6: build the query index after the publish |
 | AEM Admin | `GET/POST /config/scdemos/sites/{template}/access/admin/role.json` | Helix 6: add the requester (or someone outside Adobe who looks around first) to the template's `view` role |
 | DA Admin | `GET/POST /source/scdemos/demo-registry/demos.json` | Registry row (best effort) |
 | CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
