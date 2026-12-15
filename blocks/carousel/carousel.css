@@ -24,7 +24,7 @@ main > .section:has(> .carousel-wrapper:last-child) {
   --color-border-strong: rgb(255 255 255 / 55%);
   --color-accent-fill: var(--flame-400);
   --color-accent-fill-hover: #ff9466;
-  --color-accent-glow: rgb(255 122 69 / 35%);
+  --color-accent-glow: color-mix(in srgb, var(--flame-400) 35%, transparent);
   --color-on-accent: var(--ink-1000);
   --color-accent-text: var(--flame-400);
   --color-link: var(--flame-400);

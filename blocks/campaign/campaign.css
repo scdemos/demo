@@ -129,7 +129,7 @@
   --btn-bg: var(--volt-400);
   --btn-fg: var(--ink-1000);
 
-  box-shadow: 0 10px 30px -14px rgb(214 255 61 / 55%);
+  box-shadow: 0 10px 30px -14px color-mix(in srgb, var(--volt-400) 55%, transparent);
 }
 
 .campaign.ink a.button.primary:any-link:hover {

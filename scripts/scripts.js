@@ -738,12 +738,15 @@ function errorContent(found) {
   return content;
 }
 
-/** Puts the fragment's sections in the page, with the "404" graphic on top. */
+/**
+ * Puts the fragment's sections in the page, with the "404" graphic on top. When the fragment's first
+ * section has its own image (a site's own 404 illustration), that image takes the graphic's place.
+ */
 function placeErrorContent(main, content) {
   const sections = [...content.children];
   const art = main.querySelector('.error-code');
   main.replaceChildren(...sections);
-  if (art) sections[0].prepend(art);
+  if (art && sections[0] && !sections[0].querySelector('picture, img')) sections[0].prepend(art);
 }
 
 /**

@@ -6,3 +6,8 @@ url = "https://mcp.adobeaemcloud.com/adobe/mcp/da"
 
 [mcp_servers.adobe-aem-ema]
 url = "https://mcp.adobeaemcloud.com/adobe/mcp/ema"
+
+# Browser for the one da.live sign-in (site-tab.js runs in that tab). VS Code uses its integrated browser instead.
+[mcp_servers.playwright]
+command = "npx"
+args = ["-y", "@playwright/mcp@0.0.87"]

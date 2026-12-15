@@ -32,15 +32,16 @@ a demo in a personal account or in another org.
 | GitHub repo | Always `scdemos/<slug>` | `github.com/scdemos/acmeinvest` |
 | DA site | Always `scdemos/<slug>`, the same name as the repo, so the Config Service maps code → content automatically | `da.live/#/scdemos/acmeinvest` |
 | Preview | `https://main--<slug>--scdemos.aem.page/` | |
-| Page scope | Real pages only (F1), same slugs. **Always:** the SC's URL (home of the demo) and every top-nav page. **Plus what they depend on:** pages their CTAs and forms lead to (contact, thank-you), the footer's legal pages (privacy, terms, disclaimer) and one page per distinct template (article, event, product, fund). Typically 8–15; ask the SC once only if it exceeds 20. Never invent pages. | |
+| Page scope | Real pages only (F1), same slugs. **Always:** the SC's URL (home of the demo) and every top-nav page. **Plus what they depend on:** pages their CTAs and forms lead to (contact, thank-you), the footer's legal pages (privacy, terms, disclaimer) and one page per distinct template (article, event, product, fund). Typically 8–15. Above 20, don't ask: keep the first 20 by that priority (SC's URL, top nav in nav order, CTA/form targets, legal, one per template), record the rest in run.json `deferred`, and list them in the handoff. Never invent pages. | |
 | Locale | From the URL path | `en` |
 | Customer name | From `og:site_name`, otherwise the `<title>` brand, otherwise the domain | `Acme Investments` |
 
-Announce the derived values in **one line**, together with the **commit approval** (P8):
-"I'll create and commit to `scdemos/<slug>` (customer repo only). Base changes will be
-proposed separately." Treat the SC's go-ahead (or the original prompt, if it already says
-"go"/"autopilot") as approval for commits to the **customer repo only**. Then continue without
-waiting.
+Announce the derived values in **one line**, together with what the run will do (P8):
+"Building the demo in `scdemos/<slug>`: I'll commit and push there, write its DA site and preview it.
+Base changes will only be offered as a PR." **Running `/customer-demo` is the SC's approval** for
+exactly that: commits and pushes to the **customer repo** `scdemos/<slug>` (never `scdemos/demo` or
+another SC's demo), writes to its DA site, and preview. Publishing waits for the gates (phase 10a).
+Then continue without waiting.
 
 **SC identity.** Roles and publish approvers need the SC's Adobe email. Read it with
 `site-tab.js` `{ op: 'whoami' }` in the signed-in da.live tab (phase 0), falling back to
@@ -59,10 +60,10 @@ reason. The Lighthouse gate (100 on mobile and desktop) is waivable only by the 
 | # | Rule | Enforced by |
 |---|---|---|
 | F1 | **Real pages.** Every demo page is a page of the customer site (same slug where possible). No invented pages, no base pages left live (they're backed up in 7a). | scope list from the SC's URL + nav; `lint:base-leftover`; `doctor:index` |
-| F2 | **Real content.** Headings, copy, stats, CTAs, images and forms come from the original pages (`scrape/<page>/outline.json`, `assets/`). Never write filler copy. Allowed new text, outside the migrated pages only: a short "for illustration only" note on mocked data, block library and walkthrough docs, base UI strings (search, form messages, login labels) and gated-content teasers built from the page's own copy. | `compare:provenance`, `compare:headings`, `compare:text`, `compare:media` |
+| F2 | **Real content.** Headings, copy, stats, CTAs, images and forms come from the original pages (`scrape/<page>/outline.json`, `assets/`). Never write filler copy. Allowed new text, outside the migrated pages only: a short "for illustration only" note on mocked data, block library and walkthrough docs, base UI strings (search, form messages, login labels) and gated-content teasers built from the page's own copy. | `compare:provenance`, `compare:headings`, `compare:text`, `compare:media`, `compare:media source`, `lint:hotlink-images` |
 | F3 | **Same chrome.** The header has the original's anatomy (rows: utility bar / main nav / sub-nav; logo size and placement; sticky; search, region, login CTAs; the full dropdown / mega-menu tree from `design.json`). Same for the footer. | `compare:header layout`, `compare:header items`, `compare:footer links`, `compare:side rail` |
 | F4 | **Same layout.** Section by section: alignment (centered vs left), text width, full-bleed bands, tone (dark/light), columns, and every carousel/slider, tab set and accordion. | `compare:layout`, `compare:carousels`, `compare:section count` |
-| F5 | **Same look.** Type scale, button and card styles, container width and spacing follow `design.json`; verified by eye, page by page, original next to demo at 1440 and 390 px. | `compare --final` → `review.json` (one written verdict per page) |
+| F5 | **Same look.** Type scale, button and card styles, container width and spacing follow `design.json`; verified by eye, page by page, original next to demo at 1440 and 390 px. | `compare:brand look` (fonts, colours, CTA, logo), `doctor:code:base-literals`, and `compare --final` → `review.json` (one written verdict per page) |
 
 ## Operating principles (read first, apply in every phase)
 
@@ -108,6 +109,11 @@ automated checks: `scripts/doctor.mjs` (site health) and `scripts/lint-content.m
 - `scripts/admin.mjs`: AEM Admin API without a browser: preview, publish, unpublish, unindex, code sync, status, config.
 - `scripts/browser/site-tab.js`: DA + AEM Admin API from the signed-in da.live tab (no tokens): whoami, list, move, bulk preview/publish/unpublish, status, code sync, base backup.
 - `scripts/browser/design.js` / `inventory.js`: in-page probes (design analysis; fidelity inventory) used by `scrape.mjs` / `capture.mjs` and runnable in the integrated browser.
+- `references/ema-brief.md`: **EMA as the migration engine** (phase 3c): guardrails, the first message, the review loop, bringing code and content home.
+- `scripts/ema-message-check.mjs`: checks a message before it goes to EMA (replay triggers, publish requests, other sites); `--next` picks the next held message.
+- `scripts/ema-pull.mjs`: splits EMA `download_files` output back into repo files, byte-checked; site code only, protected files refused.
+- `scripts/dev-server.mjs`: starts `aem up` on the first free port from 3000 and records it in `.customer-demo/dev-server.json`; every script that needs the local demo reads it from there.
+- `scripts/health.mjs`: render sweep of every scoped page at 1440 and 390 px (HTTP, blocks loaded, broken images, script errors, 4xx, sideways overflow with the culprit element, one H1). Run before parity.
 - `scripts/docs-check.mjs`: keeps `SC-QUICKSTART.md` and the docs in sync with the skill (pre-commit).
 - `SC-QUICKSTART.md`: the SC-facing one-pager. **Any change to SC-facing behavior (prompts,
   approvals, setup, outputs, troubleshooting) updates it in the same change**; `docs-check.mjs`
@@ -116,6 +122,12 @@ automated checks: `scripts/doctor.mjs` (site health) and `scripts/lint-content.m
 ## Pipeline
 
 Track each phase as a todo. Run the phases in order. Keep going until the handoff, unless you hit a ⛔ blocker.
+
+**Engine.** When the EMA MCP answers in phase 0, EMA does the bulk migration (phase 3c): brand, block
+mapping, content, chrome, media. You brief it, review it, bring its work home, and then walk phases
+4–7 as the checklist for what EMA left, fixing gaps yourself. Without EMA, run phases 4–7 by hand.
+Either way the gates decide: `health.mjs`, then `parity.mjs` (definition of done: the demo looks
+like the customer's real site, on the base's blocks), then `lighthouse.mjs`.
 
 **Run state (resume, never redo).** Keep `.customer-demo/run.json` in the demo repo (git-ignored)
 and update it after every step: `{ site, customerUrl, scope: [{ original, demo, template, status }],
@@ -131,7 +143,8 @@ Do all of this **before** any work, in one go, and report only what needs the SC
    Lighthouse, `playwright-core` + the **matching** Chromium in `~/.cache/customer-demo`, never in
    `package.json`).
 2. **The one sign-in (integrated browser).** Open `https://da.live/#/scdemos/<slug>` in the harness's
-   browser (VS Code: `openBrowserPage`; Claude Code / others: Playwright MCP). If it shows the Adobe
+   browser (VS Code: `openBrowserPage`; Claude Code, Cursor, Codex, Gemini: the `playwright` MCP server
+the repo configures, pinned in `.mcp.json` and the other configs). If it shows the Adobe
    sign-in, ask the SC **once**: "Sign in to da.live in the browser tab I opened, then say done."
    Then run `site-tab.js` `{ op: 'whoami' }` → the SC's email and the token's remaining hours. That
    tab now covers **DA and the AEM Admin API** (da.live sends the IMS token to both), so no token is
@@ -142,10 +155,12 @@ Do all of this **before** any work, in one go, and report only what needs the SC
    `.codex/config.toml`, `.gemini/settings.json`; keep the server names `da` / `adobe-aem-ema` / `github` and
    the URLs identical in all of them): **DA** `da_list_sources(org: "scdemos", repo: "<slug>")`, **GitHub**
    `get_me`. If either fails, ask the SC to sign in to that server in their tool (same message as
-   step 2). **EMA** is optional (scraping fallback). Gemini CLI and Codex don't preconfigure GitHub (it
+   step 2). **EMA** (`adobe-aem-ema`) is the migration engine (phase 3c): call `get_current_site`. If it answers, record `engine: "ema"` in run.json; if the server is missing or signed out, record `engine: "manual"` and continue without it (never block on EMA). Gemini CLI and Codex don't preconfigure GitHub (it
    needs a token there): use `git` / `gh` with the SC's existing credentials for commits and pushes.
-4. **Dev server:** `aem up` in the demo repo (phase 1b), so every browser test runs on
-   **http://localhost:3000**.
+4. **Dev server:** `node .skills/customer-demo/scripts/dev-server.mjs` in the demo repo (phase 1b).
+   It takes the first free port from 3000 (another project's `aem up` often holds 3000; it never
+   stops a server it didn't start) and records the URL in `.customer-demo/dev-server.json`. Every
+   browser test runs there; `parity.mjs`, `health.mjs` and `capture.mjs` read it themselves.
 
 Then work unattended: the only other reasons to talk to the SC are the ⛔ blockers in the failure
 policy.
@@ -163,15 +178,17 @@ and for the gates.
 | DA documents, moves, media | DA MCP (`da_*`), or `site-tab.js` `list` / `move` | DA MCP |
 | DA site config sheets | `mergeDaConfig` from `da-config.mjs` evaluated in the da.live tab | `da-config.mjs` with `DA_TOKEN` |
 | Design analysis of the original | open the page, evaluate `browser/design.js` + `browser/inventory.js` | `scrape.mjs --headed` (writes the same files) |
-| Look at the demo, use features (P1) | tab on `http://localhost:3000/<page>` at 1440 and 390 px | `capture.mjs --base http://localhost:3000` |
+| Look at the demo, use features (P1) | tab on `<dev server URL>/<page>` at 1440 and 390 px | `capture.mjs` / `health.mjs` (default to the dev server URL) |
 | Fidelity gate | (review screenshots side by side in tabs) | `capture.mjs` + `compare.mjs` (the gate itself) |
 | Site health / content lint | n/a | `doctor.mjs`, `lint-content.mjs` |
 
 How to evaluate a helper in the integrated browser: read the file, then
 `runPlaywrightCode` → `return page.evaluate(<file contents>, { op: 'bulk', site: '<slug>', action: 'publish', paths })`
-(raise `timeoutMs` for jobs). Browser tests always target **http://localhost:3000** (code from the
+(raise `timeoutMs` for jobs). Browser tests always target **the dev server** (`dev-server.mjs --status`; code from the
 working copy, content from `main--<slug>--scdemos.aem.page`), never the CDN, which can serve stale
-CSS for minutes after a push. If localhost isn't up, run `aem up` (phase 1b) first.
+CSS for minutes after a push. If it isn't up, run `dev-server.mjs` (phase 1b) first. If the
+integrated browser can't open localhost, use the scripts: `lib/pw.mjs` falls back to the installed
+Chrome or Chromium (`CHROME_PATH` overrides it) when Playwright's own browser isn't there.
 Never print or store tokens. Session/todo tracking: use the harness's task list if it has one;
 otherwise keep a short checklist in the run report.
 
@@ -206,10 +223,11 @@ So the skill **attaches** to an existing site:
 Usually you're already in the demo repo (CloneIt's "Open in VS Code"). If not, clone it **next to the
 SC's workspace** (never a hidden temp dir): `git clone https://github.com/scdemos/<slug>.git <workspace-parent>/<slug>`.
 ```bash
-cd <demo repo> && aem up --no-open --forward-browser-logs   # detached/async, keep it running
+cd <demo repo> && node .skills/customer-demo/scripts/dev-server.mjs   # first free port from 3000, detached
+node .skills/customer-demo/scripts/dev-server.mjs --status            # → the URL (exit 1 if it's down)
 ```
 (`aem` missing? `npm install -g @adobe/aem-cli`; `setup-check.mjs --fix` reports it.)
-- Tell the SC in one line: "Watch it build at http://localhost:3000. Code is
+- Tell the SC in one line: "Watch it build at <dev server URL>. Code is
   `<workspace-parent>/<slug>`."
 - `aem up` serves **local code** with content proxied from `main--<slug>--scdemos.aem.page`.
   Every code change in phases 4–6 shows up live at localhost before it is pushed.
@@ -301,12 +319,40 @@ actually rendered (`assets/` + `assets.json`).
 1. `scrape.mjs` already saved the rendered images, captured from the browser's own network
    responses: no CORS, no re-fetch, works on bot-protected CDNs. Resize large ones (≤1600 px).
 2. Push them to a **temporary branch** `assets` of the (public) customer repo, and call
-   `da_upload_media(sourceUrl: raw.githubusercontent.com/scdemos/<slug>/assets/<file>)`
-   (DA can't fetch from customer CDNs). Use `sourceUrl`, not `base64Data`, to keep tool
-   payloads small. Use the `alt` values from `assets.json`.
+   `da_upload_media(sourceUrl: "https://raw.githubusercontent.com/scdemos/<slug>/assets/<file>")`
+   (commit the files at the branch root; DA can't fetch from customer CDNs). Use `sourceUrl`, not
+   `base64Data`, to keep tool payloads small. Use the `alt` values from `assets.json`. **Use the
+   `url` (else `path`) the upload returns**, never the path you requested: record each in
+   `.customer-demo/assets.json` (`original → uploaded`) and author pages, nav, footer and metadata
+   from that map.
 3. Delete the branch: `git push origin --delete assets`.
-4. Logos are often SVGs with hidden embedded rasters. Prefer the site's header PNG wrapped
-   in an `<svg><image href="data:…">` as `icons/logo.svg`.
+4. Logos are often SVGs with hidden embedded rasters. Prefer the site's own SVG (`assets/logo.svg`);
+   otherwise wrap the header PNG in an `<svg><image href="data:…">`. It becomes `/icons/logo.svg`
+   in the DA site (phase 4).
+
+### 3c. Migrate with EMA (default engine) · P4 P7 (F1–F5)
+Skip this phase when run.json has `engine: "manual"`. Follow **`references/ema-brief.md`**; in short:
+1. **Back up first.** Run phase **7a step 1–3** now (backup of the base demo pages, unpublished):
+   EMA overwrites at the original slugs. (`backup` skips a root nav/footer that doesn't exist:
+   CloneIt keeps them in `/fragments/`, which moves with the backup.)
+2. **Load the site** in EMA (`get_current_site`, then `switch_site` to
+   `https://main--<slug>--scdemos.aem.page` only when no other run is loaded; see the guardrails).
+3. **Brief.** Fill the first message from the brief with the customer URL and the phase-3 scope,
+   save it as `ema/01-migrate.held.md`, check it with `ema-message-check.mjs`, send it with
+   `new_session: true`, rename it `.sent.md`. Add `ema/` and `.customer-demo/` to `.git/info/exclude`.
+4. **Watch and review** every 2 minutes while EMA works (`check_chat_status`,
+   `list_changed_content`, `list_changed_files`); write the fixes into the next held message; send
+   it when the turn ends. Loop until EMA's report and your checks are clean (2–3 rounds is normal).
+5. **Bring it home.** Code: `download_files` → `ema-pull.mjs` → review → lint → `doctor.mjs --only
+   code` → commit and push. Content: `push_content_to_da` → `site-tab.js` `auditImages`, then
+   `writeSheet` (forms, redirects), `mergeMetadata` (never replace `metadata.json`) and `putIcon`
+   (the customer's logo as `/icons/logo.svg` in DA, never in git) → bulk preview. Check that
+   `/fragments/404` and the nav's brand section (`:logo:`) came through (`lint-content.mjs`).
+6. **Walk phases 4–7 as the checklist** against what EMA built (brand tokens and fonts, logo and
+   favicon, constructs and manifest, fragments, metadata, chrome) and fix the gaps yourself. EMA's
+   report is input, not proof: the gates in phases 9–10 decide.
+Record each step in run.json (`ema: { session, sent: [...], pulled, synced }`) so a resumed run
+never sends the first message twice.
 
 ### 4. Brand (reskin, no rebuild) · P6
 Walk **`references/base-assumptions.md`** and decide every row; the steps below cover the brand rows.
@@ -322,20 +368,40 @@ and dark mode re-maps the same primitives. Map the customer's colors to the ramp
 - dark-scheme highlight and focus → `--volt-400`
 - radius and shadows: `--radius-*` and `--shadow-*` in the structural tokens just below
 
-Fonts:
+Fonts (policy, no question needed):
+- `scrape.mjs` records the customer's `@font-face` rules in `design.json` `brand.fonts`.
 - If the customer font is open (Google Fonts or OFL), download the woff2 into `/fonts`, and
   add `@font-face` to `styles/fonts.css`.
-- If it is proprietary, pick the closest open font (match x-height, width and weight) and
-  write the reason in the handoff.
+- If it is proprietary, pick the closest open font (match x-height, width and weight), and record
+  it in run.json `brand.fontSubstitutes` (`{ "<customer family>": "<open family>" }`). `parity.mjs`
+  passes that map to the brand-look check, so the substitute passes without a waiver, while a base
+  demo font left on the page still fails. Name each substitute in the handoff. Never copy licensed
+  font files into the repo.
 - Keep a metric-matched fallback so the page has no layout shift (CLS).
 
 Logo and favicon:
-- Upload the logo to DA with `da_upload_media` and reference it in `nav`.
-- Replace `favicon.ico`.
+- **Icons live in the DA site's `/icons/` folder, like the base** (CloneIt copied the base's there),
+  so authors can swap them without a code change. Replace **`/icons/logo.svg`** there with the
+  customer's logo: `site-tab.js` `{ op: 'putIcon', site, name: 'logo', svg: '<svg …>' }` writes it
+  (backing up the base's once), then previews and publishes it. Prefer their SVG (`scrape.mjs`
+  saves the header's inline SVG to `assets/logo.svg`); a raster logo is wrapped as
+  `<svg><image href="data:…">` (3b step 4). Don't commit `icons/*.svg` to git: a repo file
+  overrides the DA one, and authors can't change it any more. Never upload the logo as page media.
+  Replace the other base icons the site shows (rail mark, social) the same way.
+- In the nav's brand section (the first section, or the second when there is an announcement bar),
+  the home link holds `:logo:`. Leave the link text empty when the logo is a wordmark, so the name
+  doesn't show twice. Never leave the brand section empty: rendering drops it, the menu moves into
+  its place, and the header shows a menu link as the brand (`lint:nav-brand` fails on it).
+- The favicon is code: commit the customer's as `favicon.ico` in the repo root (`scrape.mjs` saves
+  it, role `favicon`).
+- `doctor.mjs --only icons` fails while `/icons/logo.svg` or `/favicon.ico` is still the base's
+  (`icons:brand-files`), and parity's brand-look check compares the logo's proportions.
 
 Then:
-- Grep block CSS for literal brand colours (`rgb(214 48 13`, `#d6300d`, `rgb(124 92 255` …) and
-  move any you find onto tokens.
+- Run `doctor.mjs --site <slug> --only code`: `code:base-literals` lists every base colour literal
+  left in CSS (hex or rgb, any alpha; the base values are in `demo-manifest.json`
+  `brandSlots.baseValues`). Move each onto a token (`color-mix(in srgb, var(--x) N%, transparent)`
+  for alpha). The base is fully tokenised, so a literal is always something new.
 - **Fold** button and heading changes into the existing rules. Don't append an override
   layer; stylelint `no-duplicate-selectors` will fail.
 - Remove decorative base effects the customer doesn't use: body gradient blobs, button
@@ -389,10 +455,11 @@ Decision rules:
 - When in doubt between levels 3 and 5, prototype the variant. If the CSS fights the
   base block (heavy `!important`, reordering DOM in CSS), switch to a new block.
 
-Record the decision for **every line of the design brief** in session SQL (`page, section,
-customer_pattern, level, construct, rationale, status`): every section of every page **plus** the
+Record the decision for **every line of the design brief** in `.customer-demo/mapping.json`, an array
+of `{ page, section, customer_pattern, level, construct, rationale, status }` (use the harness's
+SQL or task tools as a view if it has them, but the JSON file is the record, so a resumed run has it): every section of every page **plus** the
 chrome rows (`header`, each nav item with children, `footer`, `type`, `buttons`, `cards`, `container`).
-A row is `done` only after the construct exists and renders like the original on localhost:3000.
+A row is `done` only after the construct exists and renders like the original on the dev server.
 Nothing is skipped because the base has no match: an unmappable pattern gets a **new construct** at
 the right level (variant, section style, block, chrome variant), named generically, and goes into
 `references/demo-manifest.json` **and** the DA block library (phase 9b) so the SC can use it in the
@@ -445,6 +512,15 @@ Keep the first section substantive. EDS loads only the first section eagerly, so
   `{ op: 'bulk', site: '<slug>', action: 'publish', paths: [...] }` (preview + live, waits for the
   AEM jobs, returns only the failures). Headless: `admin.mjs publish`. This is also the only reliable
   way to preview **sheets**: the DA MCP preview of `metadata.json` fails with an html2md 404.
+- **404 page (F2, F5).** The base keeps `/fragments/404` through the backup, so it still holds the
+  base's copy until you rewrite it. Open a URL that can't exist on the customer site
+  (`<origin>/customer-demo-404-check-7f3a`) and rewrite `/fragments/404` from what it shows:
+  - their heading, text and links, pointing at demo pages;
+  - their illustration as an image in the first section, which replaces the base's "404" graphic;
+  - the `page-not-found` and `go-back` placeholders in their wording.
+  If the customer site has no 404 page (it redirects home), write a short one in their voice from
+  their own nav labels. `lint-content.mjs` fails on base copy or broken links in it (`lint:404-*`),
+  and `parity.mjs` compares the 404 page like any other page.
 - Data-heavy or regulated content (AUM, fund facts): use `cards stats` / `table striped`
   plus a "Demo content for illustration only" note.
 - Links: point every CTA at a page you actually create, or at an anchor (`/about-us#news`).
@@ -483,8 +559,8 @@ index.html` shows the block table structure):
   Robots metadata table in nav; it renders in the header.
 - `footer.html`, the `metadata.json` sheet (url, robots, color-scheme), and
   `forms/<name>.json` for the forms.
-- Icons: add the customer's (`icons/logo.svg`, rail/social icons) to the customer repo; check every
-  `:icon:` used resolves (`doctor.mjs --only icons`).
+- Icons: replace the base's in the DA `/icons/` folder with the customer's (`site-tab.js` `putIcon`:
+  logo, rail mark, social icons); check every `:icon:` used resolves (`doctor.mjs --only icons`).
 
 ### 8. Bake in demo features · P1 P3 P8
 - **Experiments, campaigns and audiences are not set by default.** The code ships them; the SC
@@ -543,9 +619,13 @@ index.html` shows the block table structure):
 
 ### 9. QA loop (maximum 3 passes per page; fidelity gate) · P4 P5 P9
 After the third pass a page that still fails is **not** shipped silently: mark it `failed` in the
-run state, list the failing checks in the handoff, and ask the SC for a decision (fix scope, accept
-with an `SC:` waiver, or drop the page).
-- Per page, in the integrated browser: the original in one tab, `http://localhost:3000/<page>` in
+run state with its failing checks, and **keep going** with the other pages and phases (don't wait).
+The handoff ends with one list of these pages, each with the SC's options (fix scope, accept with an
+`SC:` waiver, or drop the page).
+- **Health first:** `node $S/health.mjs` (scope from run.json, base from the dev server) must pass
+  before any by-eye pass: blocks loaded, no broken images, no script errors or 4xx, no sideways
+  scrolling at 390 px (it names the overflowing section and element), one H1.
+- Per page, in the integrated browser: the original in one tab, `<dev server URL>/<page>` in
   another, at 1440 and 390 px. Walk the phase-5 table top to bottom (header, each section, footer)
   and fix every difference before moving on. Check: blocks decorated, no broken images, no console
   404s. A 404 often means a block expects an index (`faq` → `/faq-index.json`).
@@ -585,7 +665,7 @@ quality. Run the fidelity tooling:
 ```bash
 S=.skills/customer-demo/scripts
 node $S/capture.mjs --base <original origin+path> --pages "/,/x,..." --out fid/orig --headed
-node $S/capture.mjs --base http://localhost:3000 --pages "/,/x,..." --out fid/demo --scheme dark
+node $S/capture.mjs --pages "/,/x,..." --out fid/demo --scheme dark
 node $S/compare.mjs --original fid/orig --demo fid/demo --out fid/fidelity.html --map "/x=/y"
 # mobile: same with --width 390 into fid/orig-390 and fid/demo-390
 ```
@@ -608,7 +688,7 @@ Fidelity tooling gotchas (learned in the pilot):
   scroll the whole page slowly first, or sections appear blank. Pre-seed the gate's
   `localStorage` key (`site-gate`) and open pages with `?consent=decline` to keep modals out of
   the shots.
-- Capture the demo from `localhost:3000` (`aem up`) after CSS changes. The `aem.live` CDN can
+- Capture the demo from the dev server (`dev-server.mjs`) after CSS changes. The `aem.live` CDN can
   serve stale CSS for a few minutes after a push.
 - Originals often split one visual heading into several elements or wrap body copy inside a
   heading. The headings check matches on substrings and prefixes; read the remaining misses
@@ -622,22 +702,33 @@ or ready before that, whatever the earlier phases reported. This is a fresh pass
 site, as if someone else built it and you're the reviewer:
 
 ```bash
-aem up                                                    # in the demo repo; parity checks localhost serves THIS demo
+node .skills/customer-demo/scripts/dev-server.mjs --status || node .skills/customer-demo/scripts/dev-server.mjs
+node .skills/customer-demo/scripts/health.mjs             # must pass first: parity on a broken page is noise
 node .skills/customer-demo/scripts/parity.mjs             # scope + customer URL from .customer-demo/run.json
 # → fid/parity.md: matrix (page × design, content, look & feel, functionality) + FIX LIST
 ```
-It captures every scoped page of the original (once) and of `http://localhost:3000` (every round) at
+It captures every scoped page of the original (once) and of the dev server (every round) at
 1440 and 390 px, uses both like a visitor (`--interact`), adds a dark-OS pass, and runs the strict
-`compare.mjs --final` gate. Then loop, **page by page**:
-1. Open the page's fix list, and the original and `http://localhost:3000/<page>` side by side in the
+`compare.mjs --final` gate. The goal is a demo a customer would take for their own site, built on
+the base's blocks. Besides structure, content and function, two checks hold the look to the real site:
+- **brand look**: body and heading fonts (a base font still showing is named as such), text, link,
+  header and CTA colours (ΔE ≤ 12), CTA fill or outline, corners and text case, H1 weight and case,
+  and the logo's proportions;
+- **media source**: no base demo stock image on a migrated page (matched by DA content hash against
+  the base site; cached in `fid/base-media.json`), nothing hotlinked from the customer's hosts,
+  nothing served from the base demo.
+Both are fidelity checks: only the SC can waive them (`SC:` reason, e.g. a licensed font).
+Then loop, **page by page**:
+1. Open the page's fix list, and the original and `<dev server URL>/<page>` side by side in the
    integrated browser.
 2. Fix every item at its root: content in DA (copy, images, fragments, metadata), code in the demo
    repo (blocks, variants, section styles, header/footer, tokens). New patterns go back to phase 5
    (construct + manifest + library), not into a waiver.
 3. Preview the changed DA docs (`site-tab.js` `bulk` `preview`); code changes show on localhost at once.
 4. Re-run only what failed: `parity.mjs --pages "<failed pages>"`. Original captures are reused.
-5. Stop a page after **3 rounds**: it stays ❌ in the matrix and the SC decides (fix scope, an
-   `SC:` waiver, or drop it). Nothing else may turn a ❌ into ✅.
+5. Stop a page after **3 rounds**: it stays ❌ in the matrix, the run continues, and the SC decides
+   at the handoff (fix scope, an `SC:` waiver, or drop it). Nothing else may turn a ❌ into ✅, and
+   nothing is published while a page is ❌ unless the SC waived it.
 
 Before the last round, do the by-eye pass below (step 0) and write `fid/review.json`; pass it with
 `--review fid/review.json`. When parity is complete: commit, push, publish the changed pages
@@ -651,7 +742,7 @@ site holds only the customer demo: `site-tab.js` `{ op: 'purgeBackup', site: '<s
 state. If parity didn't pass (the SC is deciding on ❌ pages), keep the backup and say so in the
 handoff.
 0. **Fidelity re-check (F1–F5), page by page, in the integrated browser** (original tab next to
-   `http://localhost:3000`, 1440 then 390 px):
+   the dev server URL, 1440 then 390 px):
    - F1: the page list is the scoped list of real customer pages; no base page is live
      (`site-tab.js` `status` on two base paths → 404).
    - F2: read every section: is each heading, paragraph, stat, CTA and image the original's? Replace
@@ -690,7 +781,7 @@ handoff.
 3. **Assumptions (P6):** walk `base-assumptions.md`; every row has a customer decision.
    Look in particular at controls that only appear in flows: the search results page,
    form buttons and selects, the empty and error states of forms, and modals.
-4. **Outcomes (P1):** in the integrated browser on localhost:3000, use every feature: search with
+4. **Outcomes (P1):** in the integrated browser on the dev server, use every feature: search with
    two customer terms, every form (dry-run), any interactive block, the theme toggle (if any), the gate
    and consent buttons, every dropdown / mega menu, and the carousel controls (plus experiment and
    campaign URLs only if the SC asked for them).

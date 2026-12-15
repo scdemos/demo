@@ -5,6 +5,13 @@
     },
     "adobe-aem-ema": {
       "httpUrl": "https://mcp.adobeaemcloud.com/adobe/mcp/ema"
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.87"
+      ]
     }
   }
 }

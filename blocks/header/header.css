@@ -86,12 +86,20 @@ header:has(> .header) {
 .header .header-brand {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   gap: 0.55rem;
   color: var(--color-text-strong);
   font-size: 1.35rem;
   font-weight: var(--weight-black);
   letter-spacing: -0.04em;
   text-decoration: none;
+}
+
+/* a long brand name truncates on small phones instead of pushing the bar wider than the screen */
+.header .header-brand > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header .header-brand:hover {
@@ -363,16 +371,22 @@ header:has(> .header) {
 /* actions */
 .header .header-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--gap-3xs);
   margin-left: auto;
 }
 
+/* below 600px the market switcher lives in the drawer only, so the bar fits a 360px phone */
+.header .header-actions .header-market {
+  display: none;
+}
+
 .header .header-icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2.5rem;
+  height: 2.5rem;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
@@ -658,6 +672,15 @@ header:has(> .header) {
 @media (width >= 600px) {
   .header .header-actions .header-cta {
     display: inline-flex;
+  }
+
+  .header .header-actions .header-market {
+    display: block;
+  }
+
+  .header .header-icon-btn {
+    width: 2.75rem;
+    height: 2.75rem;
   }
 
   .header .chrome-market-code {

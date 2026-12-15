@@ -47,9 +47,7 @@ async function bulk(topic, route, del = false) {
   const r = await call('POST', `/${route}/${org}/${site}/${ref}/*`, del ? { paths, delete: true } : { paths, forceUpdate: true });
   if (!r.json?.job) throw new Error(`${route}: ${r.status} ${r.error || r.text.slice(0, 120)}`);
   for (let i = 0; i < 90; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
     await new Promise((s) => { setTimeout(s, 2000); });
-    // eslint-disable-next-line no-await-in-loop
     // the job's own link: its topic differs per operation (publish, unpublish, …)
     const self = r.json.links?.self?.replace(API, '') || `/job/${org}/${site}/${ref}/${r.json.job.topic || topic}/${r.json.job.name}`;
     const d = await call('GET', `${self}/details`);
@@ -82,7 +80,6 @@ async function main() {
     ok = (await bulk('preview', 'preview', true)) && ok;
   } else if (cmd === 'unindex') {
     for (const p of paths) {
-      // eslint-disable-next-line no-await-in-loop
       const r = await call('DELETE', `/index/${org}/${site}/${ref}${p}`);
       console.log(`${r.status < 300 ? '✅' : '❌'} unindex ${p} ${r.status}`);
       ok = ok && r.status < 300;
