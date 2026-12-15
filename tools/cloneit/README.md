@@ -3,7 +3,7 @@
 Create a demo from the **scdemos demo site** (`scdemos/demo`: content and code) in one run. Every demo
 gets **its own repo** `scdemos/<site>` (created from `scdemos/demo`, added to AEM Code Sync, you as admin)
 and **its own DA folder**, so it can be demoed as is and customized later (content and code) with the
-`customer-demo` AI skill. CloneIt shows that prompt and an "Open in VS Code" link at the end.
+`customer-demo` AI skill. CloneIt shows that prompt, the clone command and what to expect at the end; it works the same in any AI coding tool.
 
 CloneIt copies all of the demo site's content except the top-level `drafts` and `demo-docs` folders and any paths the template's row in [the template sheet](../../workers/cloneit_token/README.md#templates) skips (so `/en`, `/de`, `/media`, … come along unless skipped), **all DA config sheets** (`scdemos/demo` references rewritten; publish
 approvers set to you), the AEM site config (you as admin; people you share it with as editors get author and publish), the query
@@ -60,7 +60,7 @@ The new site uses `https://content.da.live/scdemos/{sitename}/` as its content s
 2. Optionally enter the **customer site** URL (e.g. `https://www.acme-investments.com/en`): the **site name** is then suggested from its domain (`acme-investments`) and you can edit it. Without a customer site, type the site name yourself (lowercase, numbers and hyphens, max 50 chars; if it's taken, add e.g. `-2`). CloneIt doesn't read or copy the customer's website; it puts the URL in the ready-to-paste AI prompt shown at the end.
 3. Enter your **GitHub username** once (remembered in this browser). It must be an scdemos member; you become admin of the new repo.
 4. Click **Create demo** and wait for the progress steps.
-5. Open the preview, DA or repo links. To customize it, open the repo (**Open in VS Code**) and paste the prompt CloneIt shows (`/customer-demo <customer site>`) there to make it look like the customer.
+5. Open the preview, DA or repo links. To customize it, clone the repo (**Copy clone command**), open it in your AI coding tool (Claude Code, GitHub Copilot, Cursor, Codex, Gemini) and paste the prompt CloneIt shows (`/customer-demo <customer site>`) there to make it look like the customer.
 
 ---
 

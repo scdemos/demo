@@ -9,7 +9,7 @@ customer's real site and passes the gates. You sign in once and do the final loo
 ## Before your first demo (once, about 10 minutes)
 | You need | How |
 |---|---|
-| An AI harness | VS Code + **GitHub Copilot** (agent mode, best: its integrated browser), **Claude Code**, Cursor, Gemini CLI, or the ChatGPT desktop app / Codex. Open the demo repo (CloneIt's **Open in VS Code**). Claude Code, Cursor, Codex and Gemini get a browser through the `playwright` MCP server the repo configures. Codex finds the skill in `.agents/skills` (invoke it as `$customer-demo <url>`). |
+| An AI harness | VS Code + **GitHub Copilot** (agent mode, best: its integrated browser), **Claude Code**, Cursor, Gemini CLI, or the ChatGPT desktop app / Codex. Clone the demo repo (CloneIt's **Copy clone command**) and open it in your tool. The steps are the same in every tool. Claude Code, Cursor, Codex and Gemini get a browser through the `playwright` MCP server the repo configures. Codex finds the skill in `.agents/skills` (invoke it as `$customer-demo <url>`). |
 | MCP servers signed in | **DA** and **EMA** (+ GitHub) come preconfigured; accept the sign-in prompts. See *Connect DA and EMA* below. |
 | Access | Write access to the **`scdemos`** DA org with your Adobe account. |
 | Tools | Run **`node .skills/customer-demo/scripts/setup-check.mjs --fix`** once. It checks Node (20.19+ or 22.13+), git, the AEM CLI and Lighthouse, runs `npm ci` so lint works, installs Playwright outside the repo (or uses your installed Chrome), and tells you which sign-in route it found. |
@@ -23,7 +23,7 @@ customer's real site and passes the gates. You sign in once and do the final loo
    and DA folder, adds the repo to AEM Code Sync, copies the demo content and config, and publishes
    everything. You can demo the base site right away.
 2. **Optional: make it look like the customer.** CloneIt shows the prompt with your customer site filled
-   in. Click **Copy prompt**, **Open in VS Code** (or clone the repo in Claude Code) and paste it:
+   in. Click **Copy clone command**, open the repo in your AI coding tool, click **Copy prompt** and paste it:
    ```
    /customer-demo https://www.acme.com/institutional/us/en
    ```
@@ -101,4 +101,4 @@ customer's real site and passes the gates. You sign in once and do the final loo
 **Feedback loop:** each run ends with a retro. When you hit something new, say so. The fix goes
 into the skill, a script check or the base, so the next SC doesn't hit it.
 
-<!-- docs-check: synced-with=7c0aef525cbafad4 -->
+<!-- docs-check: synced-with=ec562e4f728d7850 -->

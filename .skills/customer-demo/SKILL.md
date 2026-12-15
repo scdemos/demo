@@ -204,7 +204,7 @@ otherwise keep a short checklist in the run report.
   query index config, writes the AEM site config (SC as admin, `*@adobe.com`
   author/publish), and **previews + publishes** everything,
 - records the demo in `da.live/#/scdemos/demo-registry` (audit log),
-- hands the SC the prompt `/customer-demo <customer website URL>`, to run inside the new repo ("Open in VS Code"). CloneIt asks for the customer **name** only; the SC adds the website URL.
+- hands the SC the prompt `/customer-demo <customer website URL>`, to run inside the new repo, in whatever AI coding tool the SC uses (CloneIt shows the clone command). CloneIt asks for the customer **name** only; the SC adds the website URL.
 
 So the skill **attaches** to an existing site:
 
@@ -220,7 +220,7 @@ So the skill **attaches** to an existing site:
   line, and offer "create a new demo in CloneIt" for code and design changes.
 
 #### 1b. Start the dev server in the demo repo (the SC watches here)
-Usually you're already in the demo repo (CloneIt's "Open in VS Code"). If not, clone it **next to the
+Usually you're already in the demo repo (the SC cloned it from CloneIt). If not, clone it **next to the
 SC's workspace** (never a hidden temp dir): `git clone https://github.com/scdemos/<slug>.git <workspace-parent>/<slug>`.
 ```bash
 cd <demo repo> && node .skills/customer-demo/scripts/dev-server.mjs   # first free port from 3000, detached
