@@ -8,10 +8,11 @@
  *   node lint-content.mjs --self-test
  *
  * --preview lints aem.page (run it after bulk preview, before publish); the default is aem.live.
+ * Checks include hotlink-images, form-sheet-host, meta-description, meta-image and meta-sitewide.
  */
 import {
   MANIFEST, Report, parseArgs, origins, get, getJson, sheetRows, blocksIn, sectionStyles,
-  hrefs, internalPath, discoverPages, plainPages, text, childDivs,
+  hrefs, internalPath, discoverPages, plainPages, text, childDivs, chromePaths,
 } from './lib/site.mjs';
 
 const knownVariants = Object.fromEntries(Object.entries(MANIFEST.blocks).map(([name, b]) => [
@@ -22,6 +23,57 @@ const markers = MANIFEST.baseContentMarkers?.markers || [];
 const OPTION_TYPES = new Set(['checkbox', 'radio', 'select']);
 
 /* ---------- pure rules ---------- */
+
+/** Image sources must resolve to this site, local preview or this site's DA media. */
+export function lintHotlinkImages(page, html, o, org, site) {
+  const hosts = [new URL(o.live).host, new URL(o.page).host];
+  const bad = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => (m[0].match(/\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i) || []).slice(1).find((v) => v !== undefined))
+    .filter(Boolean).filter((src) => {
+      try {
+        const u = new URL(src.replace(/&amp;/g, '&'), new URL(page, o.live));
+        return !hosts.includes(u.host) && u.hostname !== 'localhost'
+          && !(u.hostname === 'content.da.live' && u.pathname.startsWith(`/${org}/${site}/`));
+      } catch { return true; }
+    });
+  return bad.length
+    ? [['FAIL', 'lint:hotlink-images', 'P4', `${page}: external image sources: ${bad.join(', ')}; import the images into this site's media`, "images hotlinked from the customer's CDN"]]
+    : [];
+}
+
+/** Form sheet links must not point back to another host. */
+export function lintFormSheetHost(page, html, o) {
+  const hosts = [new URL(o.live).host, new URL(o.page).host];
+  const bad = blocksIn(html).filter((b) => b.name === 'form').flatMap((b) => b.rows.flat().flatMap(hrefs))
+    .filter((href) => {
+      try {
+        const u = new URL(href, o.live);
+        return u.pathname.endsWith('.json') && !hosts.includes(u.host) && u.hostname !== 'localhost';
+      } catch { return false; }
+    });
+  return bad.length
+    ? [['FAIL', 'lint:form-sheet-host', 'P3', `${page}: form sheet links point to another host: ${bad.join(', ')}; use a site-relative /forms/x.json link`, 'form sheet points at the original site']]
+    : [];
+}
+
+/** The same non-page-specific metadata on every scoped page belongs in metadata.json. */
+export function lintMetaSitewide(plainByPage) {
+  const pages = Object.entries(plainByPage);
+  if (pages.length < 3) return [];
+  const perPage = pages.map(([, html]) => {
+    const entries = [...html.matchAll(/<div\b[^>]*class="metadata(?:\s[^"]*)?"[^>]*>/g)].flatMap((m) => {
+      const inner = childDivs(html.slice(m.index))[0] || '';
+      return childDivs(inner).map((row) => {
+        const [key, value = ''] = childDivs(row).map(text);
+        return [(key || '').toLowerCase(), value];
+      });
+    });
+    return Object.fromEntries(entries);
+  });
+  const pageKeys = new Set(['title', 'description', 'image', 'keywords', 'template', 'tags']);
+  return Object.entries(perPage[0]).filter(([key, value]) => key && !pageKeys.has(key)
+    && perPage.every((meta) => meta[key] === value))
+    .map(([key, value]) => ['WARN', 'lint:meta-sitewide', 'P7', `${key} = "${value}" is inline on all ${pages.length} scoped pages; set it once in metadata.json`]);
+}
 
 /** Rules for one page's plain html → findings. */
 export function lintPage(page, html, ctx = {}) {
@@ -52,6 +104,34 @@ export function lintPage(page, html, ctx = {}) {
   return out;
 }
 
+/**
+ * The 404 fragment (/fragments/404) is kept through the base backup, so it still carries the base's
+ * copy and links until it's rewritten from the customer's own not-found page (F2).
+ */
+export function lintNotFound(html, ctx = {}) {
+  const out = [];
+  const body = text(html).toLowerCase();
+  const leaked = markers.filter((mk) => body.includes(mk.toLowerCase()));
+  if (leaked.length) out.push(['FAIL', 'lint:404-base', 'P6', `/fragments/404 still has base copy ("${leaked[0]}"): rewrite it from the customer's own 404 page (text, links, image)`, 'base 404 shipped']);
+  if (ctx.brokenLinks?.length) out.push(['FAIL', 'lint:404-links', 'P1', `/fragments/404 links to pages that don't exist: ${ctx.brokenLinks.join(', ')}`]);
+  return out;
+}
+
+/**
+ * The nav's brand section (section 2 with an announcement bar, else section 1) holds the home link
+ * with the logo icon (`:logo:` → /icons/logo.svg). If it's empty, rendering drops it and the menu
+ * moves into its place, so the header shows a menu link (e.g. a product name) instead of the brand.
+ */
+export function lintNavBrand(html) {
+  const sections = childDivs(html).filter((s) => text(s) || /<img|class="icon /.test(s));
+  const brand = sections.length >= 4 ? sections[1] : sections[0];
+  if (!brand || /<ul\b/.test(brand)) return [['FAIL', 'lint:nav-brand', 'P6', 'nav has no brand section (empty, or the menu sits in its place): add a first section with the home link holding :logo:', 'header shows a menu link instead of the logo']];
+  const out = [];
+  if (!/class="icon icon-[a-z0-9-]+"/.test(brand)) out.push(['FAIL', 'lint:nav-brand', 'P6', "nav brand section has no logo icon: put :logo: in the home link and the customer's logo in icons/logo.svg", 'no logo in the header']);
+  if (!/<a\b/.test(brand)) out.push(['WARN', 'lint:nav-brand-link', 'P6', 'nav brand section has no home link']);
+  return out;
+}
+
 /** Nav/footer fragments must not carry metadata tables (they render inside the chrome). */
 export function lintChrome(name, html) {
   return /<div class="(metadata|section-metadata)"/.test(html)
@@ -78,10 +158,18 @@ export function lintFormSheet(sheetPath, rows) {
 }
 
 /** Page metadata (rendered meta tags) → findings. */
+function renderedMetas(html) {
+  return Object.fromEntries([...html.matchAll(/<meta\s+(?:name|property)="([^"]+)"\s+content="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+}
+
 export function lintMeta(page, metas) {
-  return Object.entries(metas)
+  const out = Object.entries(metas)
     .filter(([k, v]) => /^campaign-/.test(k) && /\/index\/?$/.test(v))
     .map(([k, v]) => ['FAIL', 'lint:campaign-index', 'P1', `${page}: ${k} = ${v}; a DA doc named index is served at the folder URL (use ${v.replace(/index\/?$/, '')})`, 'campaign 404']);
+  if (!String(metas.description || '').trim()) out.push(['WARN', 'lint:meta-description', 'P4', `${page}: description is missing or empty (set page metadata)`]);
+  const image = String(metas['og:image'] || '').trim();
+  if (!image || /(?:^|\/)default-meta-image\.png(?:[?#].*)?$/i.test(image)) out.push(['WARN', 'lint:meta-image', 'P4', `${page}: og:image is missing or still default-meta-image.png (set a branded share image)`]);
+  return out;
 }
 
 /**
@@ -104,26 +192,57 @@ export function lintRepeats(plainByPage) {
 
 function selfTest() {
   const page = (inner, h1 = '<h1>T</h1>') => `<div>${h1}${inner}</div>`;
+  const o = origins('sample', 'org');
+  const form = (href) => page(`<div class="form"><div><div><a href="${href}">sheet</a></div></div></div>`);
+  const metadata = (value) => page(`<div class="metadata"><div><div>Color-Scheme</div><div>${value}</div></div><div><div>Title</div><div>Shared title</div></div></div>`);
   const cases = [
     ['tabs table', lintPage('/p', page('<div class="tabs"><div><div>A</div><div>B</div></div></div>')), true],
     ['faq no index', lintPage('/p', page('<div class="faq"><div><div>Q</div></div></div>'), { faqIndex: false }), true],
     ['no h1', lintPage('/p', page('<p>x</p>', '')), true],
     ['base leftover', lintPage('/p', page('<p>Welcome to diyFIRE</p>')), true],
     ['clean page', lintPage('/p', page('<div class="cards panel"><div><div>A</div></div></div>')), false],
+    ['404 base copy', lintNotFound('<div><h1>This page took a different path.</h1><p><a href="/en/">Go to Frescopa home</a></p></div>'), true],
+    ['404 broken link', lintNotFound('<div><h1>Not found</h1></div>', { brokenLinks: ['/en/support (404)'] }), true],
+    ['404 customer copy', lintNotFound('<div><h1>Sorry, we can\'t find that page</h1><p><a href="/en/">Back to home</a></p></div>'), false],
+    ['nav brand empty', lintNavBrand('<div></div><div><ul><li><a href="/x">RAVAL</a></li></ul></div><div><ul><li><a href="/f">FAQs</a></li></ul></div>'), true],
+    ['nav brand no logo', lintNavBrand('<div><p><a href="/">Acme</a></p></div><div><ul><li>a</li></ul></div><div><p>t</p></div>'), true],
+    ['nav brand ok', lintNavBrand('<div><p>Sale</p></div><div><p><a href="/"><span class="icon icon-logo"></span></a></p></div><div><ul><li>a</li></ul></div><div><p>t</p></div>'), false],
     ['nav metadata', lintChrome('nav', '<div><div class="metadata"><div><div>Robots</div></div></div></div>'), true],
     ['nav clean', lintChrome('nav', '<div><ul><li>a</li></ul></div>'), false],
     ['consent split', lintFormSheet('/forms/x.json', [{ field: 'Consent', type: 'checkbox', options: 'By submitting, I consent' }]), true],
     ['pipes ok', lintFormSheet('/forms/x.json', [{ field: 'Consent', type: 'checkbox', options: 'By submitting, I consent|' }]), false],
     ['campaign index', lintMeta('/', { 'campaign-x': '/campaigns/x/index' }), true],
     ['campaign folder', lintMeta('/', { 'campaign-x': '/campaigns/x/' }), false],
+    ['hotlinked image', lintHotlinkImages('/p', page('<img src="https://cdn.example.com/hero.jpg">'), o, 'org', 'sample'), true],
+    ['owned images', lintHotlinkImages('/p', page(`<img src="./media_123.jpeg"><img src="${o.page}/media_456.webp"><img src="${o.live}/media_789.png"><img src="http://localhost:3000/media_1.png"><img src="https://content.da.live/org/sample/.p/hero.jpg">`), o, 'org', 'sample'), false],
+    ['data-src ignored', lintHotlinkImages('/p', page('<img data-src="https://cdn.example.com/hero.jpg" src="./media_123.jpeg">'), o, 'org', 'sample'), false],
+    ['protocol-relative image', lintHotlinkImages('/p', page('<img src="//cdn.example.com/hero.jpg">'), o, 'org', 'sample'), true],
+    ['other DA site image', lintHotlinkImages('/p', page('<img src="https://content.da.live/org/sample-other/hero.jpg">'), o, 'org', 'sample'), true],
+    ['external form sheet', lintFormSheetHost('/p', form('https://www.example.com/forms/x.json'), o), true],
+    ['relative form sheet', lintFormSheetHost('/p', form('/forms/x.json'), o), false],
+    ['external sheet query', lintFormSheetHost('/p', form('//www.example.com/forms/x.json?sheet=data'), o), true],
+    ['missing description', lintMeta('/', { 'og:image': '/media_123.png' }), false, ['WARN', 'lint:meta-description']],
+    ['empty description', lintMeta('/', { description: ' ', 'og:image': '/media_123.png' }), false, ['WARN', 'lint:meta-description']],
+    ['missing meta image', lintMeta('/', { description: 'A page' }), false, ['WARN', 'lint:meta-image']],
+    ['base meta image', lintMeta('/', { description: 'A page', 'og:image': `${o.live}/default-meta-image.png` }), false, ['WARN', 'lint:meta-image']],
+    ['meta complete', lintMeta('/', { description: 'A page', 'og:image': '/media_123.png' }), false, ['NONE', 'lint:meta-image']],
+    ['meta description clean', lintMeta('/', { description: 'A page', 'og:image': '/media_123.png' }), false, ['NONE', 'lint:meta-description']],
+    ['og property parsed', lintMeta('/', renderedMetas('<meta name="description" content="A page"><meta property="og:image" content="/media_123.png">')), false, ['NONE', 'lint:meta-image']],
+    ['sitewide metadata', lintMetaSitewide({ '/a': metadata('light'), '/b': metadata('light'), '/c': metadata('light') }), false, ['WARN', 'lint:meta-sitewide']],
+    ['varying metadata', lintMetaSitewide({ '/a': metadata('light'), '/b': metadata('dark'), '/c': metadata('light') }), false, ['NONE', 'lint:meta-sitewide']],
+    ['two-page metadata', lintMetaSitewide({ '/a': metadata('light'), '/b': metadata('light') }), false, ['NONE', 'lint:meta-sitewide']],
     ['repeat inline', lintRepeats({ '/a': `<div><p>${'Talk to our institutional team about your goals today. '.repeat(2)}</p></div>`, '/b': `<div><p>${'Talk to our institutional team about your goals today. '.repeat(2)}</p></div>` }), true],
     ['repeat as fragment', lintRepeats({ '/a': '<div><div class="fragment"><div><div><a href="/fragments/cta">/fragments/cta</a></div></div></div></div>', '/b': '<div><div class="fragment"><div><div><a href="/fragments/cta">/fragments/cta</a></div></div></div></div>' }), false],
   ];
   let bad = 0;
-  cases.forEach(([name, results, expectFail]) => {
+  cases.forEach(([name, results, expectFail, expected]) => {
     const failed = results.some((r) => r[0] === 'FAIL');
-    if (failed !== expectFail) bad += 1;
-    console.log(`${failed === expectFail ? 'ok  ' : 'BAD '} ${name.padEnd(18)} expected ${expectFail ? 'FAIL' : 'no FAIL'}, got ${failed ? 'FAIL' : 'no FAIL'}`);
+    const matched = !expected || (expected[0] === 'NONE'
+      ? !results.some((r) => r[1] === expected[1])
+      : results.some((r) => r[0] === expected[0] && r[1] === expected[1]));
+    const ok = failed === expectFail && matched;
+    if (!ok) bad += 1;
+    console.log(`${ok ? 'ok  ' : 'BAD '} ${name.padEnd(18)} expected ${expectFail ? 'FAIL' : 'no FAIL'}, got ${failed ? 'FAIL' : 'no FAIL'}${expected ? ` (${expected.join(' ')})` : ''}`);
   });
   console.log(bad ? `\n${bad} self-test case(s) wrong` : `\nall ${cases.length} self-test cases behave`);
   process.exit(bad ? 1 : 0);
@@ -158,10 +277,24 @@ async function main() {
   });
   if (!linted.length) push([['FAIL', 'lint:no-pages', 'P1', 'no page could be loaded: nothing was linted']]);
   linted.forEach(([p, r]) => push(lintPage(p, r.body, { faqIndex, originalHost })));
+  linted.forEach(([p, r]) => {
+    push(lintHotlinkImages(p, r.body, o0, org, args.site));
+    push(lintFormSheetHost(p, r.body, o0));
+  });
   push(lintRepeats(Object.fromEntries(linted.map(([p, r]) => [p, r.body]))));
+  push(lintMetaSitewide(Object.fromEntries(linted.map(([p, r]) => [p, r.body]))));
 
-  const chrome = await Promise.all(['nav', 'footer'].map(async (n) => [n, await get(`${o.live}/${n}.plain.html`)]));
-  chrome.forEach(([n, r]) => push(r.ok ? lintChrome(n, r.body) : [['WARN', 'lint:chrome', 'P2', `/${n} not available (${r.status})`]]));
+  const cp = await chromePaths(o, pages[0] || '/');
+  const chrome = await Promise.all(['nav', 'footer'].map(async (n) => [n, cp[n], await get(`${o.live}${cp[n]}.plain.html`)]));
+  chrome.forEach(([n, p, r]) => push(r.ok ? lintChrome(n, r.body) : [['WARN', 'lint:chrome', 'P2', `${p} (${n}) not available (${r.status})`]]));
+  const navDoc = chrome.find(([n]) => n === 'nav')[2];
+  if (navDoc.ok) push(lintNavBrand(navDoc.body));
+  const nf = await get(`${o.live}${cp.notFound}.plain.html`);
+  if (nf.ok) {
+    const targets = [...new Set(hrefs(nf.body).map((h) => internalPath(h, o)).filter(Boolean))];
+    const res = await Promise.all(targets.map(async (p) => [p, (await get(`${o.live}${p}`, { method: 'HEAD' })).status]));
+    push(lintNotFound(nf.body, { brokenLinks: res.filter(([, s]) => s >= 400 || s === 0).map(([p, s]) => `${p} (${s})`) }));
+  } else push([['WARN', 'lint:404', 'P1', `${cp.notFound} not available (${nf.status}): the 404 page shows only its title`]]);
 
   const sheets = new Set();
   Object.entries(plain).forEach(([, r]) => blocksIn(r.body).filter((b) => b.name === 'form').forEach((b) => b.rows.flat().flatMap(hrefs).map((h) => internalPath(h, o)).filter((x) => x?.endsWith('.json')).forEach((x) => sheets.add(x))));
@@ -172,7 +305,7 @@ async function main() {
 
   await Promise.all(pages.map(async (p) => {
     const r = await get(`${o.live}${p}`);
-    push(lintMeta(p, Object.fromEntries([...r.body.matchAll(/<meta name="([^"]+)" content="([^"]*)"/g)].map((m) => [m[1], m[2]]))));
+    push(lintMeta(p, renderedMetas(r.body)));
   }));
 
   if (!rep.items.slice(before).some((x) => x.status === 'FAIL' || x.status === 'WARN')) rep.pass('lint', 'P3', `${pages.length} pages, nav, footer and ${sheets.size} form sheet(s) clean`);

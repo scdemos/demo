@@ -318,8 +318,13 @@ function closeOnEscape(container, close, focusTarget) {
  */
 export default async function decorate(block) {
   const sections = await fetchChrome('nav');
-  const [announceSec, brandSec, navSec, toolsSec] = sections.length >= 4
+  let [announceSec, brandSec, navSec, toolsSec] = sections.length >= 4
     ? sections : [null, ...sections];
+  /* an empty brand section is dropped when the document is rendered, so the menu would move into
+     the brand slot and its first link would become the wordmark: a brand section has no list */
+  if (sections.length < 4 && brandSec?.querySelector('ul')) {
+    [announceSec, brandSec, navSec, toolsSec] = [null, null, brandSec, navSec];
+  }
   const labels = readLabels(toolsSec);
   const items = parseNav(navSec);
   const primaryLabel = labels.primary || 'Primary';

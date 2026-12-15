@@ -8,7 +8,8 @@
  *  - rewrites base-bound references: scdemos/demo → scdemos/<slug>, main--demo--scdemos →
  *    main--<slug>--scdemos, and the base Demo Presenter URL → the customer's walkthrough;
  *  - keeps shared assets (icons hosted on demo.bbird.live) untouched;
- *  - keeps rows the customer site already has (matched by title/key/pattern): customer wins;
+ *  - rewrites copied base references in destination rows too, but keeps customer values
+ *    (matched by title/key/pattern): customer wins;
  *  - ALWAYS sets publish approvers to one `/*` rule for the SC (the base's personal approvers
  *    and drafts rules are never copied), so nobody else gets approval emails.
  *
@@ -20,6 +21,7 @@
  * `config=<json>` to https://admin.da.live/config/scdemos/<slug>.
  */
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 
 const API = 'https://admin.da.live/config';
 
@@ -34,8 +36,9 @@ export function mergeDaConfig(base, site, { slug, scEmail, org = 'scdemos' }) {
   const names = [...new Set([...(base[':names'] || []), ...(site[':names'] || [])])];
   const out = { ':names': names, ':version': base[':version'] || 3, ':type': 'multi-sheet' };
   names.forEach((n) => {
-    const baseRows = (base[n]?.data || []).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, rewrite(v)])));
-    const siteRows = site[n]?.data || [];
+    const rewriteRows = (data = []) => data.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, rewrite(v)])));
+    const baseRows = rewriteRows(base[n]?.data);
+    const siteRows = rewriteRows(site[n]?.data);
     let rows;
     if (n === 'publish-workflow-config') {
       rows = [{ pattern: '/*', approvers: scEmail, cc: '', notifyonreject: 'true' }];
@@ -61,6 +64,31 @@ function arg(name) {
   if (i < 0) return undefined;
   const v = process.argv[i + 1];
   return v === undefined || v.startsWith('--') ? 'true' : v;
+}
+
+function selfTest() {
+  const sheet = (data) => ({ data });
+  const base = {
+    ':names': ['library', 'apps', 'publish-workflow-config'],
+    library: sheet([{ title: 'Blocks', url: 'https://da.live/#/scdemos/demo/docs/library' }]),
+    apps: sheet([{ title: 'Preview', url: 'https://main--demo--scdemos.aem.page/' }]),
+    'publish-workflow-config': sheet([{ pattern: '/*', approvers: 'base@adobe.com' }]),
+  };
+  const site = structuredClone(base); // CloneIt already copied the base sheets
+  site.library.data.push({ title: 'Customer', url: 'https://customer.example/library' });
+  site.apps.data.push({ title: 'Presenter', url: 'https://demo.bbird.live/tools/demo/demo.html?url=/base.json' });
+  const before = JSON.stringify(site);
+  const options = { slug: 'customer', scEmail: 'sc@adobe.com' };
+  const merged = mergeDaConfig(base, site, options);
+  assert.equal(merged.library.data[0].url, 'https://da.live/#/scdemos/customer/docs/library');
+  assert.equal(merged.library.data[1].url, 'https://customer.example/library');
+  assert.equal(merged.apps.data[0].url, 'https://main--customer--scdemos.aem.page/');
+  assert.match(merged.apps.data[1].url, /customer-walkthrough\.json$/);
+  assert.deepEqual(baseRefs(merged), []);
+  assert.equal(merged['publish-workflow-config'].data[0].approvers, options.scEmail);
+  assert.equal(JSON.stringify(site), before);
+  assert.deepEqual(mergeDaConfig(base, merged, options), merged);
+  console.log('da-config self-test: CloneIt rows rewritten, customer values kept, approver reset, immutable and idempotent');
 }
 
 async function live(slug, scEmail, dryRun) {
@@ -90,7 +118,9 @@ async function live(slug, scEmail, dryRun) {
 
 if (process.argv[1] && process.argv[1].endsWith('da-config.mjs')) {
   try {
-    if (arg('check')) {
+    if (arg('self-test')) {
+      selfTest();
+    } else if (arg('check')) {
       const hits = baseRefs(JSON.parse(fs.readFileSync(arg('check'), 'utf8')));
       console.log(hits.length ? `base references left: ${hits.join(', ')}` : 'no base references');
       process.exitCode = hits.length ? 1 : 0;

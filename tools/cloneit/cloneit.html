@@ -54,7 +54,7 @@
         <ul class="cloneit-aside-facts">
           <li>
             <span class="cloneit-aside-dot" aria-hidden="true"></span>
-            <span>Run the <code>customer-demo</code> AI skill to match a customer's brand, pages and content</span>
+            <span>Run one prompt, <code>/customer-demo &lt;customer URL&gt;</code>: EMA and the <code>customer-demo</code> skill rebuild the customer's pages on this site, in their brand, checked page by page against the original</span>
           </li>
         </ul>
       </aside>
@@ -284,18 +284,44 @@
                     </details>
 
                     <div class="ai-handoff" id="ai-handoff" hidden>
-                      <p class="bulk-actions-label">Optional: make it look like the customer</p>
+                      <p class="bulk-actions-label">Next, optional: make it look like the customer</p>
                       <ol class="ai-handoff-steps">
-                        <li><strong>Open the repo</strong> in VS Code with GitHub Copilot (button below), or clone it and open it in Claude Code.</li>
-                        <li><strong>Paste this prompt</strong> in the chat. The <code>customer-demo</code> skill restyles the site with the customer's brand, rebuilds its key pages and content, adds blocks or variants where needed, and checks it against the original.</li>
-                        <li><strong>Watch it build</strong> on <code>http://localhost:3000</code>. You approve the commits once; everything else is automatic.</li>
+                        <li><strong>Clone the repo</strong> (copy the command below) and open it in your AI coding tool: Claude Code, GitHub Copilot, Cursor, Codex or Gemini. The steps are the same in every one.</li>
+                        <li><strong>Paste this prompt</strong> in the agent chat (in Codex, type <code>$customer-demo</code> instead of <code>/customer-demo</code>):</li>
                       </ol>
                       <pre class="ai-handoff-prompt"><code id="ai-handoff-prompt"></code></pre>
                       <div class="bulk-buttons">
                         <button id="copy-prompt-btn" class="btn btn-secondary" type="button">Copy prompt</button>
-                        <a id="open-vscode-link" class="btn btn-secondary" href="#">Open in VS Code</a>
+                        <button id="copy-clone-btn" class="btn btn-secondary" type="button">Copy clone command</button>
                       </div>
-                      <p class="ai-handoff-note">Not sure yet? Demo the site as is: it's live and editable in DA now. You can run the prompt any time later.</p>
+                      <ol class="ai-handoff-steps" start="3">
+                        <li><strong>Sign in to da.live once</strong> in the browser tab the agent opens. Then let it run: it works on its own until the demo is done, and running the prompt is your OK for it to commit to this demo's repo and edit its DA folder.</li>
+                      </ol>
+                      <details class="ai-handoff-more">
+                        <summary>What it does</summary>
+                        <ul>
+                          <li><strong>EMA rebuilds the customer's key pages</strong> on this site's blocks: their theme, fonts, logo, images, header, footer, forms and 404 page, with their real copy.</li>
+                          <li>The agent <strong>reviews EMA's work</strong> and fixes what's off, in code and in DA.</li>
+                          <li>It <strong>checks every page against the customer's site</strong> on desktop and phone: content, layout, brand look, images, menus and carousels. It loops until they match, then publishes, and doesn't call the demo done until every page scores 100 on Lighthouse.</li>
+                          <li>You get a <strong>side-by-side report</strong>: each page against the original, and anything it substituted, such as a licensed font.</li>
+                        </ul>
+                      </details>
+                      <details class="ai-handoff-more">
+                        <summary>When it needs you</summary>
+                        <ul>
+                          <li><strong>First run on your machine:</strong> it runs a setup check and asks you to sign in to the DA, EMA and GitHub tools in your editor. That's a one-time step.</li>
+                          <li><strong>If EMA is busy with another site</strong> (EMA's session is shared with the EMA app), it asks once before switching.</li>
+                          <li><strong>At the end:</strong> one list of anything it couldn't match after 3 rounds of fixes, for you to accept, fix or drop.</li>
+                        </ul>
+                      </details>
+                      <details class="ai-handoff-more">
+                        <summary>What changes on this site</summary>
+                        <ul>
+                          <li>The demo pages from the template move to <code>drafts/demo-backup</code> in DA (unpublished), and are deleted once the customer's pages pass the checks. The template site itself never changes.</li>
+                          <li>The preview, live and DA links above stay the same.</li>
+                        </ul>
+                      </details>
+                      <p class="ai-handoff-note">Not sure yet? Demo the site as is: it's live and editable in DA now. You can run the prompt any time later. <a href="https://github.com/scdemos/demo/blob/main/.skills/customer-demo/SC-QUICKSTART.md" target="_blank" rel="noopener noreferrer">Quick start guide</a></p>
                     </div>
 
                     <div class="bulk-actions" id="bulk-actions" hidden>

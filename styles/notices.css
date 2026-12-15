@@ -85,7 +85,7 @@ dialog.site-notice[open] {
 }
 
 dialog.site-notice::backdrop {
-  background: color-mix(in srgb, var(--ink-1000, #07060d) 55%, transparent);
+  background: color-mix(in srgb, var(--ink-1000) 55%, transparent);
   backdrop-filter: blur(6px);
 }
 

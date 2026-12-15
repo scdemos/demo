@@ -8,6 +8,13 @@
     },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/"
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.87"
+      ]
     }
   }
 }

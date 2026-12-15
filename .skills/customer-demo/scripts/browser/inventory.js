@@ -5,15 +5,19 @@
  * headings, text blocks, layout (alignment, text width), tone, full bleed, columns, carousel, CTAs,
  * images, forms and inputs. compare.mjs turns two of these (original vs demo) into PASS/FAIL checks.
  */
-// eslint-disable-next-line no-unused-expressions
 () => {
   const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y + window.scrollY), w: Math.round(r.width), h: Math.round(r.height) }; };
   const visible = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.height > 60 && r.width > 200 && s.display !== 'none' && s.visibility !== 'hidden'; };
   const main = document.querySelector('main') || document.body;
   // descend through single-child wrappers to find the list of content sections
   let container = main;
-  while (container.children.length === 1 && container.firstElementChild.children.length) container = container.firstElementChild;
+  while (container.children.length === 1 && container.firstElementChild.children.length) {
+    const child = container.firstElementChild;
+    if (child.matches('section, article') || child.querySelector(':scope > h1, :scope > h2, :scope > p')) break;
+    container = child;
+  }
   const sections = [...container.children].filter(visible);
+  if (!sections.length && main.innerText.trim()) sections.push(main);
   const bg = (e) => {
     let n = e;
     while (n && n !== document.documentElement) {
@@ -81,7 +85,7 @@
       .map((i) => `${i.tagName.toLowerCase()}:${i.type || ''}:${(i.labels?.[0]?.textContent || i.placeholder || i.name || '').trim().slice(0, 40)}`),
     columns: columns(e),
   });
-  const header = document.querySelector('header') || document.querySelector('[role=banner]');
+  const header = document.querySelector(':is(header, [role="banner"])');
   // header anatomy: height, rows (utility bar / main nav / sub-nav), logo placement, sticky, mega menu
   const headerInfo = (h) => {
     const r = h.getBoundingClientRect();
@@ -105,7 +109,7 @@
   };
   const footer = document.querySelector('footer');
   // side rail: a tall, narrow navigation column pinned to the left edge (nav/aside or any fixed element)
-  const rail = [...document.querySelectorAll('nav, aside, nav > *, header *')].find((n) => {
+  const rail = [...document.querySelectorAll('nav, aside, nav > *, :is(header, [role="banner"]) *')].find((n) => {
     const r = n.getBoundingClientRect();
     return r.left < 5 && r.width > 40 && r.width < 200 && r.height > 400 && n.querySelectorAll('a').length >= 3;
   });
@@ -139,7 +143,7 @@
     }
     return bg(e);
   };
-  const lowContrast = [...document.querySelectorAll('main h1, main h2, main h3, main h4, main p, main li, main a, main label, footer p, header a')]
+  const lowContrast = [...document.querySelectorAll('main h1, main h2, main h3, main h4, main p, main li, main a, main label, footer p, :is(header, [role="banner"]) a')]
     .filter((e) => e.offsetParent && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
     .map((e) => {
       const under = paintedBg(e);
@@ -149,8 +153,49 @@
       return { t: e.innerText.trim().slice(0, 40), ratio: Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 10) / 10 };
     })
     .filter((x) => x && x.ratio < 3);
+  // brand look (parity "brand look"): the computed styles a visitor recognises a brand by
+  const firstFamily = (e) => (e ? getComputedStyle(e).fontFamily.split(',')[0].replace(/["']/g, '').trim().toLowerCase() : null);
+  const firstVisible = (sel) => [...document.querySelectorAll(sel)].find((e) => e.offsetParent && e.getBoundingClientRect().width > 0);
+  const cta = firstVisible('main a.button, main .button, main button:not([aria-label]), main a[class*="btn"], main a[class*="button"], main [role=button]');
+  const ctaStyle = cta && getComputedStyle(cta);
+  const solid = (c) => (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c) ? c : null);
+  const link = firstVisible('main p a, main li a');
+  const h = firstVisible('main h1') || firstVisible('h1');
+  const h2 = firstVisible('main h2');
+  const brand = {
+    bodyFont: firstFamily(document.body),
+    headingFont: firstFamily(h2 || h),
+    h1Font: firstFamily(h),
+    h1Weight: h ? Number(getComputedStyle(h).fontWeight) : null,
+    h1Transform: h ? getComputedStyle(h).textTransform : null,
+    text: getComputedStyle(document.body).color,
+    link: link ? getComputedStyle(link).color : null,
+    headerBg: header ? solid(paintedBg(header) || getComputedStyle(header).backgroundColor) : null,
+    cta: ctaStyle && {
+      bg: solid(ctaStyle.backgroundColor),
+      color: ctaStyle.color,
+      border: solid(ctaStyle.borderTopWidth !== '0px' ? ctaStyle.borderTopColor : null),
+      radius: Math.round(parseFloat(ctaStyle.borderTopLeftRadius) || 0),
+      height: Math.round(cta.getBoundingClientRect().height),
+      transform: ctaStyle.textTransform,
+      font: firstFamily(cta),
+    },
+    // where the page's images come from (parity "media source": the demo must use the customer's media)
+    images: [...document.querySelectorAll('main img, :is(header, [role="banner"]) img, footer img')]
+      .filter((img) => img.currentSrc || img.src)
+      .map((img) => { try { const u = new URL(img.currentSrc || img.src, location.href); return `${u.host}${u.pathname}`; } catch { return null; } })
+      .filter(Boolean)
+      .slice(0, 80),
+    logo: (() => {
+      const l = header && (header.querySelector('a[href="/"] img, a[href="/"] svg, [class*="logo"] img, [class*="logo"] svg, [class*="brand"] img, [class*="brand"] svg, img, svg'));
+      if (!l) return null;
+      const r = l.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height), src: l.currentSrc || l.getAttribute?.('src') || (l.tagName === 'svg' ? 'inline-svg' : null) };
+    })(),
+  };
   window.scrollTo(0, 0);
   return {
+    brand,
     theme: document.documentElement.dataset.theme || null,
     declaredScheme: document.querySelector('meta[name="color-scheme"]')?.content || null,
     bodyBg: getComputedStyle(document.body).backgroundColor,

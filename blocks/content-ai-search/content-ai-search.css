@@ -2,7 +2,7 @@
 .content-ai-search.content-ai-search-component {
   display: block;
   position: relative;
-  color: var(--color-text, #151325);
+  color: var(--color-text, var(--ink-900));
   overflow-wrap: anywhere;
 }
 

@@ -310,7 +310,7 @@ function buildResultSummaryHtmlAndPlainLines(siteName, options) {
 
 function buildDetailsClipboardText(siteName, siteUrl, daUrl, githubUrl, plainLines) {
   const next = app.lastPrompt && document.getElementById('ai-handoff')?.hidden === false
-    ? ['', 'Next (in VS Code / Claude Code, in the repo):', app.lastPrompt] : [];
+    ? ['', 'Next, in your AI coding tool, in the repo:', app.lastClone, app.lastPrompt].filter(Boolean) : [];
   return [
     `Site: ${siteName}`,
     '',
@@ -383,8 +383,7 @@ function showResult(success, siteName, errorMessage, options = {}) {
       app.lastPrompt = prompt;
       const promptEl = document.getElementById('ai-handoff-prompt');
       if (promptEl) promptEl.textContent = prompt;
-      const vscode = document.getElementById('open-vscode-link');
-      if (vscode) vscode.href = `vscode://vscode.git/clone?url=${encodeURIComponent(`https://github.com/${ORG}/${siteName}.git`)}`;
+      app.lastClone = `git clone https://github.com/${ORG}/${siteName}.git`;
     }
 
     // automatic publish: only fall back to the manual Bulk app when it failed as a whole
@@ -849,8 +848,16 @@ function setupEventListeners() {
   document.getElementById('copy-prompt-btn')?.addEventListener('click', () => {
     if (!app.lastPrompt) return;
     navigator.clipboard.writeText(app.lastPrompt).then(
-      () => showToast('Prompt copied. Paste it in Copilot or Claude Code inside the repo.', 'success'),
+      () => showToast('Prompt copied. Paste it in your AI coding tool, inside the repo.', 'success'),
       () => showToast('Could not copy. Select the prompt text instead.', 'error'),
+    );
+  });
+
+  document.getElementById('copy-clone-btn')?.addEventListener('click', () => {
+    if (!app.lastClone) return;
+    navigator.clipboard.writeText(app.lastClone).then(
+      () => showToast(`Copied: ${app.lastClone}`, 'success'),
+      () => showToast(`Could not copy. Run: ${app.lastClone}`, 'error'),
     );
   });
 
