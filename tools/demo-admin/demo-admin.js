@@ -1041,7 +1041,7 @@ async function fullReset(step, notes) {
   return { result: problems.length || removalFailed.length ? 'problems' : 'ok' };
 }
 
-/* ---------- CloneIt demos ---------- */
+/* ---------- Demo clones ---------- */
 
 async function worker(path, body = {}, method = 'POST') {
   const res = await fetch(`${WORKER}/${path}`, {
@@ -1115,6 +1115,13 @@ function linkTo(href, text) {
  * Sharing a demo (the worker's /clones/<site>/share): a panel under its row with who it's shared with, each
  * removable, and a form to share it as Editor or Viewer. Opening it again closes it.
  */
+/** The Share button says how many people the demo is shared with: Share, or Shared (3). */
+function shareLabel(button, site, count) {
+  button.textContent = count ? `Shared (${count})` : 'Share';
+  button.classList.toggle('is-shared', !!count);
+  button.setAttribute('aria-label', count ? `${site} is shared with ${count} ${count === 1 ? 'person' : 'people'}: manage` : `Share ${site}`);
+}
+
 function toggleShare(c, tr, button) {
   const open = tr.nextElementSibling?.classList.contains('admin-share-row');
   document.querySelectorAll('.admin-share-row').forEach((r) => {
@@ -1172,6 +1179,7 @@ function toggleShare(c, tr, button) {
         return li;
     }));
     note.textContent = shares.length ? '' : `${c.site} isn't shared with anyone yet.`;
+    shareLabel(button, c.site, shares.length);
   };
   // Share waits for the list: a list arriving after a share would hide it
   const load = async () => {
@@ -1288,10 +1296,10 @@ async function loadClones() {
         loadClones();
       });
       const shareButton = Object.assign(document.createElement('button'), {
-        type: 'button', className: 'secondary small admin-share-button', textContent: 'Share',
+        type: 'button', className: 'secondary small admin-share-button',
       });
       shareButton.setAttribute('aria-expanded', 'false');
-      shareButton.setAttribute('aria-label', `Share ${c.site}`);
+      shareLabel(shareButton, c.site, c.shared || 0);
       shareButton.addEventListener('click', () => toggleShare(c, tr, shareButton));
       const actions = document.createElement('div');
       actions.className = 'admin-row-actions';
@@ -1309,7 +1317,7 @@ async function loadClones() {
     });
     table.tBodies[0].replaceChildren(...rows);
     table.hidden = !rows.length;
-    status.textContent = rows.length ? demosCount(rows.length) : 'No CloneIt demos.';
+    status.textContent = rows.length ? demosCount(rows.length) : 'No demo clones.';
     $('clones-count').textContent = rows.length || '';
     filterClones();
   } catch (e) {
@@ -1319,7 +1327,7 @@ async function loadClones() {
   }
 }
 
-/** The dashboard, from the demo registry and the partners sheet next to it; `live`: the live demos (CloneIt demos). */
+/** The dashboard, from the demo registry and the partners sheet next to it; `live`: the live demos (Demo clones). */
 async function loadDashboard(live) {
   const status = $('dashboard-status');
   const sheet = async (name) => {
@@ -1358,7 +1366,7 @@ function filterClones() {
   if (rows.length) $('clones-status').textContent = query ? `${shown} of ${demosCount(rows.length)}` : demosCount(rows.length);
 }
 
-/** Tabs: Dashboard, CloneIt demos, and Backup and reset (arrow keys move between them, as in a tab list). */
+/** Tabs: Dashboard, Demo clones, and Backup and reset (arrow keys move between them, as in a tab list). */
 function setupTabs() {
   const tabs = [...document.querySelectorAll('.admin-tabs [role="tab"]')];
   const select = (tab) => {

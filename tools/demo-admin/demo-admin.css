@@ -222,7 +222,7 @@
   display: none;
 }
 
-/* tabs: Template sites | CloneIt demos */
+/* tabs: Dashboard | Demo clones | Backup and reset */
 .admin-tabs {
   display: flex;
   gap: 4px;
@@ -542,7 +542,7 @@
   }
 }
 
-/* ---------- sharing a demo (CloneIt demos) ---------- */
+/* ---------- sharing a demo (Demo clones) ---------- */
 .admin-row-actions {
   display: flex;
   gap: 8px;
@@ -611,4 +611,9 @@
   font: inherit;
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+.admin .admin-share-button.is-shared {
+  border-color: var(--color-accent-fill);
+  font-weight: 600;
 }

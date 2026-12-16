@@ -26,7 +26,7 @@ the same thing again for test templates and for deleting someone else's demo.
   images link to `content.da.live`. Demo Admin checks a template's platform each time you pick it, so when a template such as
   `demo` moves to Helix 6, its next backup goes to `demo-backup` without a code change. That first backup copies everything, and
   the old backup in `demo-registry` isn't used anymore. Once no DA template is left, `demo-registry/backup` can go.
-- **CloneIt demos**: every CloneIt demo, found as the scdemos GitHub repos tagged `customer-demo` (template
+- **Demo clones**: every CloneIt demo, found as the scdemos GitHub repos tagged `customer-demo` (template
   sites are never listed), with a filter by name or requester. **Delete** unpublishes and unpreviews the demo's pages, removes its DA permission rows and content,
   then deletes its site config and GitHub repo. You type the demo's name to confirm. Whatever was already deleted by
   hand is skipped. A demo whose GitHub repo is gone is still listed (from the demo registry), marked
@@ -64,7 +64,7 @@ https://da.live/app/scdemos/demo/tools/demo-admin/demo-admin?templates=test
 
 It's listed as "Title (site, test)" in the template choice, so you can back it up and reset it before it goes
 live. To try a full clone, open [CloneIt](../cloneit/README.md#testing-a-new-template) with the same parameter,
-then delete the test demo in the **CloneIt demos** tab.
+then delete the test demo in the **Demo clones** tab.
 
 ## Trying a branch
 
