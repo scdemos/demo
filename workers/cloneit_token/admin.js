@@ -11,6 +11,7 @@ import { hlx6, platformFor, platformOf } from './platform.js';
 import { markDeleted, openDemos, readRegistry, updateRegistry } from './registry.js';
 import { fromResult } from './queue-result.js';
 import { retryLater } from './clone.js';
+import { listShares } from './share.js';
 
 const DA_ORIGIN = 'https://admin.da.live';
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -48,7 +49,10 @@ export async function assertDemoAdmin(userToken, env, fetchImpl = fetch) {
 
 const requesterOf = (description) => /\(requested by ([^()\s]+)\)$/.exec(String(description || '').trim())?.[1] || '';
 
-/** CloneIt demos: scdemos repos tagged customer-demo, newest first, protected sites left out. */
+/**
+ * CloneIt demos: scdemos repos tagged customer-demo, newest first, protected sites left out; `shared`: how many
+ * people each is shared with.
+ */
 export async function listClones(env, gh, adminFetch) {
   const org = orgOf(env);
   const templates = await loadTemplates(env, adminFetch);
@@ -97,6 +101,11 @@ export async function listClones(env, gh, adminFetch) {
     };
   }));
   clones.push(...looked.filter(Boolean));
+  // how many people each demo is shared with, from one read of the permissions sheet; left out when DA can't say
+  const config = await adminFetch('da', `/config/${org}/`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (config?.permissions) {
+    clones.forEach((c) => { c.shared = c.requester ? listShares(config, c.site, c.requester).length : 0; });
+  }
   return clones.sort((a, b) => String(b.created).localeCompare(String(a.created)));
 }
 
