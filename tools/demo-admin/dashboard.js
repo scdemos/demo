@@ -1,5 +1,5 @@
 // Demo admin dashboard: what's happening on the demo platform, from the demo registry (every demo CloneIt made),
-// the partners sheet next to it, and the live demos the CloneIt demos tab lists. summarize() does the counting.
+// the partners sheet next to it, and the live demos the Demo clones tab lists. summarize() does the counting.
 
 const DAY = 24 * 60 * 60 * 1000;
 const WEEKS = 12;

@@ -3,8 +3,8 @@
 //           publish roles, and push on scdemos/<site> on GitHub when they give a GitHub username
 //   Viewer: read on /<site>/CONFIG and /<site>/**, and on a Helix 6 demo the site's view role (its roles decide
 //           who reads it there, not the permissions sheet); nothing else
-// The permissions sheet is the record of who has which role: one row per path and person, its comment names the
-// GitHub user an Editor was given push for. Deleting the demo removes every /<site>/ row, the site and the repo,
+// The permissions sheet is the record of who has which role: the demo's write rows list the requester and its
+// Editors (their comment names the GitHub user an Editor was given push for), its read rows its Viewers. Deleting the demo removes every /<site>/ row, the site and the repo,
 // so shares go with it.
 
 import { platformOf } from './platform.js';
@@ -20,10 +20,26 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 const sharePaths = (site) => [`/${site}/CONFIG`, `/${site}/**`];
 
-/** The person a row is for, when it's for exactly one email. */
-const rowEmail = (row) => {
-  const groups = String(row.groups || '').split(',').map((g) => g.trim()).filter(Boolean);
-  return groups.length === 1 && groups[0].includes('@') && !groups[0].includes('/') ? groups[0] : '';
+/** The emails a row lists (its comma-separated groups). */
+const rowGroups = (row) => String(row.groups || '').split(',').map((g) => g.trim()).filter(Boolean);
+const isEmail = (g) => g.includes('@') && !g.includes('/');
+/**
+ * The demo's own rows: /<site>/CONFIG and /<site>/** rows that only list people (no org or team groups) and give
+ * read or write. Rows made by hand for groups are left alone.
+ */
+const demoRows = (rows, site) => {
+  const paths = sharePaths(site);
+  return rows.filter((r) => paths.includes(r.path) && ['read', 'write'].includes(String(r.actions).trim())
+    && rowGroups(r).length && rowGroups(r).every(isEmail));
+};
+// the GitHub user noted for an editor in a write row's comment: "ann@adobe.com (GitHub ann-gh)"
+const githubOf = (rows, email) => {
+  const at = (r) => String(r.comments || '').split(/[;,]/).map((x) => x.trim())
+    .map((x) => /([^\s:]+@[^\s(]+)\s*\(GitHub ([A-Za-z\d-]+)\)$/.exec(x)).find((m) => m && same(m[1], email))?.[2];
+  // older rows: one person's row, "CloneIt: shared by … as editor (GitHub ann-gh)"
+  const legacy = (r) => rowGroups(r).length === 1 && same(rowGroups(r)[0], email)
+    && /\(GitHub ([A-Za-z\d-]+)\)/.exec(String(r.comments || ''))?.[1];
+  return rows.map((r) => at(r) || legacy(r)).find(Boolean) || '';
 };
 
 /**
@@ -53,43 +69,89 @@ export function shareRequest({ email, role, githubUser }, { requester, mayShareW
   return { email: who, role, githubUser: gh };
 }
 
-/** Who the demo is shared with, from the org config: [{ email, role, githubUser }], the requester left out. */
+/**
+ * Who the demo is shared with, from the org config: [{ email, role, githubUser }], the requester left out. Anyone
+ * in a write row of the demo is an editor, anyone only in its read rows a viewer.
+ */
 export function listShares(orgConfig, site, requester) {
-  const rows = orgConfig?.permissions?.data || [];
-  const content = sharePaths(site)[1];
-  return rows
-    .filter((r) => r.path === content && rowEmail(r) && !same(rowEmail(r), requester))
-    .map((r) => ({
-      email: rowEmail(r).toLowerCase(),
-      role: String(r.actions).trim() === 'write' ? 'editor' : 'viewer',
-      githubUser: /\(GitHub ([A-Za-z\d-]+)\)/.exec(String(r.comments || ''))?.[1] || '',
-    }))
-    .sort((a, b) => a.email.localeCompare(b.email));
+  const rows = demoRows(orgConfig?.permissions?.data || [], site);
+  const people = new Map();
+  rows.forEach((r) => rowGroups(r).forEach((g) => {
+    const email = g.toLowerCase();
+    if (same(email, requester)) return;
+    const role = String(r.actions).trim() === 'write' ? 'editor' : 'viewer';
+    if (people.get(email) !== 'editor') people.set(email, role);
+  }));
+  return [...people].map(([email, role]) => ({
+    email, role, githubUser: role === 'editor' ? githubOf(rows, email) : '',
+  })).sort((x, y) => x.email.localeCompare(y.email));
 }
 
 /**
- * The org config with `email`'s rows for the demo set to `role` (null: removed). Returns { config, previous }:
+ * The org config with `email`'s share of the demo set to `role` (null: removed). Returns { config, previous }:
  * config null when nothing changes, previous the share they had ({ role, githubUser } or null).
- * Never touches the requester's rows or any row for more than one person.
+ * The demo keeps at most four rows, side by side where its rows already were: the requester and its editors in
+ * one write row for /<site>/CONFIG and one for /<site>/**, its viewers in one read row for each. Older rows, one
+ * per person, are folded into them. The write rows' comment notes each editor's GitHub user.
  */
 export function setShareRows(orgConfig, site, {
   email, role, githubUser = '', requester,
 }) {
   const sheet = orgConfig?.permissions;
   if (!Array.isArray(sheet?.data)) throw fail('org_config_has_no_permissions_sheet', 502);
+  const mine = demoRows(sheet.data, site);
+  const previous = listShares(orgConfig, site, requester).find((x) => same(x.email, email)) || null;
+  const who = email.toLowerCase();
   const paths = sharePaths(site);
-  const theirs = (r) => paths.includes(r.path) && same(rowEmail(r), email) && !same(email, requester);
-  const previous = listShares(orgConfig, site, requester).find((s) => same(s.email, email)) || null;
-  const actions = role === 'editor' ? 'write' : 'read';
-  const comments = `CloneIt: shared by ${requester} as ${role}${githubUser ? ` (GitHub ${githubUser})` : ''}`;
-  const wanted = role ? paths.map((path) => ({
-    path, groups: email, actions, comments,
-  })) : [];
-  const current = sheet.data.filter(theirs);
-  const unchanged = current.length === wanted.length && wanted.every((w) => current.some((c) => c.path === w.path
-    && String(c.actions).trim() === w.actions && String(c.comments || '') === w.comments));
-  if (unchanged) return { config: null, previous };
-  const data = [...sheet.data.filter((r) => !theirs(r)), ...wanted];
+  // what everyone has on each path today (write over read), kept as it is: only `email` changes
+  const access = new Map(paths.map((path) => [path, new Map()]));
+  mine.forEach((r) => rowGroups(r).forEach((g) => {
+    const had = access.get(r.path);
+    const key = g.toLowerCase();
+    if (had.get(key) !== 'write') had.set(key, String(r.actions).trim());
+  }));
+  // GitHub users noted for the people who keep write
+  const github = new Map();
+  access.forEach((had) => had.forEach((act, g) => {
+    if (act === 'write' && !same(g, who) && !same(g, requester)) github.set(g, githubOf(mine, g));
+  }));
+  if (!same(who, requester)) {
+    access.forEach((had) => {
+      had.delete(who);
+      if (role) had.set(who, role === 'editor' ? 'write' : 'read');
+    });
+    if (role === 'editor') github.set(who, githubUser);
+    else github.delete(who);
+  }
+
+  const writers = (path) => [...access.get(path)].filter(([, act]) => act === 'write').map(([g]) => g);
+  const readers = (path) => [...access.get(path)].filter(([, act]) => act === 'read').map(([g]) => g).sort();
+  // the requester first, then everyone else by email
+  const ordered = (list) => [...list.filter((g) => same(g, requester)), ...list.filter((g) => !same(g, requester)).sort()];
+  const writeComment = (list) => {
+    const editors = list.filter((g) => !same(g, requester)).map((g) => (github.get(g) ? `${g} (GitHub ${github.get(g)})` : g));
+    return [
+      list.some((g) => same(g, requester)) ? `CloneIt: ${requester} owns this demo` : `CloneIt: ${requester}'s demo`,
+      editors.length ? `editors: ${editors.join(', ')}` : '',
+    ].filter(Boolean).join('; ');
+  };
+  const group = (list) => list.map((g) => (same(g, requester) ? requester : g)).join(', ');
+  const wanted = [
+    ...paths.map((path) => ordered(writers(path))).flatMap((list, i) => (list.length ? [{
+      path: paths[i], groups: group(list), actions: 'write', comments: writeComment(list),
+    }] : [])),
+    ...paths.map((path) => readers(path)).flatMap((list, i) => (list.length ? [{
+      path: paths[i], groups: group(list), actions: 'read', comments: `CloneIt: viewers of ${requester}'s demo`,
+    }] : [])),
+  ];
+
+  const key = (r) => `${r.path}|${String(r.actions).trim()}|${String(r.groups).trim()}|${String(r.comments || '')}`;
+  if (mine.length === wanted.length && mine.every((r, i) => key(r) === key(wanted[i]))) return { config: null, previous };
+  // the demo's rows go where its first row was (the end of the sheet when it had none)
+  const first = sheet.data.findIndex((r) => mine.includes(r));
+  const rest = sheet.data.filter((r) => !mine.includes(r));
+  const at = first < 0 ? rest.length : sheet.data.slice(0, first).filter((r) => !mine.includes(r)).length;
+  const data = [...rest.slice(0, at), ...wanted, ...rest.slice(at)];
   return { config: { ...orgConfig, permissions: { ...sheet, data, total: data.length, limit: data.length } }, previous };
 }
 

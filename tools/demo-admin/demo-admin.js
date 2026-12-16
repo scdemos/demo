@@ -71,6 +71,13 @@ const MESSAGES = {
   unpreview_failed: 'Some pages didn\'t unpreview, so nothing was deleted for good. Try the delete again.',
   content_not_deleted: 'The demo\'s content is taking long to delete. Try the delete again.',
   repo_changed: 'The demo\'s GitHub repo was replaced while it was being deleted, so the delete stopped. Check the demo before deleting it again.',
+  invalid_email: 'Enter one email address.',
+  email_domain_not_allowed: 'Demos can only be shared with Adobe people and partners CloneIt lets in.',
+  cannot_share_with_requester: 'That\'s the person who made the demo: they have it already.',
+  github_user_only_for_editors: 'Only editors get GitHub access: pick Editor, or leave GitHub username empty.',
+  invalid_github_user: 'That isn\'t a valid GitHub username.',
+  github_user_shared_with_someone_else: 'That GitHub account is already shared with someone else on this demo.',
+  not_demo_requester: 'This demo can\'t be shared from here.',
 };
 // errors without their own message, by prefix
 const KINDS = [
@@ -1034,13 +1041,14 @@ async function fullReset(step, notes) {
   return { result: problems.length || removalFailed.length ? 'problems' : 'ok' };
 }
 
-/* ---------- CloneIt demos ---------- */
+/* ---------- Demo clones ---------- */
 
 async function worker(path, body = {}, method = 'POST') {
   const res = await fetch(`${WORKER}/${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: method === 'POST' ? JSON.stringify(body) : undefined,
+    body: ['POST', 'PUT'].includes(method) ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { data });
@@ -1103,6 +1111,163 @@ function linkTo(href, text) {
   return a;
 }
 
+/**
+ * Sharing a demo (the worker's /clones/<site>/share): a panel under its row with who it's shared with, each
+ * removable, and a form to share it as Editor or Viewer. Opening it again closes it.
+ */
+/** The Share button says how many people the demo is shared with: Share, or Shared (3). */
+function shareLabel(button, site, count) {
+  button.textContent = count ? `Shared (${count})` : 'Share';
+  button.classList.toggle('is-shared', !!count);
+  button.setAttribute('aria-label', count ? `${site} is shared with ${count} ${count === 1 ? 'person' : 'people'}: manage` : `Share ${site}`);
+}
+
+function toggleShare(c, tr, button) {
+  const open = tr.nextElementSibling?.classList.contains('admin-share-row');
+  document.querySelectorAll('.admin-share-row').forEach((r) => {
+    r.previousElementSibling?.querySelector('.admin-share-button')?.setAttribute('aria-expanded', 'false');
+    r.remove();
+  });
+  if (open) return;
+  button.setAttribute('aria-expanded', 'true');
+  const row = document.createElement('tr');
+  row.className = 'admin-share-row';
+  const td = document.createElement('td');
+  td.colSpan = tr.cells.length;
+  const panel = document.createElement('div');
+  panel.className = 'admin-share';
+  const list = document.createElement('ul');
+  list.className = 'admin-share-list';
+  const note = Object.assign(document.createElement('p'), { className: 'admin-meta', role: 'status' });
+  const path = `clones/${encodeURIComponent(c.site)}/share`;
+  let startEdit = () => {};
+
+  // DA can still serve the sheet from before a change for a moment, so after Share, Save or Remove the list is
+  // updated from what the worker says it did, not read again
+  let shares = [];
+  const draw = () => {
+    list.replaceChildren(...shares.map((sh) => {
+        const li = document.createElement('li');
+        const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary small', textContent: 'Remove' });
+        remove.setAttribute('aria-label', `Stop sharing ${c.site} with ${sh.email}`);
+        remove.addEventListener('click', async () => {
+          remove.disabled = true;
+          note.textContent = `Removing ${sh.email}…`;
+          try {
+            await worker(`${path}/${encodeURIComponent(sh.email)}`, {}, 'DELETE');
+            shares = shares.filter((x) => x.email !== sh.email);
+            draw();
+          } catch (e) {
+            note.textContent = say(e.message);
+            remove.disabled = false;
+          }
+        });
+        const edit = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary small', textContent: 'Edit' });
+        edit.setAttribute('aria-label', `Change ${sh.email}'s access to ${c.site}`);
+        edit.addEventListener('click', () => startEdit(sh));
+        const buttons = document.createElement('span');
+        buttons.className = 'admin-row-actions';
+        buttons.append(edit, remove);
+        li.append(
+          Object.assign(document.createElement('span'), { textContent: sh.email }),
+          Object.assign(document.createElement('span'), {
+            className: 'admin-meta',
+            textContent: `${sh.role === 'editor' ? 'Editor' : 'Viewer'}${sh.githubUser ? ` · GitHub ${sh.githubUser}` : ''}`,
+          }),
+          buttons,
+        );
+        return li;
+    }));
+    note.textContent = shares.length ? '' : `${c.site} isn't shared with anyone yet.`;
+    shareLabel(button, c.site, shares.length);
+  };
+  // Share waits for the list: a list arriving after a share would hide it
+  const load = async () => {
+    note.textContent = 'Loading…';
+    submit.disabled = true;
+    try {
+      ({ shares } = await worker(path, {}, 'GET'));
+      draw();
+      submit.disabled = false;
+    } catch (e) {
+      note.textContent = `Couldn't load who it's shared with: ${say(e.message)}`;
+    }
+  };
+
+  const form = document.createElement('form');
+  form.className = 'admin-share-form';
+  const field = (label, input) => {
+    const p = document.createElement('p');
+    const id = `share-${c.site}-${label.toLowerCase().replace(/\W+/g, '-')}`;
+    input.id = id;
+    p.append(Object.assign(document.createElement('label'), { htmlFor: id, textContent: label }), input);
+    return p;
+  };
+  const email = Object.assign(document.createElement('input'), {
+    type: 'email', required: true, autocomplete: 'off', placeholder: 'name@adobe.com',
+  });
+  const role = document.createElement('select');
+  role.append(new Option('Editor', 'editor'), new Option('Viewer', 'viewer'));
+  const gh = Object.assign(document.createElement('input'), { autocomplete: 'off', placeholder: 'Optional, editors only' });
+  const submit = Object.assign(document.createElement('button'), { type: 'submit', className: 'small', textContent: 'Share' });
+  const cancel = Object.assign(document.createElement('button'), {
+    type: 'button', className: 'secondary small', textContent: 'Cancel', hidden: true,
+  });
+  const syncGithub = () => { gh.disabled = role.value !== 'editor'; if (gh.disabled) gh.value = ''; };
+  role.addEventListener('change', syncGithub);
+  // editing a share: the same form, its email fixed; saving it again sets their role (and GitHub user)
+  const endEdit = () => {
+    form.reset();
+    email.readOnly = false;
+    submit.textContent = 'Share';
+    cancel.hidden = true;
+    syncGithub();
+  };
+  startEdit = (sh) => {
+    email.value = sh.email;
+    email.readOnly = true;
+    role.value = sh.role;
+    syncGithub();
+    gh.value = sh.githubUser || '';
+    submit.textContent = 'Save';
+    cancel.hidden = false;
+    role.focus();
+  };
+  cancel.addEventListener('click', endEdit);
+  form.append(field('Email', email), field('Role', role), field('GitHub username', gh), submit, cancel);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    note.textContent = `${email.readOnly ? 'Saving' : 'Sharing with'} ${email.value.trim()}…`;
+    try {
+      const done = await worker(path, { email: email.value.trim(), role: role.value, githubUser: gh.value.trim() }, 'PUT');
+      shares = [...shares.filter((x) => x.email !== done.email), { email: done.email, role: done.role, githubUser: done.githubUser || '' }]
+        .sort((x, y) => x.email.localeCompare(y.email));
+      endEdit();
+      draw();
+    } catch (err) {
+      note.textContent = say(err.message);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  panel.append(
+    Object.assign(document.createElement('h3'), { textContent: `Shared with` }),
+    list,
+    note,
+    form,
+    Object.assign(document.createElement('p'), {
+      className: 'admin-meta',
+      textContent: 'Editors can change its content and config in DA, and preview and publish it; with a GitHub username they also get push on its repo. Viewers can read it in DA.',
+    }),
+  );
+  td.append(panel);
+  row.append(td);
+  tr.after(row);
+  load();
+}
+
 async function loadClones() {
   const status = $('clones-status');
   const table = $('clones');
@@ -1130,6 +1295,15 @@ async function loadClones() {
         await run('clone-log', (step, notes) => deleteClone(c.site, step, notes), { action: 'delete demo', target: c.site });
         loadClones();
       });
+      const shareButton = Object.assign(document.createElement('button'), {
+        type: 'button', className: 'secondary small admin-share-button',
+      });
+      shareButton.setAttribute('aria-expanded', 'false');
+      shareLabel(shareButton, c.site, c.shared || 0);
+      shareButton.addEventListener('click', () => toggleShare(c, tr, shareButton));
+      const actions = document.createElement('div');
+      actions.className = 'admin-row-actions';
+      actions.append(shareButton, del);
       const name = cell(linkTo(c.liveUrl, c.site));
       // its repo was deleted by hand (or a delete stopped after it): Delete removes what's left
       if (c.repoGone) name.append(' ', Object.assign(document.createElement('small'), { textContent: '(repo already deleted)' }));
@@ -1137,13 +1311,13 @@ async function loadClones() {
         name,
         cell(c.requester || '—'),
         cell(c.created ? new Date(c.created).toLocaleDateString() : '—'),
-        cell(del),
+        cell(actions),
       );
       return tr;
     });
     table.tBodies[0].replaceChildren(...rows);
     table.hidden = !rows.length;
-    status.textContent = rows.length ? demosCount(rows.length) : 'No CloneIt demos.';
+    status.textContent = rows.length ? demosCount(rows.length) : 'No demo clones.';
     $('clones-count').textContent = rows.length || '';
     filterClones();
   } catch (e) {
@@ -1153,7 +1327,7 @@ async function loadClones() {
   }
 }
 
-/** The dashboard, from the demo registry and the partners sheet next to it; `live`: the live demos (CloneIt demos). */
+/** The dashboard, from the demo registry and the partners sheet next to it; `live`: the live demos (Demo clones). */
 async function loadDashboard(live) {
   const status = $('dashboard-status');
   const sheet = async (name) => {
@@ -1177,6 +1351,11 @@ async function loadDashboard(live) {
 /** Shows only the demos whose name or requester contains what's typed in Find a demo. */
 function filterClones() {
   const query = $('clones-filter').value.trim().toLowerCase();
+  // an open share panel isn't a demo: close it
+  document.querySelectorAll('.admin-share-row').forEach((r) => {
+    r.previousElementSibling?.querySelector('.admin-share-button')?.setAttribute('aria-expanded', 'false');
+    r.remove();
+  });
   const rows = [...$('clones').tBodies[0].rows];
   rows.forEach((tr) => {
     // the demo's name and its requester (the first two cells), not its date or the Delete button
@@ -1187,7 +1366,7 @@ function filterClones() {
   if (rows.length) $('clones-status').textContent = query ? `${shown} of ${demosCount(rows.length)}` : demosCount(rows.length);
 }
 
-/** Tabs: Dashboard, CloneIt demos, and Backup and reset (arrow keys move between them, as in a tab list). */
+/** Tabs: Dashboard, Demo clones, and Backup and reset (arrow keys move between them, as in a tab list). */
 function setupTabs() {
   const tabs = [...document.querySelectorAll('.admin-tabs [role="tab"]')];
   const select = (tab) => {

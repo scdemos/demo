@@ -31,6 +31,7 @@ const repo = (name, extra = {}) => ({
 });
 function fakes({
   repos = { acme: ['customer-demo'] }, config = {}, calls = [], deleteStatuses = [204], ghDelete = 204, details, registry = null,
+  permissions = null,
 } = {}) {
   const gh = async (path, init = {}) => {
     calls.push(['gh', init.method || 'GET', path]);
@@ -44,6 +45,7 @@ function fakes({
   const adminFetch = async (kind, path, init = {}) => {
     if (path === '/source/scdemos/demo-registry/templates.json') return Response.json({ data: [{ site: 'demo', title: 'Demo' }] });
     if (path === '/source/scdemos/demo-registry/demos.json' && registry) return Response.json({ data: registry });
+    if (path === '/config/scdemos/') return permissions ? Response.json({ permissions: { data: permissions } }) : new Response('', { status: 503 });
     calls.push([kind, init.method || 'GET', path, init.body, init.headers]);
     if (path.startsWith('/config/scdemos/sites/')) {
       const site = path.split('/').pop().replace('.json', '');
@@ -64,7 +66,18 @@ const goodConfig = (site) => ({ code: { owner: 'scdemos', repo: site }, content:
 { const { gh, adminFetch } = fakes();
   const clones = await listClones(env, gh, adminFetch);
   ok('list skips template and protected', clones.map((c) => c.site).join() === 'newer,acme', JSON.stringify(clones));
-  ok('list has requester', clones[1].requester === 'acme@adobe.com'); }
+  ok('list has requester', clones[1].requester === 'acme@adobe.com');
+  ok('no share counts when DA cannot say', clones.every((c) => !('shared' in c))); }
+
+// how many people each demo is shared with: its rows, the requester left out
+{ const permissions = [
+    { path: '/acme/CONFIG', groups: 'acme@adobe.com, ann@adobe.com', actions: 'write' },
+    { path: '/acme/**', groups: 'acme@adobe.com, ann@adobe.com', actions: 'write' },
+    { path: '/acme/**', groups: 'bob@adobe.com, cy@partner.com', actions: 'read' },
+    { path: '/acme/**', groups: 'scdemos/sc-team', actions: 'write' },
+  ];
+  const clones = await listClones(env, ...Object.values(fakes({ permissions })).slice(0, 2));
+  ok('share counts', clones.map((c) => `${c.site}:${c.shared}`).join() === 'newer:0,acme:3', JSON.stringify(clones)); }
 
 // which sites may be deleted
 { const f = fakes({ config: { acme: goodConfig('acme') } });
