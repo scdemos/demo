@@ -1132,6 +1132,7 @@ function toggleShare(c, tr, button) {
   list.className = 'admin-share-list';
   const note = Object.assign(document.createElement('p'), { className: 'admin-meta', role: 'status' });
   const path = `clones/${encodeURIComponent(c.site)}/share`;
+  let startEdit = () => {};
 
   const render = async () => {
     note.textContent = 'Loading…';
@@ -1152,13 +1153,19 @@ function toggleShare(c, tr, button) {
             remove.disabled = false;
           }
         });
+        const edit = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary small', textContent: 'Edit' });
+        edit.setAttribute('aria-label', `Change ${sh.email}'s access to ${c.site}`);
+        edit.addEventListener('click', () => startEdit(sh));
+        const buttons = document.createElement('span');
+        buttons.className = 'admin-row-actions';
+        buttons.append(edit, remove);
         li.append(
           Object.assign(document.createElement('span'), { textContent: sh.email }),
           Object.assign(document.createElement('span'), {
             className: 'admin-meta',
             textContent: `${sh.role === 'editor' ? 'Editor' : 'Viewer'}${sh.githubUser ? ` · GitHub ${sh.githubUser}` : ''}`,
           }),
-          remove,
+          buttons,
         );
         return li;
       }));
@@ -1184,16 +1191,38 @@ function toggleShare(c, tr, button) {
   role.append(new Option('Editor', 'editor'), new Option('Viewer', 'viewer'));
   const gh = Object.assign(document.createElement('input'), { autocomplete: 'off', placeholder: 'Optional, editors only' });
   const submit = Object.assign(document.createElement('button'), { type: 'submit', className: 'small', textContent: 'Share' });
-  role.addEventListener('change', () => { gh.disabled = role.value !== 'editor'; if (gh.disabled) gh.value = ''; });
-  form.append(field('Email', email), field('Role', role), field('GitHub username', gh), submit);
+  const cancel = Object.assign(document.createElement('button'), {
+    type: 'button', className: 'secondary small', textContent: 'Cancel', hidden: true,
+  });
+  const syncGithub = () => { gh.disabled = role.value !== 'editor'; if (gh.disabled) gh.value = ''; };
+  role.addEventListener('change', syncGithub);
+  // editing a share: the same form, its email fixed; saving it again sets their role (and GitHub user)
+  const endEdit = () => {
+    form.reset();
+    email.readOnly = false;
+    submit.textContent = 'Share';
+    cancel.hidden = true;
+    syncGithub();
+  };
+  startEdit = (sh) => {
+    email.value = sh.email;
+    email.readOnly = true;
+    role.value = sh.role;
+    syncGithub();
+    gh.value = sh.githubUser || '';
+    submit.textContent = 'Save';
+    cancel.hidden = false;
+    role.focus();
+  };
+  cancel.addEventListener('click', endEdit);
+  form.append(field('Email', email), field('Role', role), field('GitHub username', gh), submit, cancel);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     submit.disabled = true;
-    note.textContent = `Sharing with ${email.value.trim()}…`;
+    note.textContent = `${email.readOnly ? 'Saving' : 'Sharing with'} ${email.value.trim()}…`;
     try {
       await worker(path, { email: email.value.trim(), role: role.value, githubUser: gh.value.trim() }, 'PUT');
-      form.reset();
-      gh.disabled = false;
+      endEdit();
       await render();
     } catch (err) {
       note.textContent = say(err.message);
