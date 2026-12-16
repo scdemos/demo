@@ -41,16 +41,17 @@ describe('shareRequest', () => {
 });
 
 describe('setShareRows and listShares', () => {
-  it('adds an editor as two write rows, naming their GitHub user', () => {
+  it("adds an editor to the requester's two write rows, naming their GitHub user", () => {
     const { config, previous } = setShareRows(orgConfig(ownRows), 'acme', {
       email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh', requester: REQ,
     });
     expect(previous).toBeNull();
-    expect(config.permissions.data.slice(2)).toEqual([
-      { path: '/acme/CONFIG', groups: 'ann@adobe.com', actions: 'write', comments: `CloneIt: shared by ${REQ} as editor (GitHub ann-gh)` },
-      { path: '/acme/**', groups: 'ann@adobe.com', actions: 'write', comments: `CloneIt: shared by ${REQ} as editor (GitHub ann-gh)` },
+    const comments = `CloneIt: ${REQ} owns this demo; editors: ann@adobe.com (GitHub ann-gh)`;
+    expect(config.permissions.data).toEqual([
+      { path: '/acme/CONFIG', groups: `${REQ}, ann@adobe.com`, actions: 'write', comments },
+      { path: '/acme/**', groups: `${REQ}, ann@adobe.com`, actions: 'write', comments },
     ]);
-    expect(config.permissions.total).toBe(4);
+    expect(config.permissions.total).toBe(2);
     expect(listShares(config, 'acme', REQ)).toEqual([{ email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh' }]);
   });
   it('switches a role in place and reports the share they had', () => {
@@ -60,16 +61,69 @@ describe('setShareRows and listShares', () => {
     const { config, previous } = setShareRows(editor, 'acme', { email: 'ann@adobe.com', role: 'viewer', requester: REQ });
     expect(previous).toEqual({ email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh' });
     expect(config.permissions.data.filter((r) => r.groups === 'ann@adobe.com').map((r) => r.actions)).toEqual(['read', 'read']);
+    expect(config.permissions.data.slice(0, 2)).toEqual(ownRows);
     expect(listShares(config, 'acme', REQ)).toEqual([{ email: 'ann@adobe.com', role: 'viewer', githubUser: '' }]);
+  });
+  it("keeps the demo's rows together, one row per path and access, wherever its rows were", () => {
+    const before = { path: '/before/**', groups: 'x@adobe.com', actions: 'write' };
+    const after = { path: '/after/**', groups: 'y@adobe.com', actions: 'write' };
+    let config = orgConfig([before, ...ownRows, after]);
+    [['bob@adobe.com', 'viewer'], ['ann@adobe.com', 'viewer'], ['cy@adobe.com', 'editor']].forEach(([email, role]) => {
+      config = setShareRows(config, 'acme', { email, role, requester: REQ }).config;
+    });
+    const viewers = `CloneIt: viewers of ${REQ}'s demo`;
+    expect(config.permissions.data).toEqual([
+      before,
+      { path: '/acme/CONFIG', groups: `${REQ}, cy@adobe.com`, actions: 'write', comments: `CloneIt: ${REQ} owns this demo; editors: cy@adobe.com` },
+      { path: '/acme/**', groups: `${REQ}, cy@adobe.com`, actions: 'write', comments: `CloneIt: ${REQ} owns this demo; editors: cy@adobe.com` },
+      { path: '/acme/CONFIG', groups: 'ann@adobe.com, bob@adobe.com', actions: 'read', comments: viewers },
+      { path: '/acme/**', groups: 'ann@adobe.com, bob@adobe.com', actions: 'read', comments: viewers },
+      after,
+    ]);
+  });
+  it("never widens anyone else's access: each keeps exactly what they had on each path", () => {
+    const rows = [
+      { path: '/acme/CONFIG', groups: REQ, actions: 'read' },
+      { path: '/acme/**', groups: REQ, actions: 'read' },
+      { path: '/acme/CONFIG', groups: 'cfg@adobe.com', actions: 'write' },
+      { path: '/acme/**', groups: 'content@adobe.com', actions: 'write' },
+      { path: '/acme/CONFIG', groups: 'peek@adobe.com', actions: 'read' },
+    ];
+    const { config } = setShareRows(orgConfig(rows), 'acme', { email: 'new@adobe.com', role: 'viewer', requester: REQ });
+    const has = (path, actions) => config.permissions.data.filter((r) => r.path === path && r.actions === actions)
+      .flatMap((r) => r.groups.split(', '));
+    expect(has('/acme/CONFIG', 'write')).toEqual(['cfg@adobe.com']);
+    expect(has('/acme/**', 'write')).toEqual(['content@adobe.com']);
+    expect(has('/acme/CONFIG', 'read')).toEqual(['new@adobe.com', 'peek@adobe.com', REQ]);
+    expect(has('/acme/**', 'read')).toEqual(['new@adobe.com', REQ]);
+  });
+  it('folds older one-person rows into the grouped rows, keeping their GitHub user', () => {
+    const old = (email, path, role, gh = '') => ({
+      path, groups: email, actions: role === 'editor' ? 'write' : 'read', comments: `CloneIt: shared by ${REQ} as ${role}${gh ? ` (GitHub ${gh})` : ''}`,
+    });
+    const rows = [...ownRows, old('ann@adobe.com', '/acme/CONFIG', 'editor', 'ann-gh'), old('ann@adobe.com', '/acme/**', 'editor', 'ann-gh'),
+      old('bob@adobe.com', '/acme/CONFIG', 'viewer'), old('bob@adobe.com', '/acme/**', 'viewer')];
+    expect(listShares(orgConfig(rows), 'acme', REQ)).toEqual([
+      { email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh' },
+      { email: 'bob@adobe.com', role: 'viewer', githubUser: '' },
+    ]);
+    const { config } = setShareRows(orgConfig(rows), 'acme', { email: 'cy@adobe.com', role: 'viewer', requester: REQ });
+    expect(config.permissions.data.map((r) => `${r.path} ${r.actions} ${r.groups}`)).toEqual([
+      `/acme/CONFIG write ${REQ}, ann@adobe.com`,
+      `/acme/** write ${REQ}, ann@adobe.com`,
+      '/acme/CONFIG read bob@adobe.com, cy@adobe.com',
+      '/acme/** read bob@adobe.com, cy@adobe.com',
+    ]);
+    expect(listShares(config, 'acme', REQ).find((x) => x.email === 'ann@adobe.com').githubUser).toBe('ann-gh');
   });
   it('changes nothing when the share is already as asked', () => {
     const viewer = setShareRows(orgConfig(ownRows), 'acme', { email: 'ann@adobe.com', role: 'viewer', requester: REQ }).config;
     expect(setShareRows(viewer, 'acme', { email: 'ann@adobe.com', role: 'viewer', requester: REQ }).config).toBeNull();
     expect(setShareRows(orgConfig(ownRows), 'acme', { email: 'ann@adobe.com', role: null, requester: REQ }).config).toBeNull();
   });
-  it("removes a share, and never the requester's rows, other demos' rows or rows for several people", () => {
+  it("removes a share, and never the requester's access, other demos' rows or group rows", () => {
     const others = [
-      { path: '/acme/**', groups: 'ann@adobe.com, bob@adobe.com', actions: 'write' },
+      { path: '/acme/**', groups: 'scdemos/sc-team', actions: 'write' },
       { path: '/other/**', groups: 'ann@adobe.com', actions: 'write' },
       { path: '/demo/+**', groups: 'ann@adobe.com', actions: 'write' },
     ];
@@ -79,7 +133,7 @@ describe('setShareRows and listShares', () => {
     // the requester can't be shared or unshared through it
     expect(setShareRows(orgConfig(ownRows), 'acme', { email: REQ, role: null, requester: REQ }).config).toBeNull();
   });
-  it('lists only single-person rows of this demo, without the requester', () => {
+  it("lists the people in this demo's rows, without the requester or groups", () => {
     const rows = [...ownRows,
       { path: '/acme/**', groups: 'b@adobe.com', actions: 'read' },
       { path: '/acme/**', groups: 'a@adobe.com', actions: 'write' },
@@ -242,7 +296,7 @@ describe('PUT /clones/<site>/share', () => {
       site: 'acme', email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh', github: { 'ann-gh': 'invited' },
     });
     expect(listShares(state.org, 'acme', REQ)).toEqual([{ email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh' }]);
-    expect(state.org.permissions.data.slice(0, 2)).toEqual(ownRows);
+    expect(state.org.permissions.data.map((r) => r.groups)).toEqual([`${REQ}, ann@adobe.com`, `${REQ}, ann@adobe.com`]);
     expect(state.site.access.admin.role).toEqual({ admin: [REQ], author: ['ann@adobe.com'], publish: ['ann@adobe.com'] });
     expect(state.writes).toEqual(['org config', 'site config PUT', 'github PUT ann-gh push']);
   });
