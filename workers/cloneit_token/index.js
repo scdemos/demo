@@ -5,9 +5,9 @@
 //   GET  /names/<site>  → whether POST /clones would take this name for the caller, and if not why
 //   GET  /clones/<site> → status of the caller's clone or delete: phase, percent, recent lines, then result or error
 //   DELETE /clones/<site> → the demo's requester or a demo admin deletes a CloneIt demo (CloneJob, admin.js); 202 + status
-//   GET  /clones/<site>/share → the demo's requester: who it's shared with, as editor or viewer (share.js)
-//   PUT  /clones/<site>/share → the demo's requester shares it { email, role: editor | viewer, githubUser }
-//   DELETE /clones/<site>/share/<email> → the demo's requester takes a share away
+//   GET  /clones/<site>/share → the demo's requester or a demo admin: who it's shared with, as editor or viewer (share.js)
+//   PUT  /clones/<site>/share → the demo's requester or a demo admin shares it { email, role: editor | viewer, githubUser }
+//   DELETE /clones/<site>/share/<email> → the demo's requester or a demo admin takes a share away
 //   POST /standalone    → create scdemos/<site> from the template repo, add it to AEM Code Sync, make the requester admin
 //   POST /permissions   → give the requester write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet
 //   POST /browse        → someone outside Adobe: read on the live templates (their content and config)
@@ -768,13 +768,18 @@ async function demoRequester(site, env) {
   return String(row?.requester || '');
 }
 
-/** GET, PUT /clones/<site>/share and DELETE /clones/<site>/share/<email>: only the demo's requester. */
+/** GET, PUT /clones/<site>/share and DELETE /clones/<site>/share/<email>: the demo's requester or a demo admin. */
 async function share(site, email, request, env, user, cors) {
   if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
   if (!env.CLONE_JOB) return workerErr(cors, 'clone_jobs_not_configured', 501);
   if (siteNameError(site, '')) return workerErr(cors, 'not_found', 404);
   const requester = await demoRequester(site, env);
-  if (!requester || !sameEmail(requester, user.email)) return workerErr(cors, 'not_demo_requester', 403);
+  // only CloneIt demos (they have a requester), shared by their requester or a demo admin (Demo Admin's CloneIt demos)
+  if (!requester) return workerErr(cors, 'not_demo_requester', 403);
+  if (!sameEmail(requester, user.email)) {
+    const admin = user.audience === 'internal' && await isDemoAdmin(request.headers.get('Authorization').slice(7).trim(), env);
+    if (!admin) return workerErr(cors, 'not_demo_requester', 403);
+  }
   const org = env.ORG || DEFAULT_ORG;
   if (request.method === 'GET') {
     const res = await techFetch(env)('da', `/config/${org}/`);

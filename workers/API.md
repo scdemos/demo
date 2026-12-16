@@ -17,9 +17,9 @@ Base URL: `https://demo.bbird.live`
 | `GET /cloneit/clones/<site>` | Follow a create or delete | Whoever started it (and, for a delete, the demo's requester) |
 | `DELETE /cloneit/clones/<site>` | Delete a demo | The person who requested it, or a demo admin |
 | `POST /cloneit/browse` | People outside Adobe: read on the live templates, to look around before cloning | People `PUBLIC_ACCESS` lets in |
-| `GET /cloneit/clones/<site>/share` | Who a demo is shared with | The person who requested it |
-| `PUT /cloneit/clones/<site>/share` | Share a demo as editor or viewer, or change someone's role | The person who requested it |
-| `DELETE /cloneit/clones/<site>/share/<email>` | Stop sharing a demo with someone | The person who requested it |
+| `GET /cloneit/clones/<site>/share` | Who a demo is shared with | The person who requested it, or a demo admin |
+| `PUT /cloneit/clones/<site>/share` | Share a demo as editor or viewer, or change someone's role | The person who requested it, or a demo admin |
+| `DELETE /cloneit/clones/<site>/share/<email>` | Stop sharing a demo with someone | The person who requested it, or a demo admin |
 
 ## Signing in
 
