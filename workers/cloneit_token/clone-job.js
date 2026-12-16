@@ -25,16 +25,18 @@ export class CloneJob extends DurableObject {
     const org = env.ORG || 'scdemos';
     // jobs started before templates came from the sheet were all clones of demo
     const template = job.template || 'demo';
+    // the template's platform and code repo, as the job was started (jobs from before: helix5, the template's repo)
+    const { platform, templateRepo } = job;
     return {
       org,
       template,
       skip: job.skip || [],
-      platform: platformFor({ org, adminFetch }),
-      provision: (args) => provisionStandalone({ ...args, template }, env, gh),
+      platform: platformFor({ org, adminFetch, platform }),
+      provision: (args) => provisionStandalone({ ...args, template, templateRepo }, env, gh),
       // through the org's queue, so a delete removing other rows at the same time can't undo this (or vice versa)
       grantPermissions: (args) => (env.ORG_CONFIG
-        ? orgConfigQueue(env).grant({ ...args, template }).then(fromResult)
-        : grantDemoPermissions({ ...args, template }, env, { adminFetch, gh })),
+        ? orgConfigQueue(env).grant({ ...args, template, platform }).then(fromResult)
+        : grantDemoPermissions({ ...args, template, platform }, env, { adminFetch, gh })),
       sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }),
       now: () => Date.now(),
       log: (msg) => console.log(JSON.stringify({ clone: this.ctx.id.name, msg })),

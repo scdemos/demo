@@ -43,7 +43,7 @@ Object.entries(docs).forEach(([name, text]) => {
   const refs = new Set([...text.matchAll(pattern)].map((m) => m[1]));
   refs.forEach((r) => {
     if (/^(scripts|aem|delayed|form|header|footer|cards|search|index|shared|notices|consent-check|consented|eslint\.config)\.js$/.test(r)) return;
-    if (!scripts.includes(r) && !fs.existsSync(path.join(SKILL_DIR, 'scripts', r))) problems.push(`${name} mentions ${r}, which isn't in scripts/`);
+    if (!scripts.includes(r) && !['', 'lib'].some((d) => fs.existsSync(path.join(SKILL_DIR, 'scripts', d, r)))) problems.push(`${name} mentions ${r}, which isn't in scripts/`);
   });
 });
 scripts.forEach((s) => { if (!docs['SKILL.md'].includes(s)) problems.push(`scripts/${s} isn't documented in SKILL.md`); });

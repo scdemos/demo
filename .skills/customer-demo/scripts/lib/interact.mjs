@@ -19,30 +19,21 @@ const blockNavigation = (page) => page.evaluate(() => {
 });
 
 async function menus(page) {
-  const header = 'header, [role=banner]';
+  const header = ':is(header, [role="banner"])';
   const before = await visibleLinks(page, header);
   let max = before;
   const tops = page.locator(`${header} nav li:not(li li) > a, ${header} nav li:not(li li) > button, ${header} [aria-haspopup], ${header} [aria-expanded]`);
   const n = Math.min(await tops.count(), 10);
   for (let i = 0; i < n; i += 1) {
     const t = tops.nth(i);
-    // eslint-disable-next-line no-await-in-loop
     if (!(await t.isVisible().catch(() => false))) continue;
-    // eslint-disable-next-line no-await-in-loop
     await t.hover({ timeout: 2000 }).catch(() => {});
-    // eslint-disable-next-line no-await-in-loop
     await page.waitForTimeout(300);
-    // eslint-disable-next-line no-await-in-loop
     max = Math.max(max, await visibleLinks(page, header));
-    // eslint-disable-next-line no-await-in-loop
     if ((await t.getAttribute('aria-expanded').catch(() => null)) !== null || (await t.evaluate((x) => x.tagName === 'BUTTON'))) {
-      // eslint-disable-next-line no-await-in-loop
       await t.click({ timeout: 2000 }).catch(() => {});
-      // eslint-disable-next-line no-await-in-loop
       await page.waitForTimeout(300);
-      // eslint-disable-next-line no-await-in-loop
       max = Math.max(max, await visibleLinks(page, header));
-      // eslint-disable-next-line no-await-in-loop
       await page.keyboard.press('Escape').catch(() => {});
     }
   }
@@ -83,13 +74,13 @@ async function accordion(page) {
 async function mobile(page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(600);
-  const header = 'header, [role=banner]';
+  const header = ':is(header, [role="banner"])';
   const before = await visibleLinks(page, header);
   const btn = page.locator(`${header} button[aria-label*="menu" i], ${header} button[aria-label*="navigation" i], ${header} [class*=hamburger] button, ${header} button[class*=hamburger], ${header} button[aria-controls]`).first();
   if (!(await btn.count()) || !(await btn.isVisible().catch(() => false))) return { hasButton: false, revealed: 0 };
   await btn.click({ timeout: 2000 }).catch(() => {});
   await page.waitForTimeout(600);
-  return { hasButton: true, revealed: (await visibleLinks(page, `${header}, nav`)) - before };
+  return { hasButton: true, revealed: (await visibleLinks(page, ':is(header, [role="banner"], nav)')) - before };
 }
 
 export async function interact(page, width) {
@@ -97,10 +88,40 @@ export async function interact(page, width) {
   await page.evaluate(() => window.scrollTo(0, 0));
   const out = {};
   for (const [name, fn] of [['menus', menus], ['carousel', carousel], ['tabs', tabs], ['accordion', accordion]]) {
-    // eslint-disable-next-line no-await-in-loop
     out[name] = await fn(page).catch((e) => ({ error: e.message.split('\n')[0] }));
   }
   out.mobile = await mobile(page).catch((e) => ({ error: e.message.split('\n')[0] }));
   await page.setViewportSize({ width, height: 900 });
   return out;
+}
+
+// Self-test uses an isolated browser page; it never starts or contacts a customer site.
+if (process.argv.includes('--self-test') && process.argv[1]?.endsWith('/interact.mjs')) {
+  const { launchChromium } = await import('./pw.mjs');
+  const browser = await launchChromium({ headless: true });
+  let bad = 0;
+  try {
+    const page = await browser.newPage();
+    const cases = [
+      ['header without a button', '<header><a href="/">Home</a></header><main></main>', false],
+      ['banner without a button', '<div role="banner"><a href="/">Home</a></div><main></main>', false],
+      ['outside menu button is not a header control', '<header>Brand</header><main><button aria-label="Menu">Menu</button></main>', false],
+      ['header menu opens', '<header><button aria-label="Menu" onclick="this.nextElementSibling.hidden=false">Menu</button><nav hidden><a href="/">Home</a></nav></header><main></main>', true],
+      ['banner menu opens', '<div role="banner"><button aria-label="Menu" onclick="this.nextElementSibling.hidden=false">Menu</button><nav hidden><a href="/">Home</a></nav></div><main></main>', true],
+    ];
+    for (const [name, html, expected] of cases) {
+      await page.setContent(html);
+      const result = await mobile(page);
+      const ok = result.hasButton === expected && (!expected || result.revealed > 0);
+      if (!ok) bad += 1;
+      console.log(`${ok ? '✅' : '❌'} ${name}: ${JSON.stringify(result)}`);
+    }
+    await page.setContent('<header>Brand<a href="/">Home</a></header><main></main>');
+    const links = await visibleLinks(page, ':is(header, [role="banner"])');
+    const ok = links === 1;
+    if (!ok) bad += 1;
+    console.log(`${ok ? '✅' : '❌'} header itself is not a visible link: ${links}`);
+    console.log(bad ? `${bad} self-test case(s) misbehave` : `all ${cases.length + 1} self-test cases behave`);
+  } finally { await browser.close(); }
+  process.exit(bad ? 1 : 0);
 }

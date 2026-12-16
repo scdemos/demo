@@ -82,6 +82,28 @@ export async function fetchFragment(path) {
   return tryPath(fragmentPaths(path));
 }
 
+let placeholdersPromise;
+/**
+ * The site's labels (key → text) from placeholders sheets (Key, Text). The market's sheet
+ * (/de/placeholders on /de/ pages) wins; keys it lacks come from the default /en/placeholders.
+ * Loaded once per page; a sheet that's missing or fails to load adds nothing.
+ * @returns {Promise<Object<string, string>>}
+ */
+export function loadPlaceholders() {
+  if (!placeholdersPromise) {
+    // products.js holds the sheet reader; loaded only when labels are needed
+    placeholdersPromise = import('./products.js').then(({ LABELS_SHEET, sheetLabels }) => {
+      const site = new URL(import.meta.url).origin;
+      const market = `${site}${getMarket().root}placeholders.json`;
+      const fallback = `${site}${LABELS_SHEET}`;
+      const get = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      return Promise.all([get(fallback), market === fallback ? null : get(market)])
+        .then(([base, own]) => ({ ...sheetLabels(base), ...sheetLabels(own) }));
+    });
+  }
+  return placeholdersPromise;
+}
+
 /**
  * Page metadata `gated=true` — same signal as CDN worker HTML gating; author preview uses this too.
  * @returns {boolean}

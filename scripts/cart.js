@@ -2,8 +2,7 @@
 // shopper places the order. Checkout goes to the order worker (workers/orders), which
 // creates the order in the main demo's Edge Commerce and posts it to Slack. Every demo, CloneIt
 // demos included, orders from that one catalog.
-import { LABELS_SHEET, sheetLabels } from './products.js';
-import { getMarket, trackEvent } from './shared.js';
+import { loadPlaceholders, trackEvent } from './shared.js';
 
 export const CART_PATH = '/en/cart';
 export const ORDERS_URL = 'https://demo.bbird.live/orders';
@@ -115,24 +114,12 @@ export function formatMoney(amount, currency = 'USD') {
 /** Fills `{name}` placeholders in a label. */
 export const formatLabel = (tpl, values) => text(tpl).replace(/\{(\w+)\}/g, (m, k) => values[k] ?? m);
 
-let labelsPromise;
 /**
- * The shop's labels (key → text) from placeholders sheets (Key, Text). The market's sheet
- * (/de/placeholders on /de/ pages) wins;
- * keys it lacks come from the default /en/placeholders. The shop shows only where they have its text
- * (`add-to-cart`): a demo cloned before the shop existed has neither the text nor a cart page.
+ * The shop's labels (key → text) from the placeholders sheets: see loadPlaceholders in shared.js.
+ * The shop shows only where they have its text (`add-to-cart`): a demo cloned before the shop
+ * existed has neither the text nor a cart page.
  */
-export function loadLabels() {
-  if (!labelsPromise) {
-    const site = new URL(import.meta.url).origin;
-    const market = `${site}${getMarket().root}placeholders.json`;
-    const fallback = `${site}${LABELS_SHEET}`;
-    const get = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    labelsPromise = Promise.all([get(fallback), market === fallback ? null : get(market)])
-      .then(([base, own]) => ({ ...sheetLabels(base), ...sheetLabels(own) }));
-  }
-  return labelsPromise;
-}
+export const loadLabels = loadPlaceholders;
 
 /**
  * Places the order for the cart's items. Resolves to the confirmed order

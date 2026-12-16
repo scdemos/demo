@@ -32,7 +32,27 @@ function extractOutline() {
         blocks.push(onlyLink ? { type: 'cta', text: txt(a), href: abs(a.getAttribute('href')) } : { type: 'p', text: txt(n), html: n.innerHTML });
         n.querySelectorAll('*').forEach((c) => seen.add(c));
       } else if ((tag === 'UL' || tag === 'OL') && !n.closest('ul ul, ol ol')) {
-        const items = [...n.children].filter((li) => li.tagName === 'LI').map(txt).filter(Boolean);
+        const items = [...n.children].filter((li) => li.tagName === 'LI').map((li) => {
+          const headings = [...li.querySelectorAll('h1, h2, h3, h4, h5, h6')];
+          const images = [...li.querySelectorAll('img')];
+          const links = [...li.querySelectorAll('a[href]')];
+          const pageLink = links.some((a) => {
+            try {
+              const u = new URL(a.getAttribute('href'), location.href);
+              return /^https?:$/.test(u.protocol) && `${u.origin}${u.pathname}${u.search}` !== `${location.origin}${location.pathname}${location.search}`;
+            } catch { return false; }
+          });
+          if (!headings.length && !images.length && !pageLink) return txt(li);
+          const copy = li.cloneNode(true);
+          copy.querySelectorAll('h1, h2, h3, h4, h5, h6, img, a[href]').forEach((e) => e.remove());
+          copy.querySelectorAll('p, div, li, br').forEach((e) => e.append(' '));
+          return {
+            heading: headings.map(txt).filter(Boolean).join(' '),
+            text: txt(copy),
+            images: images.map((i) => ({ src: abs(i.currentSrc || i.src), alt: i.alt || '' })),
+            links: links.map((a) => ({ text: txt(a), href: abs(a.getAttribute('href')) })),
+          };
+        }).filter((item) => typeof item !== 'string' || item);
         if (items.length) blocks.push({ type: 'list', ordered: tag === 'OL', items });
         n.querySelectorAll('*').forEach((c) => seen.add(c));
       } else if (tag === 'IMG') {

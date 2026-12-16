@@ -19,7 +19,7 @@ function buildLinksCard(article) {
   }
 
   const body = createTag('div', { class: 'cards-card-body' });
-  body.append(createTag('p', {}, createTag('strong', {}, article.title || href)));
+  body.append(createTag('p', { class: 'cards-card-title' }, createTag('strong', {}, article.title || href)));
   if (article.description) {
     body.append(createTag('p', {}, article.description));
   }

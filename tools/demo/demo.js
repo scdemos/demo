@@ -42,40 +42,49 @@ function getContentUrl() {
   return resolved || null;
 }
 
-/** Known JSON paths on this site → DA `formsref` path (after `#/`). */
+/** Paths on this site whose URL doesn't name the DA document → `{org}/{site}/{path}` for the form editor. */
 const DA_EDIT_BY_PATHNAME = {
-  '/demo-slides': 'scdemos/demo/drafts/demo-slides/demo',
+  '/demo-slides': 'scdemos/demo/docs/demo-slides/demo',
 };
 
 /** Same slug as `?url=demo-slides` / `/demo-slides` — used for setup “New” → DA folder. */
 const DEFAULT_SLIDES_SLUG = 'demo-slides';
 
-/** Path after `da.live/formsref#/`, or null. Preview worker + `DA_EDIT_BY_PATHNAME`. */
-function getDaFormsrefPath(resolvedUrl) {
+/**
+ * `{org}/{site}/{path}` of the structured content document behind a slides URL, for links to
+ * DA's form editor (`da.live/form#/…`), or null:
+ * - Helix 6 sites deliver it as JSON: `https://{ref}--{site}--{org}.aem.page/{path}.json` (or aem.live)
+ * - DA sites through the structured content worker: `…adobeaem.workers.dev/{preview|live}/{org}/{site}/{path}`
+ * - `DA_EDIT_BY_PATHNAME`
+ */
+function getDaFormPath(resolvedUrl) {
   if (!resolvedUrl) return null;
   try {
     const u = new URL(resolvedUrl);
     const pathname = u.pathname.replace(/\/$/, '') || '/';
 
-    if (u.hostname.endsWith('adobeaem.workers.dev') && u.pathname.startsWith('/preview/')) {
-      const afterPreview = u.pathname.slice('/preview/'.length).replace(/\/$/, '');
-      return afterPreview || null;
+    if (u.hostname.endsWith('.adobeaem.workers.dev')) {
+      const [, tier, ...rest] = pathname.split('/');
+      return ['preview', 'live'].includes(tier) && rest.length ? rest.join('/') : null;
     }
 
-    return DA_EDIT_BY_PATHNAME[pathname] || null;
+    const [, site, org] = u.hostname.match(/^[a-z0-9-]+--([a-z0-9-]+)--([a-z0-9-]+)\.aem\.(?:page|live)$/) || [];
+    if (site && pathname.endsWith('.json')) return `${org}/${site}${pathname.replace(/\.json$/, '')}`;
+
+    return (u.origin === window.location.origin && DA_EDIT_BY_PATHNAME[pathname]) || null;
   } catch {
     return null;
   }
 }
 
 function getDaEditUrlFromSlidesUrl(resolvedUrl) {
-  const path = getDaFormsrefPath(resolvedUrl);
-  return path ? `https://da.live/formsref#/${path}` : null;
+  const path = getDaFormPath(resolvedUrl);
+  return path ? `https://da.live/form#/${path}` : null;
 }
 
 /** Parent folder in DA browse (drop last path segment) — `da.live/#/…` so authors can create documents. */
 function getDaNewDocumentUrlFromSlidesUrl(resolvedUrl) {
-  const path = getDaFormsrefPath(resolvedUrl);
+  const path = getDaFormPath(resolvedUrl);
   if (!path) return null;
   const parts = path.split('/').filter(Boolean);
   if (parts.length <= 1) return null;
@@ -91,7 +100,11 @@ function unwrapWalkthroughPayload(json) {
   return json;
 }
 
-/** @type {{ meta: { title: string, subtitle: string }, slides: object[] } | null} */
+/**
+ * The loaded slides; `sourceUrl` is the URL they were fetched from, after redirects
+ * (`/demo-slides` redirects to the deck).
+ * @type {{ meta: { title: string, subtitle: string }, slides: object[], sourceUrl: string } | null}
+ */
 let config = null;
 
 const state = loadState();
@@ -178,6 +191,7 @@ async function loadContent() {
       subtitle: String(data.topbarSubtitle || '').trim(),
     },
     slides: slidesIn.map(normalizeSlide),
+    sourceUrl: res.url || contentUrl,
   };
 }
 
@@ -253,9 +267,8 @@ function renderTopbar(steps) {
   const total = steps.length;
   const current = total ? state.stepIndex + 1 : 0;
   const pct = total ? Math.round((current / total) * 100) : 0;
-  const contentUrlResolved = getContentUrl();
-  const daEditUrl = getDaEditUrlFromSlidesUrl(contentUrlResolved);
-  const daNewUrl = getDaNewDocumentUrlFromSlidesUrl(contentUrlResolved);
+  const daEditUrl = getDaEditUrlFromSlidesUrl(config.sourceUrl);
+  const daNewUrl = getDaNewDocumentUrlFromSlidesUrl(config.sourceUrl);
 
   return `
     <header class="topbar">

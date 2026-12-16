@@ -8,6 +8,37 @@
   "brandSlots": {
     "$comment": "Blocks use semantic tokens (--color-*, --gap-*, --step-*, --radius-*), which all derive from the brand primitives between BRAND TOKENS:start and :end at the top of styles/styles.css. Re-theming = re-assigning those primitive values. Do not rename them.",
     "file": "styles/styles.css",
+    "baseValues": {
+      "$comment": "Base brand primitive hex values, excluding --white. Doctor detects these literals outside BRAND TOKENS so customer styling uses tokens; in scdemos/demo it also checks this snapshot for drift.",
+      "--ink-1000": "#07060d",
+      "--ink-950": "#0e0c1a",
+      "--ink-900": "#151325",
+      "--ink-800": "#211e36",
+      "--ink-700": "#322e4b",
+      "--stone-600": "#565b6b",
+      "--stone-500": "#7a7f8f",
+      "--stone-400": "#a3a7b4",
+      "--stone-300": "#d0d3dc",
+      "--stone-200": "#e6e8ee",
+      "--stone-100": "#f2f3f7",
+      "--stone-50": "#f8f9fb",
+      "--flame-700": "#b0240a",
+      "--flame-600": "#d6300d",
+      "--flame-500": "#ff4f1a",
+      "--flame-400": "#ff7a45",
+      "--flame-100": "#ffe8de",
+      "--magenta-600": "#c2185b",
+      "--magenta-500": "#ff2e7e",
+      "--volt-400": "#d6ff3d",
+      "--aurora-600": "#5b3fd9",
+      "--aurora-500": "#7c5cff",
+      "--aurora-300": "#b9a8ff",
+      "--aurora-100": "#efebff",
+      "--mint-600": "#12805a",
+      "--mint-100": "#dcf5ea",
+      "--amber-600": "#8a5a00",
+      "--amber-100": "#fdf1d6"
+    },
     "colors": {
       "--ink-1000 .. --ink-700": "dark ramp: text on light, dark scheme and `ink` / `band` sections",
       "--stone-600 .. --stone-50": "neutral ramp: muted text, borders, light surfaces",
@@ -335,7 +366,9 @@
       "diyFIRE",
       "Guided Path to Financial Independence",
       "Lorem ipsum",
-      "Demo Site"
+      "Demo Site",
+      "Frescopa",
+      "This page took a different path"
     ]
   }
 }

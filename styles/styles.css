@@ -158,7 +158,7 @@
   --color-accent-hover: var(--flame-700);
   --color-accent-fill: var(--flame-600);
   --color-accent-fill-hover: var(--flame-700);
-  --color-accent-glow: rgb(214 48 13 / 40%);
+  --color-accent-glow: color-mix(in srgb, var(--flame-600) 40%, transparent);
   --color-on-accent: var(--white);
   --color-accent-soft: var(--flame-100);
   --color-accent-text: var(--flame-700);
@@ -172,8 +172,8 @@
   --color-warning-soft: var(--amber-100);
   --color-danger: #b4231a;
   --color-header: rgb(255 255 255 / 86%);
-  --color-shadow: rgb(21 19 37 / 7%);
-  --color-shadow-strong: rgb(21 19 37 / 20%);
+  --color-shadow: color-mix(in srgb, var(--ink-900) 7%, transparent);
+  --color-shadow-strong: color-mix(in srgb, var(--ink-900) 20%, transparent);
   --art-ink: var(--ink-900);
   --art-paper: var(--stone-100);
   --art-flame: var(--flame-500);
@@ -199,19 +199,19 @@ main > .section.band,
   --color-surface-raised: var(--ink-800);
   --color-text: var(--stone-100);
   --color-text-strong: var(--white);
-  --color-text-muted: #b4b6c6;
-  --color-border: #2a2742;
-  --color-border-strong: #3e3a5c;
+  --color-text-muted: color-mix(in srgb, var(--stone-400) 61%, var(--stone-300));
+  --color-border: color-mix(in srgb, var(--ink-800) 45%, var(--ink-700));
+  --color-border-strong: color-mix(in srgb, var(--ink-700) 80%, var(--stone-500));
   --color-accent: var(--flame-400);
-  --color-accent-hover: #ff9466;
+  --color-accent-hover: color-mix(in srgb, var(--flame-400) 81%, var(--white));
   --color-accent-fill: var(--flame-400);
-  --color-accent-fill-hover: #ff9466;
-  --color-accent-glow: rgb(255 122 69 / 35%);
+  --color-accent-fill-hover: color-mix(in srgb, var(--flame-400) 81%, var(--white));
+  --color-accent-glow: color-mix(in srgb, var(--flame-400) 35%, transparent);
   --color-on-accent: var(--ink-1000);
-  --color-accent-soft: #3b1a17;
+  --color-accent-soft: color-mix(in srgb, var(--flame-500) 18%, var(--ink-950));
   --color-accent-text: var(--flame-400);
   --color-secondary: var(--aurora-300);
-  --color-secondary-soft: #251d4d;
+  --color-secondary-soft: color-mix(in srgb, var(--aurora-600) 22%, var(--ink-900));
   --color-highlight: var(--volt-400);
   --color-focus: var(--volt-400);
   --color-success: #6fd6a6;
@@ -219,7 +219,7 @@ main > .section.band,
   --color-warning: #f1c35a;
   --color-warning-soft: #33280d;
   --color-danger: #ff8a7a;
-  --color-header: rgb(14 12 26 / 84%);
+  --color-header: color-mix(in srgb, var(--ink-950) 84%, transparent);
   --color-shadow: rgb(0 0 0 / 30%);
   --color-shadow-strong: rgb(0 0 0 / 55%);
   --art-paper: var(--ink-800);
@@ -800,7 +800,7 @@ main > .section.sunken {
 
 main > .section.ink {
   background:
-    radial-gradient(60% 80% at 100% 0%, rgb(124 92 255 / 14%), transparent 62%),
+    radial-gradient(60% 80% at 100% 0%, color-mix(in srgb, var(--aurora-500) 14%, transparent), transparent 62%),
     var(--color-bg);
 }
 
@@ -983,6 +983,11 @@ main > .section.cover > .default-content-wrapper > :not(:has(> picture)) {
   main > .section.cover > .default-content-wrapper > p:has(> picture) {
     grid-row: 1 / -1;
     grid-column: 1;
+  }
+
+  /* no caption: the image takes the whole card instead of sitting in the left column */
+  main > .section.cover > .default-content-wrapper > p:has(> picture):only-child {
+    grid-column: 1 / -1;
   }
 
   main > .section.cover > .default-content-wrapper > :not(:has(> picture)) {

@@ -43,14 +43,12 @@ export function startConsented(categories) {
       await gtmDelayed();
     })().catch(() => { /* a failed tag must not stop the rest of the page */ });
     const adobe = (async () => {
-      if (!isMartechStarted()) {
-        // Accepted on this page view: analytics and Launch start now. Target personalization
-        // starts on the next page view, so offers never swap content the visitor is reading.
-        await startMartech(categories, false);
-        await martechLazy();
-      }
+      // Accepted on this page view: analytics and Launch start now (when the site plugs in Web SDK).
+      // Target personalization starts on the next page view, so offers never swap content the
+      // visitor is reading.
+      if (!isMartechStarted() && await startMartech(categories, false) !== null) await martechLazy();
       if (!latest.analytics) return;
-      await Promise.all([martechDelayed(), loadCloudflareAnalytics()]);
+      await Promise.all([isMartechStarted() && martechDelayed(), loadCloudflareAnalytics()]);
     })().catch(() => { /* a failed tag must not stop the rest of the page */ });
     await Promise.all([google, adobe]);
   })();

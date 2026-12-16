@@ -1,8 +1,9 @@
 // The sites CloneIt can clone from: a DA sheet, one row per template site (site, title, description, status,
 // skip). Skip lists the template's paths a clone leaves out, comma-separated (e.g. "/de, /en/internal").
 // Only Demo Admins can write it (demo-registry), since it decides what may be copied. Status "test" keeps a
-// new template to demo admins until it's ready; blank or "live" is for everyone. The first live row is the
-// default template; every row, test or live, is protected from being overwritten, cloned over or deleted.
+// new template to demo admins until it's ready; blank or "live" is for everyone CloneIt lets in: Adobe people, and
+// partners or anyone else when PUBLIC_ACCESS lets them in (audience.js). The first live row is the default
+// template; every row, test or live, is protected from being overwritten, cloned over or deleted.
 
 export const TEMPLATES = { site: 'demo-registry', path: 'templates.json' };
 const SITE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -56,9 +57,12 @@ export async function loadTemplates(env, adminFetch, now = Date.now()) {
 /** For tests. */
 export function resetTemplatesCache() { cache = null; }
 
-/** The templates a caller may use: the live ones, and for demo admins the ones in test too. */
-export function visibleTemplates(templates, isAdmin) {
-  return isAdmin ? templates : templates.filter((t) => t.status !== 'test');
+/**
+ * The templates a caller may use: the live ones, and for demo admins the ones in test too. People outside
+ * Adobe (`external`) get the live ones, never test, even when they're demo admins elsewhere.
+ */
+export function visibleTemplates(templates, isAdmin, external = false) {
+  return isAdmin && !external ? templates : templates.filter((t) => t.status !== 'test');
 }
 
 /** The template a caller asked for (by site name), or the first live one when they didn't ask. */

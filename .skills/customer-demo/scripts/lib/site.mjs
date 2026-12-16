@@ -142,6 +142,17 @@ export function internalPath(href, o) {
   } catch { return null; }
 }
 
+/**
+ * The chrome documents a page actually uses: its `nav` / `footer` metadata (CloneIt sites keep them in
+ * /fragments/), else /nav and /footer, plus the 404 fragment. → { nav, footer, notFound }
+ */
+export async function chromePaths(o, page = '/') {
+  const r = await get(`${o.live}${page}`);
+  const meta = (n) => r.body?.match(new RegExp(`<meta name="${n}" content="([^"]+)"`))?.[1];
+  const local = (v, d) => (v ? (internalPath(v, o) || v).replace(/\.plain\.html$/, '') : d);
+  return { nav: local(meta('nav'), '/nav'), footer: local(meta('footer'), '/footer'), notFound: '/fragments/404' };
+}
+
 export const isContentPath = (p) => !NON_CONTENT.some((re) => re.test(p)) && !/\.(json|pdf|png|jpe?g|svg|webp|xml|txt)$/.test(p);
 
 /** Pages in scope. With `scope` (explicit list) only those pages; otherwise home ∪ query index ∪ nav/footer links ∪ extra. */
@@ -163,7 +174,6 @@ export async function plainPages(o, paths) {
     while (queue.length) {
       const p = queue.shift();
       const url = `${o.live}${p.endsWith('/') ? `${p}index` : p}.plain.html`;
-      // eslint-disable-next-line no-await-in-loop
       out[p] = await get(url);
     }
   }));
