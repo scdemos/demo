@@ -131,7 +131,7 @@ let n = 0;
 /** The network of one demo, acme (repo id 7), with every write recorded. */
 function stubNetwork({
   caller = REQ, owner = { email: REQ, repoId: 7 }, registryRequester = REQ, githubPerms = {}, githubDeleteFails = 0, inviteCancelFails = 0, permissionFails = 0, job = null,
-  hlx6 = false,
+  hlx6 = false, daAdmin = false,
 } = {}) {
   const state = {
     org: orgConfig([...ownRows]),
@@ -153,6 +153,10 @@ function stubNetwork({
     if (u.includes('/ims/validate_token')) return Response.json({ valid: true });
     if (u.includes('/ims/profile')) return Response.json({ email: caller });
     if (u.includes('/ims/token')) return Response.json({ access_token: 'tech', expires_in: 3600 });
+    // the caller's own DA listing of the org: write on / makes them a demo admin
+    if (u === 'https://admin.da.live/list/scdemos') {
+      return new Response('[]', { status: 200, headers: { 'x-da-actions': daAdmin ? '/=read,write' : '/=read' } });
+    }
     if (u.endsWith('/source/scdemos/demo-registry/templates.json')) return Response.json({ data: [{ site: 'demo' }] });
     if (u.endsWith('/source/scdemos/demo-registry/demos.json')) {
       return Response.json({ data: [{ date: '2026-12-01T00:00:00.000Z', site: 'acme', requester: registryRequester }] });
@@ -286,6 +290,22 @@ describe('PUT /clones/<site>/share', () => {
     const res = await call(env, 'PUT', '/clones/acme/share', { email: 'ann@adobe.com', role: 'editor' });
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('not_demo_requester');
+    expect(state.writes).toEqual([]);
+  });
+  it("lets a demo admin share someone else's demo, as its requester's share", async () => {
+    const { state, env } = stubNetwork({ caller: 'admin@adobe.com', daAdmin: true });
+    const res = await call(env, 'PUT', '/clones/acme/share', { email: 'ann@adobe.com', role: 'viewer' });
+    expect(res.status).toBe(200);
+    expect(state.org.permissions.data.filter((r) => r.groups === 'ann@adobe.com').map((r) => r.actions)).toEqual(['read', 'read']);
+    const list = await call(env, 'GET', '/clones/acme/share');
+    expect((await list.json()).requester).toBe(REQ);
+  });
+  it('lets no one, a demo admin neither, share a site that has no requester (not a CloneIt demo)', async () => {
+    const { state, env } = stubNetwork({
+      caller: 'admin@adobe.com', daAdmin: true, owner: null, registryRequester: '',
+    });
+    const res = await call(env, 'PUT', '/clones/acme/share', { email: 'ann@adobe.com', role: 'editor' });
+    expect(res.status).toBe(403);
     expect(state.writes).toEqual([]);
   });
   it("goes by the registry when the owner record is for another repo of that name", async () => {
