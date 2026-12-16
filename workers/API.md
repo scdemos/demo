@@ -309,8 +309,10 @@ Stop sharing (DA rows, site roles and GitHub access go):
 curl -X DELETE https://demo.bbird.live/cloneit/clones/acme/share/ann%40adobe.com -H "Authorization: Bearer $IMS_TOKEN"
 ```
 
-The shares are rows in the org's DA permissions sheet (`/acme/CONFIG` and `/acme/**`, one per person). Deleting
-the demo removes them along with the site and the repo.
+The shares are rows in the org's DA permissions sheet, kept together: editors are added to the requester's
+`write` rows for `/acme/CONFIG` and `/acme/**` (the comment notes each editor's GitHub user), and viewers share one
+`read` row for each. Older one-person rows are folded in on the next change. Deleting the demo removes them along
+with the site and the repo.
 
 Errors: `400` `invalid_email`, `invalid_role`, `github_user_only_for_editors`, `invalid_github_user`,
 `cannot_share_with_requester`; `403` `not_demo_requester`, `email_domain_not_allowed`, `site_is_protected`,
