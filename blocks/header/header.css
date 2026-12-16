@@ -86,6 +86,7 @@ header:has(> .header) {
 .header .header-brand {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   gap: 0.55rem;
   color: var(--color-text-strong);
   font-size: 1.35rem;
@@ -94,14 +95,22 @@ header:has(> .header) {
   text-decoration: none;
 }
 
+/* a long brand name truncates on small phones instead of pushing the bar wider than the screen */
+.header .header-brand > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .header .header-brand:hover {
   color: var(--color-text-strong);
 }
 
 .header .header-logo {
+  display: block;
+  flex: none;
   width: 2rem;
   height: 2rem;
-  color: var(--color-text-strong);
 }
 
 .header a:focus-visible,
@@ -137,6 +146,7 @@ header:has(> .header) {
   font: inherit;
   font-size: var(--step-n1);
   font-weight: var(--weight-semibold);
+  text-decoration: none;
   cursor: pointer;
   transition: background-color var(--duration-1) var(--ease-out);
 }
@@ -361,16 +371,22 @@ header:has(> .header) {
 /* actions */
 .header .header-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--gap-3xs);
   margin-left: auto;
 }
 
+/* below 600px the market switcher lives in the drawer only, so the bar fits a 360px phone */
+.header .header-actions .header-market {
+  display: none;
+}
+
 .header .header-icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2.5rem;
+  height: 2.5rem;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
@@ -581,7 +597,8 @@ header:has(> .header) {
   border-bottom: var(--border);
 }
 
-.header .header-drawer nav summary {
+.header .header-drawer nav summary,
+.header .header-drawer nav .header-drawer-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -593,6 +610,11 @@ header:has(> .header) {
   letter-spacing: var(--tracking-snug);
   list-style: none;
   cursor: pointer;
+}
+
+.header .header-drawer nav .header-drawer-link {
+  border-bottom: var(--border);
+  text-decoration: none;
 }
 
 .header .header-drawer nav summary::-webkit-details-marker {
@@ -652,6 +674,15 @@ header:has(> .header) {
     display: inline-flex;
   }
 
+  .header .header-actions .header-market {
+    display: block;
+  }
+
+  .header .header-icon-btn {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
   .header .chrome-market-code {
     display: inline;
   }
@@ -692,7 +723,7 @@ header:has(> .header) {
 /* ==========================================================================
    Layout: rail (metadata `nav-layout: rail`)
    >= 900px: fixed left icon rail for the primary sections (icons from `:rail-*:` on each
-   nav item), square brand mark above it (`:rail-mark:` on the brand, else the logo mark),
+   nav item), square brand mark above it (`:rail-mark:` on the brand, else the logo),
    wide search in the top bar and outlined CTA buttons. Below 900px it is the default
    header with the hamburger drawer.
    ========================================================================== */
@@ -740,13 +771,9 @@ body.nav-layout-rail {
     background: var(--color-accent-fill);
   }
 
-  .header.nav-layout-rail .header-rail-mark :is(img, svg) {
+  .header.nav-layout-rail .header-rail-logo {
     width: 2.25rem;
     height: 2.25rem;
-  }
-
-  .header.nav-layout-rail .header-rail-mark .header-logo {
-    color: var(--color-text-strong);
   }
 
   /* the primary nav becomes the rail, pinned under the sticky bar */

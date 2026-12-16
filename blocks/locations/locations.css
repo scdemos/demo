@@ -326,7 +326,7 @@
   width: 1.75rem;
   height: 1.75rem;
   border-radius: 50%;
-  background: rgb(14 12 26 / 72%);
+  background: color-mix(in srgb, var(--ink-950) 72%, transparent);
   color: var(--stone-50);
   font-size: var(--step-n2);
   font-weight: var(--weight-black);

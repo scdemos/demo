@@ -9,6 +9,15 @@
   margin: 0 0 12px;
 }
 
+/* the first step for everyone, before signing up or cloning */
+.access-start {
+  margin: 0 0 24px;
+  padding: 16px 20px;
+  border-left: 4px solid var(--color-accent);
+  border-radius: 8px;
+  background: var(--color-surface-sunken);
+}
+
 .access-lead {
   margin: 0 0 8px;
 }
@@ -138,4 +147,52 @@
 
 .access-result .fail {
   color: var(--color-danger);
+}
+
+/* partners: three places to go, CloneIt first among equals */
+.access-lead-center {
+  margin: 0;
+  text-align: center;
+}
+
+.access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin: 16px 0 8px;
+}
+
+.access-button {
+  min-width: 150px;
+  padding: 12px 24px;
+  border: 2px solid var(--color-accent-fill);
+  border-radius: 6px;
+  color: var(--color-accent-fill);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.access-button:hover,
+.access-button:focus-visible {
+  background: color-mix(in srgb, var(--color-accent-fill) 8%, transparent);
+}
+
+.access-button.primary {
+  background: var(--color-accent-fill);
+  color: var(--color-on-accent);
+}
+
+.access-button.primary:hover,
+.access-button.primary:focus-visible {
+  background: var(--color-accent-fill-hover);
+  border-color: var(--color-accent-fill-hover);
+}
+
+.access-note p {
+  margin: 8px 0 0;
+  font-size: var(--step-n1);
+  color: var(--color-text-muted);
+  text-align: center;
 }

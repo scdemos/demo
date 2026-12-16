@@ -7,15 +7,16 @@
  * consented.js when they accept on this page view), so Google loads nothing for anyone else.
  */
 import GtmMartech from '../plugins/gtm-martech/src/index.js';
+import { INTEGRATIONS } from './integrations.js';
 import {
   blockNameOf, onTrackEvent, safeLabel, trackEvent,
 } from './shared.js';
 
-// GA4 measurement ID(s), loaded first, and GTM containers by phase. With none of
-// them, Google stays off.
-const TAGS = ['G-4JJTK5G07Z'];
+// GA4 measurement ID(s), loaded first, and GTM containers by phase: the site's ga4-measurement and
+// gtm-containers (integrations.js). With none of them, Google stays off.
+const TAGS = INTEGRATIONS.ga4;
 const CONTAINERS = {
-  lazy: ['GTM-5MWZL5HH'],
+  lazy: INTEGRATIONS.gtm,
   delayed: [],
 };
 const DATA_LAYER = 'gtmDataLayer';

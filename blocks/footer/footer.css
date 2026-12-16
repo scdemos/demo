@@ -38,7 +38,9 @@ footer .footer {
   color: var(--color-text-strong);
 }
 
-.footer .footer-brand svg {
+.footer .footer-logo {
+  display: block;
+  flex: none;
   width: 2.5rem;
   height: 2.5rem;
 }
@@ -269,7 +271,7 @@ footer .footer.footer-layout-legal {
   color: var(--color-text-strong);
 }
 
-.footer .footer-legal-brand svg {
+.footer .footer-legal-brand .footer-logo {
   width: 2.25rem;
   height: 2.25rem;
 }
@@ -348,5 +350,51 @@ footer .footer.footer-layout-legal {
 
   .footer .footer-legal-stack {
     margin-right: auto;
+  }
+}
+
+/* ==========================================================================
+   No top area (only a bottom row authored): a compact footer
+   ========================================================================== */
+footer .footer.footer-no-top {
+  min-height: 0;
+  padding-block: var(--gap-l);
+}
+
+.footer.footer-no-top .footer-bottom {
+  padding-top: 0;
+}
+
+/* ==========================================================================
+   Alignment (metadata `footer-align: center`)
+   ========================================================================== */
+.footer.footer-align-center .footer-bottom {
+  justify-content: center;
+  text-align: center;
+}
+
+.footer.footer-align-center .footer-legal-row,
+.footer.footer-align-center .footer-legal-bottom {
+  align-items: center;
+  text-align: center;
+}
+
+.footer.footer-align-center .footer-legal-links {
+  justify-content: center;
+}
+
+.footer.footer-align-center .footer-legal-text {
+  margin-inline: auto;
+  text-align: center;
+}
+
+@media (width >= 900px) {
+  .footer.footer-align-center .footer-legal-row,
+  .footer.footer-align-center .footer-legal-bottom {
+    justify-content: center;
+  }
+
+  .footer.footer-align-center .footer-legal-stack {
+    margin-right: 0;
   }
 }

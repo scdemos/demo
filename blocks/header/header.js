@@ -35,12 +35,14 @@ const ICON_PATHS = {
   instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.2 6.8h.01"/>',
   linkedin: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 10.5V16M8 7.8h.01M11.5 16v-5.5M11.5 13c0-1.5 1-2.6 2.4-2.6s2.1 1 2.1 2.6V16"/>',
   youtube: '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="m10 9.2 5 2.8-5 2.8Z"/>',
+  facebook: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M15.5 8H14a2.5 2.5 0 0 0-2.5 2.5v10M9 13.5h5.5"/>',
+  x: '<path d="M4.5 4h4l11 16h-4Z"/><path d="M19 4l-6.1 6.9M11.1 13.1 5 20"/>',
+  tiktok: '<path d="M14 3.5v11.25a3.75 3.75 0 1 1-3.75-3.75"/><path d="M14 3.5c.4 2.8 2.2 4.5 5 4.75"/>',
+  pinterest: '<circle cx="12" cy="12" r="8.5"/><path d="M9.8 10.2c.4-2 5.7-2.4 5.7 1 0 2.6-2.7 3.7-4 2.4M11.6 11.2 9.6 20.3"/>',
   link: '<path d="M7 17 17 7M8 7h9v9"/>',
   bag: '<path d="M5.5 8h13l-1 12.5h-11L5.5 8Z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/>',
   sparkle: '<path d="M12 3.5 13.9 9l5.6 2-5.6 2L12 18.5 10.1 13l-5.6-2 5.6-2Z"/><path d="M18.5 3v3M17 4.5h3"/>',
 };
-
-export const LOGO_MARK = '<svg class="header-logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M11.5 23V9h10" stroke="var(--color-bg)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M11.5 16h7.5" stroke="var(--flame-500, #e8471c)" stroke-width="3.6" stroke-linecap="round"/></svg>';
 
 /**
  * Inline stroke icon (inherits currentColor).
@@ -50,6 +52,23 @@ export const LOGO_MARK = '<svg class="header-logo" viewBox="0 0 32 32" aria-hidd
  */
 export function icon(name, cls = '') {
   return `<svg class="chrome-icon chrome-icon-${name} ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.link}</svg>`;
+}
+
+/**
+ * The brand mark authors put in a nav or footer section as an icon (`:logo:`), as an image from
+ * the /icons folder. Null when none is authored, so a brand without one shows just its wordmark.
+ * @param {Element} section
+ * @param {string} className
+ * @param {string} [name] a specific icon (e.g. `rail-mark`); default: the first other icon
+ * @returns {HTMLImageElement|null}
+ */
+export function brandMark(section, className, name) {
+  const span = section?.querySelector(name ? `.icon-${name}` : '.icon:not(.icon-rail-mark)');
+  const iconName = span && [...span.classList].find((c) => c.startsWith('icon-'))?.slice(5);
+  if (!iconName) return null;
+  return createTag('img', {
+    class: className, src: `${window.hlx.codeBasePath}/icons/${iconName}.svg`, alt: '', width: 32, height: 32,
+  });
 }
 
 /**
@@ -299,8 +318,13 @@ function closeOnEscape(container, close, focusTarget) {
  */
 export default async function decorate(block) {
   const sections = await fetchChrome('nav');
-  const [announceSec, brandSec, navSec, toolsSec] = sections.length >= 4
+  let [announceSec, brandSec, navSec, toolsSec] = sections.length >= 4
     ? sections : [null, ...sections];
+  /* an empty brand section is dropped when the document is rendered, so the menu would move into
+     the brand slot and its first link would become the wordmark: a brand section has no list */
+  if (sections.length < 4 && brandSec?.querySelector('ul')) {
+    [announceSec, brandSec, navSec, toolsSec] = [null, null, brandSec, navSec];
+  }
   const labels = readLabels(toolsSec);
   const items = parseNav(navSec);
   const primaryLabel = labels.primary || 'Primary';
@@ -326,21 +350,16 @@ export default async function decorate(block) {
   const brandLink = brandSec?.querySelector('a');
   const brand = createTag('a', { class: 'header-brand', href: brandLink ? authoredHref(brandLink) : getMarket().root });
   if (labels.home) brand.setAttribute('aria-label', labels.home);
-  brand.innerHTML = LOGO_MARK;
-  brand.append(createTag('span', labels.home ? { 'aria-hidden': 'true' } : {}, brandLink?.textContent.trim() || 'Frescopa'));
+  /* the mark is the icon authored on the brand (`:logo:`); the wordmark is the brand link's
+     text, else the `site-name` metadata */
+  const mark = brandMark(brandSec, 'header-logo');
+  if (mark) brand.append(mark);
+  const wordmark = brandLink?.textContent.trim() || getMetadata('site-name');
+  if (wordmark) brand.append(createTag('span', labels.home ? { 'aria-hidden': 'true' } : {}, wordmark));
   if (rail) {
-    /* square brand mark above the rail: authored `:rail-mark:` icon, else the logo mark */
-    const tile = createTag('span', { class: 'header-rail-mark', 'aria-hidden': 'true' });
-    if (brandSec?.querySelector('.icon-rail-mark')) {
-      const img = createTag('img', {
-        src: `${window.hlx.codeBasePath}/icons/rail-mark.svg`, alt: '', width: 32, height: 32, loading: 'lazy',
-      });
-      img.addEventListener('error', () => { tile.innerHTML = LOGO_MARK; }, { once: true });
-      tile.append(img);
-    } else {
-      tile.innerHTML = LOGO_MARK;
-    }
-    brand.prepend(tile);
+    /* square brand mark above the rail: authored `:rail-mark:` icon, else the logo */
+    const railMark = brandMark(brandSec, 'header-rail-logo', 'rail-mark') || brandMark(brandSec, 'header-rail-logo');
+    if (railMark) brand.prepend(createTag('span', { class: 'header-rail-mark' }, railMark));
   }
 
   /* desktop mega navigation */
@@ -348,6 +367,15 @@ export default async function decorate(block) {
   const navList = createTag('ul', { class: 'header-nav-list' });
   items.forEach((item) => {
     const li = createTag('li');
+    /* an item with no sub-links (and no promo) is a plain link, not an empty dropdown */
+    if (!item.links.length && !item.promo && item.href) {
+      const link = createTag('a', { class: 'header-nav-trigger', href: item.href }, item.label);
+      if (rail) link.prepend(buildRailIcon(item.railIcon, item.label));
+      if (isActive(item)) link.setAttribute('aria-current', 'true');
+      li.append(link);
+      navList.append(li);
+      return;
+    }
     const btn = createTag('button', {
       class: 'header-nav-trigger', type: 'button', 'aria-expanded': 'false', 'aria-controls': `mega-${item.id}`,
     });
@@ -498,6 +526,10 @@ export default async function decorate(block) {
   const drawer = createTag('div', { class: 'header-drawer', id: 'header-drawer', hidden: '' });
   const drawerNav = createTag('nav', { 'aria-label': primaryLabel });
   items.forEach((item) => {
+    if (!item.links.length && !item.promo && item.href) {
+      drawerNav.append(createTag('a', { class: 'header-drawer-link', href: item.href }, item.label));
+      return;
+    }
     const details = createTag('details');
     if (isActive(item)) details.open = true;
     const summary = createTag('summary', {}, item.label);
@@ -534,7 +566,7 @@ export default async function decorate(block) {
   onScroll();
 
   /* mega menu behaviour */
-  const triggers = [...navList.querySelectorAll('.header-nav-trigger')];
+  const triggers = [...navList.querySelectorAll('button.header-nav-trigger')];
   const panelOf = (btn) => block.querySelector(`#${btn.getAttribute('aria-controls')}`);
   const closeAll = (except) => triggers.forEach((b) => {
     if (b === except) return;

@@ -3,7 +3,7 @@
  * customer-demo: site doctor. Fast, non-visual health checks on a demo site, each mapped to an
  * operating principle (SKILL.md P1–P10) and to the gotcha it prevents. Exit 1 on any FAIL.
  *
- *   node doctor.mjs --site <slug> [--org scdemos] [--only state,code,index,search,links,icons,forms,metadata,experiments,library,worker]
+ *   node doctor.mjs --site <slug> [--org scdemos] [--only state,code,pages,index,search,links,icons,forms,metadata,experiments,library,worker]
  *                   [--pages "/a,/b" | --scope "/a,/b"] [--strict] [--terms "credit,equity"] [--admin-token <token> | --site-config f --base-config f] [--json]
  *   node doctor.mjs --self-test          # negative tests: every evaluator must FAIL on broken fixtures
  *
@@ -15,13 +15,19 @@
  *
  * --scope limits checks to exactly those pages (the demo's page scope); --pages adds pages to discovery.
  * --strict (use it in the final sweep): any SKIP is a FAIL, so unverifiable state can't pass.
+ * `code` checks served assets, local base literals, baseValues drift (base repo only) and protected
+ * files (customer repos only). `metadata` checks rendered decisions and metadata.json base values,
+ * noindex rows and the catch-all row.
  *
  * Forms are submitted ONLY in dry-run mode (`x-dry-run: 1`), and only when the endpoint advertises
  * dry-run support. The endpoint posts to a live Slack channel (P8).
  */
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import {
   MANIFEST, FORMS_ENDPOINT, NON_CONTENT, Report, parseArgs, origins, get, getJson, sheetRows,
-  blocksIn, sectionStyles, hrefs, internalPath, discoverPages, plainPages, isContentPath, text,
+  blocksIn, sectionStyles, hrefs, internalPath, discoverPages, plainPages, isContentPath, text, chromePaths,
 } from './lib/site.mjs';
 
 const STATE_COPY = ['headers', 'robots', 'sidekick', 'public'];
@@ -31,6 +37,78 @@ const BASE_MARKERS = /scdemos\/demo\/|main--demo--scdemos|\/content\/dam\/cashub
 const META_FORM_TYPES = new Set(['submit', 'reset', 'confirmation', 'hidden', 'fieldset', 'heading', 'plaintext']);
 
 /* ---------- pure evaluators (unit-testable, see --self-test) ---------- */
+
+/** Normalize a hex or rgb()/rgba() literal to RGB; alpha never changes its brand origin. */
+function colorRgb(value) {
+  if (/^#[\da-f]{3,4}$/i.test(value)) return [...value.slice(1, 4)].map((c) => parseInt(c.repeat(2), 16)).join(',');
+  if (/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(value)) return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16)).join(',');
+  const rgb = value.match(/^rgba?\(([^)]*)\)$/i);
+  if (!rgb) return null;
+  const parts = rgb[1].split('/')[0].trim().split(/[\s,]+/).slice(0, 3);
+  if (parts.length !== 3 || parts.some((v) => !/^[+-]?(?:\d*\.)?\d+%?$/.test(v))) return null;
+  return parts.map((v) => Math.round(Math.min(255, Math.max(0, parseFloat(v) * (v.endsWith('%') ? 255 / 100 : 1))))).join(',');
+}
+
+function brandValues(css) {
+  const block = css.match(/BRAND TOKENS:start([\s\S]*?)BRAND TOKENS:end/);
+  return Object.fromEntries([...(block?.[1] || '').matchAll(/(--[\w-]+)\s*:\s*(#[\da-f]+)\s*;/gi)]
+    .filter((m) => m[1] !== '--white').map((m) => [m[1], m[2]]));
+}
+
+/** Local CSS files, keyed by repo-relative path, must use tokens rather than base literals. */
+export function evalBaseLiterals(files, baseValues) {
+  const tokens = new Map(Object.entries(baseValues).filter(([k]) => !k.startsWith('$')).map(([k, v]) => [colorRgb(v), k]));
+  const out = [];
+  const blank = (s) => s.replace(/[^\n]/g, ' ');
+  Object.entries(files).forEach(([file, css]) => {
+    const body = css.replace(/BRAND TOKENS:start[\s\S]*?BRAND TOKENS:end/g, blank).replace(/\/\*[\s\S]*?\*\//g, blank);
+    [...body.matchAll(/#[\da-f]{3,8}\b|\brgba?\([^)]*\)/gi)].forEach((m) => {
+      const token = tokens.get(colorRgb(m[0]));
+      if (!token) return;
+      const line = body.slice(0, m.index).split('\n').length;
+      out.push(['FAIL', 'code:base-literals', 'P6', `${file}:${line}: ${m[0]} is a base primitive; use the token var(${token}) (color-mix(in srgb, var(${token}) N%, transparent) for alpha)`, 'base colours ignore the new brand']);
+    });
+  });
+  return out.length ? out : [['PASS', 'code:base-literals', 'P6', `${Object.keys(files).length} local CSS files use no base literals outside BRAND TOKENS`]];
+}
+
+/** Only the base repo checks its manifest snapshot against the current primitive declarations. */
+export function evalBaseValues(css, baseValues) {
+  const current = brandValues(css);
+  const snapshot = Object.fromEntries(Object.entries(baseValues).filter(([k]) => !k.startsWith('$')));
+  const drift = [...new Set([...Object.keys(current), ...Object.keys(snapshot)])]
+    .filter((k) => !current[k] || !snapshot[k] || colorRgb(current[k]) !== colorRgb(snapshot[k]));
+  return drift.length || !Object.keys(current).length
+    ? [['FAIL', 'code:base-values', 'P6', `manifest baseValues drift from styles/styles.css BRAND TOKENS: ${drift.join(', ') || 'token block missing'}; update the snapshot`, 'base primitive snapshot drift']]
+    : [['PASS', 'code:base-values', 'P6', `all ${Object.keys(current).length} baseValues match BRAND TOKENS`]];
+}
+
+/** Customer changes since the root commit must leave protected files alone. */
+export function evalProtectedFiles(changed) {
+  const out = [];
+  changed.filter((f) => ['scripts/aem.js', 'head.html', 'package-lock.json'].includes(f)).forEach((f) => out.push(['FAIL', 'code:protected-files', 'P6', `${f} changed since the repo's root commit; restore the protected base file`, 'protected core files changed']));
+  changed.filter((f) => ['scripts/scripts.js', 'scripts/shared.js'].includes(f)).forEach((f) => out.push(['WARN', 'code:global-scripts', 'P6', `${f} changed since the repo's root commit; justify it; local-preview hacks don't belong there`]));
+  // icons are content in the DA /icons folder (authors swap them there); a repo copy overrides it
+  changed.filter((f) => /^icons\/[^/]+\.svg$/.test(f)).forEach((f) => out.push(['FAIL', 'code:icons-in-git', 'P6', `${f} is committed to git, which overrides the DA /icons file authors edit: git rm it and put it in DA with site-tab.js putIcon`, 'logo in git']));
+  return out.length ? out : [['PASS', 'code:protected-files', 'P6', 'protected core files and global scripts unchanged']];
+}
+
+/** Site-wide metadata must be rewritten, have a catch-all and keep plumbing out of search. */
+export function evalMetadataSheet(rows) {
+  const out = [];
+  rows.forEach((row) => Object.entries(row).forEach(([key, value]) => {
+    const v = String(value || '');
+    if (BASE_MARKERS.test(v) || /frescopa/i.test(v)) out.push(['FAIL', 'metadata:sheet-base', 'P6', `metadata.json ${row.url || '(no url)'} ${key} still contains a base value: ${v}`, 'metadata.json replaced or not rewritten']);
+  }));
+  const urls = (row) => String(row.url || '').trim();
+  out.push(rows.some((r) => ['**/**', '/**'].includes(urls(r)))
+    ? ['PASS', 'metadata:sheet-catchall', 'P6', 'metadata.json has a catch-all row']
+    : ['FAIL', 'metadata:sheet-catchall', 'P6', 'metadata.json has no **/** (or /**) row; set site-wide defaults', 'metadata.json replaced or not rewritten']);
+  ['**/fragments/**', '**/forms/**', '**/nav', '**/footer', '**/drafts/**'].forEach((url) => {
+    if (!rows.some((r) => urls(r) === url && /\bnoindex\b/i.test(String(r.robots || '')))) out.push(['WARN', 'metadata:sheet-noindex', 'P2', `metadata.json needs url ${url} with robots containing noindex`]);
+  });
+  return out;
+}
 
 export function evalIndex(rows, navPaths) {
   const out = [];
@@ -119,6 +197,20 @@ export function evalState(site, base, slug) {
   return out;
 }
 
+/**
+ * Brand files (P6): the header logo is /icons/logo.svg (the nav's `:logo:`), the tab icon /favicon.ico.
+ * A clone starts with the base's (logo in the DA /icons folder, favicon in git): replace the logo in
+ * DA (site-tab.js putIcon) and commit the customer's favicon.ico. → findings; `same` is true when the bytes equal the base's.
+ */
+export function evalBrandFiles(files) {
+  return files.map(({ path, status, same }) => {
+    if (status !== 200) return ['FAIL', 'icons:brand-files', 'P6', `${path} → ${status}: ${path.endsWith('.svg') ? 'put the logo in the DA /icons folder (site-tab.js putIcon), then preview and publish it' : `commit the customer's ${path.slice(1)}`}`, 'no logo'];
+    const fix = path.endsWith('.svg') ? `put the customer's logo in the DA /icons folder with site-tab.js putIcon (SVG, from scrape assets/logo.svg)` : `commit the customer's ${path.slice(1)} (scrape assets/, role favicon)`;
+    if (same) return ['FAIL', 'icons:brand-files', 'P6', `${path} is still the base demo's: ${fix}`, 'base brand file in a customer demo'];
+    return ['PASS', 'icons:brand-files', 'P6', `${path} is the site's own`];
+  });
+}
+
 export function evalLibrary(used, library) {
   if (!library) return [['FAIL', 'library', 'P2', 'docs/library/blocks.json not published']];
   const missing = [...used].filter((sig) => !library.has(sig));
@@ -171,7 +263,32 @@ export function evalMetadata(metas, usedBlocks) {
 /* ---------- self-test (P9: verify the verifier) ---------- */
 
 function selfTest() {
+  const baseValues = { '--ink-1000': '#07060d', '--flame-600': '#d6300d' };
+  const tokenCss = '/* BRAND TOKENS:start */\n--ink-1000: #07060d; --flame-600: #d6300d; --white: #fff;\n/* BRAND TOKENS:end */';
+  const metadataRows = [{ url: '**/**', 'color-scheme': 'light' }, ...['**/fragments/**', '**/forms/**', '**/nav', '**/footer', '**/drafts/**'].map((url) => ({ url, robots: 'noindex, nofollow' }))];
   const cases = [
+    ['base hex literal', evalBaseLiterals({ 'styles/lazy-styles.css': '.x { color: #07060D; }' }, baseValues), true],
+    ['base rgba literal', evalBaseLiterals({ 'blocks/x/x.css': '.x { color: rgba(214, 48, 13, .5); }' }, baseValues), true],
+    ['base modern rgb', evalBaseLiterals({ 'templates/x/x.css': '.x { color: rgb(7 6 13 / 50%); }' }, baseValues), true],
+    ['base comma rgb', evalBaseLiterals({ 'styles/lazy-styles.css': '.x { color: rgb(214, 48, 13); }' }, baseValues), true],
+    ['base space rgba', evalBaseLiterals({ 'blocks/x/x.css': '.x { color: rgba(7 6 13 / .5); }' }, baseValues), true],
+    ['base hex alpha', evalBaseLiterals({ 'styles/lazy-styles.css': '.x { color: #07060d80; }' }, baseValues), true],
+    ['base short hex', evalBaseLiterals({ 'styles/lazy-styles.css': '.x { color: #abcd; }' }, { '--sample-100': '#aabbcc' }), true],
+    ['other rgb clean', evalBaseLiterals({ 'blocks/x/x.css': '.x { color: rgb(7 6 14); background: rgba(214 48 14 / .5); }' }, baseValues), false],
+    ['base literals clean', evalBaseLiterals({ 'styles/styles.css': `${tokenCss}\n.x { color: var(--ink-1000); background: color-mix(in srgb, var(--flame-600) 50%, transparent); border-color: #fff; }` }, baseValues), false],
+    ['base values drift', evalBaseValues(tokenCss.replace('#07060d', '#08060d'), baseValues), true],
+    ['base values match', evalBaseValues(tokenCss, baseValues), false],
+    ['protected core', evalProtectedFiles(['scripts/aem.js']), true],
+    ['protected head', evalProtectedFiles(['head.html']), true],
+    ['protected lockfile', evalProtectedFiles(['package-lock.json']), true],
+    ['protected files clean', evalProtectedFiles(['blocks/hero/hero.css']), false],
+    ['global scripts warn', evalProtectedFiles(['scripts/scripts.js', 'scripts/shared.js']), false, ['WARN', 'code:global-scripts']],
+    ['metadata base marker', evalMetadataSheet([...metadataRows, { url: '/a', image: 'https://main--demo--scdemos.aem.live/media_x.png' }]), true],
+    ['metadata base name', evalMetadataSheet([...metadataRows, { url: '/a', title: 'Frescopa' }]), true],
+    ['metadata no catchall', evalMetadataSheet(metadataRows.slice(1)), true],
+    ['metadata sheet clean', evalMetadataSheet(metadataRows), false],
+    ['metadata slash catchall', evalMetadataSheet([{ url: '/**' }]), false, ['WARN', 'metadata:sheet-noindex']],
+    ['metadata sheet empty', evalMetadataSheet([]), true],
     ['index missing', evalIndex(null, []), true],
     ['index strays', evalIndex([{ path: '/nav', title: 'x', description: 'y' }, { path: '/a', title: 'a', description: 'b' }], []), true],
     ['index ok', evalIndex([{ path: '/a', title: 'a', description: 'b' }], ['/a']), false],
@@ -184,6 +301,10 @@ function selfTest() {
     ['state leaked', evalState({ access: { admin: { role: { author: ['*@adobe.com'], publish: ['*@adobe.com'] } } }, public: { p: '/scdemos/demo/main/' } }, { public: {} }, 's'), true],
     ['state missing key', evalState({ access: { admin: { role: { author: ['*@adobe.com'], publish: ['*@adobe.com'] } } } }, { robots: {} }, 's'), true],
     ['state ok', evalState({ access: { admin: { role: { author: ['*@adobe.com'], publish: ['*@adobe.com'] } } }, robots: { txt: 'x' } }, { robots: {} }, 's'), false],
+    ['icon in git', evalProtectedFiles(['icons/logo.svg']), true],
+    ['base logo', evalBrandFiles([{ path: '/icons/logo.svg', status: 200, same: true }]), true],
+    ['no favicon', evalBrandFiles([{ path: '/favicon.ico', status: 404, same: false }]), true],
+    ['own brand files', evalBrandFiles([{ path: '/icons/logo.svg', status: 200, same: false }, { path: '/favicon.ico', status: 200, same: false }]), false],
     ['library drift', evalLibrary(new Set(['cards promo']), new Set(['cards'])), true],
     ['library ok', evalLibrary(new Set(['cards']), new Set(['cards', 'hero'])), false],
     ['kit missing sheet', evalLibraryKit({ sheets: { blocks: true, icons: false }, blockRows: [], optionRows: [], iconKeys: [], usedIcons: [], usedStyles: [], baseBlocks: [] }), true],
@@ -195,17 +316,35 @@ function selfTest() {
     ['metadata ok', evalMetadata({ 'color-scheme': 'light', 'social-share': 'off' }, new Set(['cards'])), false],
   ];
   let bad = 0;
-  cases.forEach(([name, results, expectFail]) => {
+  cases.forEach(([name, results, expectFail, expected]) => {
     const failed = results.some((r) => r[0] === 'FAIL');
-    const ok = failed === expectFail;
+    const matched = !expected || results.some((r) => r[0] === expected[0] && r[1] === expected[1]);
+    const ok = failed === expectFail && matched;
     if (!ok) bad += 1;
-    console.log(`${ok ? 'ok  ' : 'BAD '} ${name.padEnd(22)} expected ${expectFail ? 'FAIL' : 'no FAIL'}, got ${failed ? 'FAIL' : 'no FAIL'}`);
+    console.log(`${ok ? 'ok  ' : 'BAD '} ${name.padEnd(22)} expected ${expectFail ? 'FAIL' : 'no FAIL'}, got ${failed ? 'FAIL' : 'no FAIL'}${expected ? ` (${expected.join(' ')})` : ''}`);
   });
   console.log(bad ? `\n${bad} self-test case(s) wrong` : `\nall ${cases.length} self-test cases behave`);
   process.exit(bad ? 1 : 0);
 }
 
 /* ---------- gatherers ---------- */
+
+function localCss() {
+  const files = {};
+  const scan = (dir, recursive) => {
+    const absolute = path.join(process.cwd(), dir);
+    if (!fs.existsSync(absolute)) return;
+    fs.readdirSync(absolute, { withFileTypes: true }).forEach((entry) => {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory() && recursive) scan(file, true);
+      else if (entry.isFile() && file.endsWith('.css')) files[file] = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+    });
+  };
+  scan('styles', false);
+  scan('blocks', true);
+  scan('templates', true);
+  return files;
+}
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -231,6 +370,20 @@ async function main() {
   all.forEach(([, r]) => blocksIn(r.body).forEach((b) => { usedBlocks.add(b.name); usedSigs.add(b.signature); }));
 
   if (want('code')) {
+    try {
+      const files = localCss();
+      push(evalBaseLiterals(files, MANIFEST.brandSlots.baseValues));
+      const remote = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', cwd: process.cwd() }).trim();
+      const baseRepo = /(?:^|[:/@])(?:github\.com|github-[^:/]+)[:/]scdemos\/demo(?:\.git)?\/?$/i.test(remote);
+      if (baseRepo) push(evalBaseValues(files[MANIFEST.brandSlots.file] || '', MANIFEST.brandSlots.baseValues));
+      else {
+        const root = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { encoding: 'utf8', cwd: process.cwd() }).trim().split('\n')[0];
+        const changed = execFileSync('git', ['diff', '--no-renames', '--name-only', root], { encoding: 'utf8', cwd: process.cwd() }).trim().split('\n').filter(Boolean);
+        push(evalProtectedFiles(changed));
+      }
+    } catch (e) {
+      push([['SKIP', 'code:local', 'P6', `local repo checks could not run: ${e.message}`]]);
+    }
     const res = await Promise.all(['/scripts/aem.js', '/scripts/scripts.js', '/styles/styles.css'].map((p) => get(`${o.live}${p}`, { method: 'HEAD' }).then((r) => [p, r.status])));
     const bad = res.filter(([, s]) => s !== 200);
     push([bad.length
@@ -245,7 +398,9 @@ async function main() {
 
   const idx = await getJson(`${o.live}/query-index.json?limit=500`);
   const rows = idx.json ? sheetRows(idx.json) : null;
-  const nav = await get(`${o.live}/nav.plain.html`);
+  const cp = await chromePaths(o, pages[0] || '/');
+  const chromeDocs = [cp.nav, cp.footer, cp.notFound];
+  const nav = await get(`${o.live}${cp.nav}.plain.html`);
   const navPaths = [...new Set(hrefs(nav.body).map((h) => internalPath(h, o)).filter(Boolean))];
 
   // every scoped page (CTA targets, legal pages, template examples) must be searchable, not only nav pages
@@ -262,7 +417,7 @@ async function main() {
   }
 
   if (want('links')) {
-    const extra = await Promise.all(['/nav', '/footer'].map((p) => get(`${o.live}${p}.plain.html`)));
+    const extra = await Promise.all(chromeDocs.map((p) => get(`${o.live}${p}.plain.html`)));
     const targets = new Set();
     [...all.map(([, r]) => r.body), ...extra.map((r) => r.body)].forEach((b) => hrefs(b).forEach((h) => { const p = internalPath(h, o); if (p) targets.add(p); }));
     const res = await Promise.all([...targets].map((p) => get(`${o.live}${p}`, { method: 'HEAD' }).then((r) => [p, r.status])));
@@ -273,11 +428,19 @@ async function main() {
   }
 
   if (want('icons')) {
-    const extra = await Promise.all(['/nav', '/footer'].map((p) => get(`${o.live}${p}.plain.html`)));
+    const extra = await Promise.all(chromeDocs.map((p) => get(`${o.live}${p}.plain.html`)));
     const names = new Set();
     [...all.map(([, r]) => r.body), ...extra.map((r) => r.body)].forEach((b) => [...b.matchAll(/class="icon icon-([a-z0-9-]+)"/g)].forEach((m) => names.add(m[1])));
     const res = await Promise.all([...names].map((n) => get(`${o.live}/icons/${n}.svg`, { method: 'HEAD' }).then((r) => [n, r.status])));
     const missing = res.filter(([, s]) => s !== 200).map(([n]) => n);
+    if (args.site !== 'demo') {
+      const BASE = 'https://main--demo--scdemos.aem.live';
+      const bytes = async (url) => { try { const r = await fetch(url, { signal: AbortSignal.timeout(15000) }); return { status: r.status, buf: Buffer.from(await r.arrayBuffer()) }; } catch (e) { return { status: 0, buf: Buffer.alloc(0) }; } };
+      push(evalBrandFiles(await Promise.all(['/icons/logo.svg', '/favicon.ico'].map(async (p) => {
+        const [mine, base] = await Promise.all([bytes(`${o.live}${p}`), bytes(`${BASE}${p}`)]);
+        return { path: p, status: mine.status, same: mine.status === 200 && base.status === 200 && mine.buf.equals(base.buf) };
+      }))));
+    }
     push([missing.length
       ? ['FAIL', 'icons', 'P2', `icons used but not in /icons: ${missing.join(', ')}`, 'icons not in git']
       : ['PASS', 'icons', 'P2', `${names.size} icons resolve`]]);
@@ -301,7 +464,6 @@ async function main() {
     }));
     if (!forms.length) push([['WARN', 'forms', 'P4', 'no form blocks found (does the original have forms?)']]);
     for (const f of forms) {
-      // eslint-disable-next-line no-await-in-loop
       const sheet = f.sheetPath ? await getJson(`${o.live}${f.sheetPath}`) : { json: null };
       f.rows = sheet.json ? sheetRows(sheet.json) : null;
       push(evalForm(f));
@@ -309,7 +471,6 @@ async function main() {
         if (!rep.workerDryRun) {
           push([['SKIP', 'forms:submit', 'P8', `${f.page}: endpoint doesn't advertise dry-run, so not submitting`]]);
         } else {
-          // eslint-disable-next-line no-await-in-loop
           const r = await getJson(FORMS_ENDPOINT, {
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-dry-run': '1', origin: o.live, referer: `${o.live}${f.page}` },
@@ -321,7 +482,6 @@ async function main() {
           const conf = f.rows.find((x) => String(x.type).toLowerCase() === 'confirmation');
           const target = conf && internalPath(conf.default || conf.label, o);
           if (target) {
-            // eslint-disable-next-line no-await-in-loop
             const c = await get(`${o.live}${target}`, { method: 'HEAD' });
             if (c.status !== 200) push([['WARN', 'forms:thanks', 'P1', `${f.page}: confirmation page ${target} → ${c.status}`]]);
           }
@@ -331,6 +491,8 @@ async function main() {
   }
 
   if (want('metadata')) {
+    const sheet = await getJson(`${o.live}/metadata.json`);
+    push(evalMetadataSheet(sheet.json ? sheetRows(sheet.json) : []));
     const home = await get(`${o.live}/`);
     const metas = Object.fromEntries([...home.body.matchAll(/<meta name="([^"]+)" content="([^"]*)"/g)].map((m) => [m[1], m[2]]));
     push(evalMetadata(metas, usedBlocks));
@@ -370,7 +532,7 @@ async function main() {
       const [icons, templates, tagging] = await Promise.all(['icons', 'templates', 'tagging'].map(sheet));
       const usedIcons = new Set();
       const usedStyles = new Set();
-      const chrome = await Promise.all(['/nav', '/footer'].map((x) => get(`${o.live}${x}.plain.html`)));
+      const chrome = await Promise.all(chromeDocs.map((x) => get(`${o.live}${x}.plain.html`)));
       [...all.map(([, r]) => r.body), ...chrome.map((r) => r.body)].forEach((b) => {
         [...b.matchAll(/class="icon icon-([a-z0-9-]+)"/g)].forEach((m) => usedIcons.add(m[1]));
       });

@@ -531,6 +531,10 @@ body.cloneit-app {
   margin-top: 4px;
 }
 
+.label-hint[hidden] {
+  display: none;
+}
+
 .input-wrap {
   display: flex;
   align-items: stretch;
@@ -1641,6 +1645,17 @@ body.cloneit-app {
   white-space: pre-wrap;
 }
 
+/* shown instead of the form when the signed-in person can't use CloneIt (not let in, unverified email, …) */
+.cloneit-blocked {
+  margin: 0 1.75rem 1.65rem;
+  padding: 16px 20px;
+  border: 2px solid var(--danger);
+  border-radius: 10px;
+  background: rgb(180 35 26 / 8%);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 .cloneit-unavailable {
   margin: 0 0 12px;
   padding: 10px 12px;
@@ -1658,6 +1673,26 @@ body.cloneit-app {
 }
 
 .ai-handoff-steps > :not(:first-child) {
+  margin-top: 4px;
+}
+
+.ai-handoff-more {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.ai-handoff-more summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.ai-handoff-more ul {
+  margin: 6px 0 0;
+  padding-left: 1.25rem;
+}
+
+.ai-handoff-more ul > :not(:first-child) {
   margin-top: 4px;
 }
 

@@ -2,13 +2,17 @@ import { getMetadata } from '../../scripts/aem.js';
 import { createTag } from '../../scripts/shared.js';
 import { loadFragment } from '../fragment/fragment.js';
 import {
-  authoredHref, buildMarketSwitcher, fetchChrome, icon, LOGO_MARK, readLabels,
+  authoredHref, brandMark, buildMarketSwitcher, fetchChrome, icon, readLabels,
 } from '../header/header.js';
 
 const SOCIAL = [
   ['instagram', /instagram\.com$/],
   ['linkedin', /linkedin\.com$/],
   ['youtube', /(youtube\.com|youtu\.be)$/],
+  ['facebook', /(^|\.)(facebook|fb)\.com$/],
+  ['x', /(^|\.)(x|twitter)\.com$/],
+  ['tiktok', /(^|\.)tiktok\.com$/],
+  ['pinterest', /(^|\.)pinterest\.[a-z.]+$/],
 ];
 
 const isExternal = (a) => /^https?:/.test(authoredHref(a));
@@ -57,7 +61,7 @@ function linkList(list, cls, label) {
 
 /**
  * `footer-layout: legal`: logo + link row, copyright/legal paragraphs, stacked legal links.
- * Section 1: brand link (optional, its text is the wordmark) and a list of links.
+ * Section 1: brand link (optional, its text is the wordmark, else the `site-name` metadata) and a list of links.
  * Section 2: copyright and legal paragraphs (`{year}` is replaced).
  * Section 3: legal links; a list of market links becomes the market switcher and a list of
  * social profile links becomes icons.
@@ -74,8 +78,10 @@ function decorateLegal(block, sections) {
   const brandLink = rowSec?.querySelector(':scope > p a, :scope > h2 a, :scope > h3 a');
   const brand = createTag(brandLink ? 'a' : 'p', { class: 'footer-legal-brand' });
   if (brandLink) brand.setAttribute('href', authoredHref(brandLink));
-  brand.innerHTML = LOGO_MARK;
-  brand.append(createTag('span', {}, brandLink?.textContent.trim() || 'Frescopa'));
+  const mark = brandMark(rowSec, 'footer-logo');
+  if (mark) brand.append(mark);
+  const wordmark = brandLink?.textContent.trim() || getMetadata('site-name');
+  if (wordmark) brand.append(createTag('span', {}, wordmark));
   row.append(brand);
   const rowList = rowSec?.querySelector('ul');
   if (rowList) {
@@ -121,14 +127,19 @@ export default async function decorate(block) {
   /* optional layout from page/site metadata, e.g. `footer-layout: legal` */
   const layout = getMetadata('footer-layout').trim().toLowerCase();
   if (layout) block.classList.add(`footer-layout-${layout}`);
+  /* optional alignment, e.g. `footer-align: center` */
+  const align = getMetadata('footer-align').trim().toLowerCase();
+  if (align === 'center') block.classList.add('footer-align-center');
   if (layout === 'legal') {
     block.textContent = '';
     decorateLegal(block, sections);
     return;
   }
 
-  const [introSec, colsSec, bottomSec] = sections;
-  const labels = readLabels(introSec);
+  /* sections in order: intro, link columns, bottom row (an empty section skips one);
+     a footer with a single section is just the bottom row */
+  const [introSec, colsSec, bottomSec] = sections.length === 1 ? [null, null, ...sections] : sections;
+  const labels = sections.reduce((all, sec) => ({ ...all, ...readLabels(sec) }), {});
   block.textContent = '';
   block.classList.add('surface-ink');
 
@@ -137,19 +148,19 @@ export default async function decorate(block) {
 
   /* brand statement + newsletter */
   const intro = createTag('div', { class: 'footer-intro' });
-  const brand = createTag('p', { class: 'footer-brand' });
-  brand.innerHTML = LOGO_MARK;
+  /* the logo is the icon authored in the intro (`:logo:`) */
+  const mark = brandMark(introSec, 'footer-logo');
+  if (mark) intro.append(createTag('p', { class: 'footer-brand' }, mark));
   const heading = introSec?.querySelector('h1, h2, h3, h4');
   if (heading) {
     const statement = createTag('p', { class: 'footer-statement' });
     statement.append(...heading.cloneNode(true).childNodes);
-    intro.append(brand, statement);
-  } else {
-    intro.append(brand);
+    intro.append(statement);
   }
   /* a link to a fragment (e.g. /fragments/newsletter) brings in its content, such as a form */
   const isFragmentLink = (a) => authoredHref(a).startsWith('/fragments/');
   introSec?.querySelectorAll(':scope > p').forEach((p) => {
+    if (!p.textContent.trim()) return; // the `:logo:` line, shown above
     const link = p.querySelector('a');
     if (link && isFragmentLink(link)) {
       const slot = createTag('div', { class: 'footer-fragment' });
@@ -178,7 +189,9 @@ export default async function decorate(block) {
     });
     top.append(nav);
   }
-  inner.append(top);
+  /* the top area only when there is something to show besides the logo */
+  if (top.textContent.trim() || top.querySelector('img, .footer-fragment')) inner.append(top);
+  else block.classList.add('footer-no-top');
 
   /* bottom row: market, legal, copyright, social */
   const bottom = createTag('div', { class: 'footer-bottom' });

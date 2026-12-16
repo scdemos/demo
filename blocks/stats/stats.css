@@ -31,6 +31,7 @@
   gap: var(--gap-2xs);
   padding-top: var(--gap-s);
   border-top: 2px solid var(--color-accent);
+  container-type: inline-size;
 }
 
 .stats dt {
@@ -48,7 +49,9 @@
   order: -1;
   margin: 0;
   color: var(--color-text-strong);
-  font-size: var(--step-6);
+
+  /* on small screens a long figure (e.g. "4,451 mm") shrinks to fit its half-width column */
+  font-size: min(var(--step-6), 25cqi);
   font-weight: var(--weight-black);
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -70,6 +73,12 @@
 @media (width >= 900px) {
   .stats .stats-list {
     grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  }
+}
+
+@media (width >= 600px) {
+  .stats dd {
+    font-size: var(--step-6);
   }
 }
 
@@ -146,7 +155,7 @@
   padding: var(--gap-xl) var(--gap-l);
   border-radius: var(--radius-xl);
   background:
-    radial-gradient(60% 80% at 100% 0%, rgb(124 92 255 / 18%), transparent 62%),
+    radial-gradient(60% 80% at 100% 0%, color-mix(in srgb, var(--aurora-500) 18%, transparent), transparent 62%),
     var(--color-bg);
 }
 

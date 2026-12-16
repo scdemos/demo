@@ -28,8 +28,9 @@ how to let a new app in: [`workers/API.md`](../API.md).
 1. **GitHub:** checks the user exists and adds them to `GITHUB_TEAM` (`sc-team`, the demo's GitHub group) in `GITHUB_ORG` (`scdemos`).
    People who aren't in the org yet get an invitation email (`state: pending`).
 2. **Admin Console** (User Management API, `ADMIN_ORG_ID` = CAS Hub): creates the user as a Federated ID
-   (kept if it exists) and adds them to `ADMIN_GROUP` (`da-demosite-authors`). That group has write on
-   `CONFIG` and `/demo/+**` in the DA permissions sheet (`da.live/config#/scdemos/`).
+   (kept if it exists) and adds them to `ADMIN_GROUP` (`da-demosite-authors`). That group has read on
+   `CONFIG` and `/demo/+**` in the DA permissions sheet (`da.live/config#/scdemos/`). Write on the demo site is
+   kept for `da-demosite-admins`: everyone else works in their own demo, made with CloneIt.
 
 Each step is reported; one failing doesn't stop the other, and submitting again is safe.
 

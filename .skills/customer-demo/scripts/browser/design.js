@@ -12,7 +12,6 @@
  *  - meta: title, description, social image, language (the demo page carries the same)
  * Phase 5 maps every one of these onto a base construct (or a new one) before building.
  */
-// eslint-disable-next-line no-unused-expressions
 () => {
   const vw = document.documentElement.clientWidth;
   const cs = (e) => getComputedStyle(e);
