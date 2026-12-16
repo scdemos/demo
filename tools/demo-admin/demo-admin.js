@@ -1048,6 +1048,7 @@ async function worker(path, body = {}, method = 'POST') {
     method,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: ['POST', 'PUT'].includes(method) ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { data });
@@ -1134,11 +1135,11 @@ function toggleShare(c, tr, button) {
   const path = `clones/${encodeURIComponent(c.site)}/share`;
   let startEdit = () => {};
 
-  const render = async () => {
-    note.textContent = 'Loading…';
-    try {
-      const { shares } = await worker(path, {}, 'GET');
-      list.replaceChildren(...shares.map((sh) => {
+  // DA can still serve the sheet from before a change for a moment, so after Share, Save or Remove the list is
+  // updated from what the worker says it did, not read again
+  let shares = [];
+  const draw = () => {
+    list.replaceChildren(...shares.map((sh) => {
         const li = document.createElement('li');
         const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary small', textContent: 'Remove' });
         remove.setAttribute('aria-label', `Stop sharing ${c.site} with ${sh.email}`);
@@ -1147,7 +1148,8 @@ function toggleShare(c, tr, button) {
           note.textContent = `Removing ${sh.email}…`;
           try {
             await worker(`${path}/${encodeURIComponent(sh.email)}`, {}, 'DELETE');
-            await render();
+            shares = shares.filter((x) => x.email !== sh.email);
+            draw();
           } catch (e) {
             note.textContent = say(e.message);
             remove.disabled = false;
@@ -1168,8 +1170,17 @@ function toggleShare(c, tr, button) {
           buttons,
         );
         return li;
-      }));
-      note.textContent = shares.length ? '' : `${c.site} isn't shared with anyone yet.`;
+    }));
+    note.textContent = shares.length ? '' : `${c.site} isn't shared with anyone yet.`;
+  };
+  // Share waits for the list: a list arriving after a share would hide it
+  const load = async () => {
+    note.textContent = 'Loading…';
+    submit.disabled = true;
+    try {
+      ({ shares } = await worker(path, {}, 'GET'));
+      draw();
+      submit.disabled = false;
     } catch (e) {
       note.textContent = `Couldn't load who it's shared with: ${say(e.message)}`;
     }
@@ -1221,9 +1232,11 @@ function toggleShare(c, tr, button) {
     submit.disabled = true;
     note.textContent = `${email.readOnly ? 'Saving' : 'Sharing with'} ${email.value.trim()}…`;
     try {
-      await worker(path, { email: email.value.trim(), role: role.value, githubUser: gh.value.trim() }, 'PUT');
+      const done = await worker(path, { email: email.value.trim(), role: role.value, githubUser: gh.value.trim() }, 'PUT');
+      shares = [...shares.filter((x) => x.email !== done.email), { email: done.email, role: done.role, githubUser: done.githubUser || '' }]
+        .sort((x, y) => x.email.localeCompare(y.email));
       endEdit();
-      await render();
+      draw();
     } catch (err) {
       note.textContent = say(err.message);
     } finally {
@@ -1244,7 +1257,7 @@ function toggleShare(c, tr, button) {
   td.append(panel);
   row.append(td);
   tr.after(row);
-  render();
+  load();
 }
 
 async function loadClones() {
