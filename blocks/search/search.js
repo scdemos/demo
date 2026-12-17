@@ -7,8 +7,11 @@
  *   tabs  one search box, with keyword "Results" and an "AI answer" tab
  *
  * Keyword rows: view (cards | list), keywords, excluded-keywords, searchbar (enabled |
- * disabled), sort (disabled hides the sort control; other text renames it); any other row is a
- * filter group whose value lists its options.
+ * disabled), sort (disabled hides the sort control; other text renames it), source (another
+ * JSON index to search), paths and exclude-paths (path prefixes), synonyms (sheet of words
+ * that mean the same; see site-index.js); any other row is a filter group whose value lists
+ * its options.
+ * Queries match with typos, prefixes and synonyms and rank by relevance (search-index.js).
  * AI rows: see search-ai.js. Any key of LABELS overrides that text.
  */
 import { loadCSS, readBlockConfig, toClassName } from '../../scripts/aem.js';
@@ -16,20 +19,18 @@ import {
   createTag,
   safeLabel,
   trackEvent,
-  fetchQueryIndexPage,
   formatDate,
   getContentTimestamp,
   getArticleKeywords,
-  inCurrentMarket,
   normalizePath,
   parseKeywords,
 } from '../../scripts/shared.js';
+import {
+  loadSiteIndex, searchIndex, highlight, matchedWords,
+} from './site-index.js';
 
 const PAGE_SIZE = 15;
-const FETCH_LIMIT = 500;
-const RESERVED_CONFIG_KEYS = ['view', 'keywords', 'excluded-keywords', 'searchbar'];
-// short words such as "how", "do", "I" don't have to match in a natural-language query
-const MIN_TERM_LENGTH = 3;
+const RESERVED_CONFIG_KEYS = ['view', 'keywords', 'excluded-keywords', 'searchbar', 'source', 'paths', 'exclude-paths', 'synonyms'];
 
 export const LABELS = {
   placeholder: 'Search',
@@ -99,78 +100,20 @@ function getSelectedByGroupFromBlock(block, filterGroups) {
   return map;
 }
 
-function matchesKeywords(row, keywords) {
-  if (!keywords.length) return true;
-  const rowKeywords = parseKeywords(getArticleKeywords(row));
-  return keywords.some((k) => rowKeywords.some((rk) => rk === k || rk.includes(k)));
-}
-
-function matchesExcluded(row, excluded) {
-  if (!excluded.length) return false;
-  const rowKeywords = parseKeywords(getArticleKeywords(row));
-  return excluded.some((k) => rowKeywords.some((rk) => rk === k || rk.includes(k)));
-}
-
-function rowText(row) {
-  return [row.title, row.description, row.path, getArticleKeywords(row)]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-}
-
-function matchesQuery(row, query) {
-  if (!query) return true;
-  const text = rowText(row);
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return terms.every((term) => text.includes(term));
-}
-
-// For questions: how many of the query's words a row contains.
-function queryScore(row, query) {
-  const text = rowText(row);
-  const terms = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u))]
-    .filter((t) => t.length >= MIN_TERM_LENGTH);
-  if (!terms.length) return matchesQuery(row, query) ? 1 : 0;
-  const hits = terms.filter((t) => text.includes(t)).length;
-  return hits >= Math.ceil(terms.length / 2) ? hits : 0;
-}
-
-function isMatch(row, keywords, excluded) {
-  return (
-    row?.path
-    && row?.title
-    && inCurrentMarket(row.path)
-    && matchesKeywords(row, keywords)
-    && !matchesExcluded(row, excluded)
-  );
-}
-
-async function fetchMatchingRows(state, keywords, excluded, query, neededCount) {
-  if (state.rows.length >= neededCount || !state.hasMore) return;
-  const batch = await fetchQueryIndexPage(state.offset, FETCH_LIMIT);
-  state.offset += batch.length;
-  state.hasMore = batch.length === FETCH_LIMIT;
-  batch
-    .filter((row) => isMatch(row, keywords, excluded))
-    .forEach((row) => {
-      if (!state.pathSet.has(row.path)) {
-        state.pathSet.add(row.path);
-        state.rows.push(row);
-      }
-    });
-  await fetchMatchingRows(state, keywords, excluded, query, neededCount);
-}
-
-function buildResultItem(row, view, filterGroups) {
+function buildResultItem(row, view, filterGroups, words = []) {
   const href = normalizePath(row.path);
   const link = createTag('a', { href, class: 'search-result-link' });
   if (view === 'cards') {
     link.append(createTag('div', { class: 'search-result-strip' }));
   }
   const content = createTag('div', { class: 'search-result-content' });
-  content.append(createTag('h3', {}, row.title || href));
+  const title = createTag('h3', {}, row.title || href);
+  content.append(title);
+  highlight(title, words);
   if (row.description) {
-    content.append(createTag('p', { class: 'search-result-description' }, row.description));
+    const description = createTag('p', { class: 'search-result-description' }, row.description);
+    highlight(description, words);
+    content.append(description);
   }
   const author = row.author || row.authors || row.byline || '';
   const date = row.date || row.publisheddate || row.lastModified;
@@ -309,8 +252,6 @@ export async function keywordSearch(root, config, {
 } = {}) {
   const viewVal = Array.isArray(config.view) ? config.view[0] : config.view;
   const view = String(viewVal || 'cards').trim().toLowerCase() === 'list' ? 'list' : 'cards';
-  const keywords = parseKeywords(config.keywords || '');
-  const excluded = parseKeywords(config['excluded-keywords'] || '');
   const searchBarEnabled = String(config.searchbar || '').trim().toLowerCase() === 'enabled';
   // the sort row either switches the sort control on or off, or renames it
   const sortSetting = String(config.sort || '').trim().toLowerCase();
@@ -323,10 +264,6 @@ export async function keywordSearch(root, config, {
   );
 
   const state = {
-    offset: 0,
-    hasMore: true,
-    rows: [],
-    pathSet: new Set(),
     displayCount: PAGE_SIZE,
     query: initialQuery,
     sort: loose ? 'relevance' : 'newest',
@@ -354,19 +291,22 @@ export async function keywordSearch(root, config, {
     loadMore.textContent = label('loading');
 
     try {
-      const needed = state.displayCount;
-      await fetchMatchingRows(state, keywords, excluded, state.query, needed);
+      const { rows, index } = await loadSiteIndex(config);
 
       const sortBy = root.querySelector('select[name="search-sort"]')?.value || state.sort;
       state.sort = sortBy;
 
       const scores = new Map();
-      const inQuery = (row) => {
-        if (!loose || !state.query) return matchesQuery(row, state.query);
-        if (!scores.has(row)) scores.set(row, queryScore(row, state.query));
-        return scores.get(row) > 0;
-      };
-      let filtered = state.rows.filter(inQuery);
+      const words = new Map();
+      let filtered = rows;
+      if (state.query) {
+        const results = searchIndex(index, state.query, loose);
+        results.forEach((result) => {
+          scores.set(result.document, result.score);
+          words.set(result.document, matchedWords(result));
+        });
+        filtered = results.map((result) => result.document);
+      }
       if (filterGroups.length > 0) {
         const selectedByGroup = getSelectedByGroupFromBlock(root, filterGroups);
         const matchesFilter = (row) => rowMatchesFilterGroups(row, selectedByGroup, filterGroups);
@@ -383,7 +323,7 @@ export async function keywordSearch(root, config, {
       const visible = sorted.slice(0, state.displayCount);
 
       list.textContent = '';
-      visible.forEach((row) => list.append(buildResultItem(row, view, filterGroups)));
+      visible.forEach((row) => list.append(buildResultItem(row, view, filterGroups, words.get(row))));
 
       empty.hidden = visible.length > 0;
 
@@ -406,11 +346,7 @@ export async function keywordSearch(root, config, {
         status.textContent = '';
       }
 
-      const hasMoreThanOnePage = filtered.length > PAGE_SIZE;
-      const hasMoreToShow = visible.length < filtered.length;
-      const mayHaveMoreToFetch = state.hasMore && visible.length >= PAGE_SIZE;
-      const showLoadMore = hasMoreThanOnePage && (hasMoreToShow || mayHaveMoreToFetch);
-      loadMore.classList.toggle('search-load-more-hidden', !showLoadMore);
+      loadMore.classList.toggle('search-load-more-hidden', visible.length >= filtered.length);
     } finally {
       loadMore.disabled = false;
       loadMore.textContent = label('load-more');

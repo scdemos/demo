@@ -269,6 +269,26 @@
   margin-bottom: 0;
 }
 
+.search:is(.ai, .tabs) .search-ai-answer-text .search-ai-passage {
+  margin: 0 0 var(--gap-s);
+  padding-left: var(--gap-s);
+  border-left: 3px solid var(--color-border-strong);
+  color: var(--color-text-strong);
+  font-size: var(--step-0);
+  font-weight: inherit;
+  line-height: var(--leading-body);
+}
+
+.search:is(.ai, .tabs) .search-ai-answer-text .search-ai-passage-source {
+  margin-top: var(--gap-2xs);
+  font-size: var(--step-n1);
+}
+
+.search:is(.ai, .tabs) .search-ai-answer-text mark {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: inherit;
+}
+
 .search:is(.ai, .tabs) .search-ai-answer.is-empty .search-ai-answer-text {
   color: var(--color-text-muted);
 }
