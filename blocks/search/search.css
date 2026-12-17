@@ -329,3 +329,8 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.search .search-result mark {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: inherit;
+}
