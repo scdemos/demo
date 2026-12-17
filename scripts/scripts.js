@@ -51,7 +51,21 @@ async function dynamicBlocks(main) {
 // Experiments, audiences and campaigns (plugins/experimentation). Authors create and simulate
 // experiments in Experience Workspace's Experimentation panel (scripts/sidekick.js), so the
 // plugin's own simulation panel stays off: it would open on top of it on every ?experiment= link.
+// How long the sign-in check may hold up an experiment page before the random split is used.
+const SIGNED_IN_CHECK_MS = 800;
+
 const EXPERIMENTATION_CONFIG = {
+  // Signed-in members see the variant named in the page's `signed-in-variant` metadata
+  // (e.g. challenger-1); everyone else gets the random split. Pages without it skip the check.
+  selectVariant: async () => {
+    const variant = getMetadata('signed-in-variant');
+    if (!variant) return undefined;
+    const check = import('./shared/auth-api.js')
+      .then(({ getSessionState }) => getSessionState())
+      .catch(() => null);
+    const session = await withTimeout(check, SIGNED_IN_CHECK_MS);
+    return session?.authenticated ? variant : undefined;
+  },
   simulationUI: false,
   isProd: () => {
     const { hostname } = window.location;
