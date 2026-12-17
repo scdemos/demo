@@ -20,13 +20,13 @@ The AEM Experimentation plugin supports:
 Add the plugin to your AEM project by running:
 
 ```sh
-git subtree add --squash --prefix plugins/experimentation git@github.com:adobe/aem-experimentation.git v2
+git subtree add --squash --prefix plugins/experimentation git@github.com:adobe/aem-experimentation.git main
 ```
 
 If you later want to pull the latest changes and update your local copy of the plugin:
 
 ```sh
-git subtree pull --squash --prefix plugins/experimentation git@github.com:adobe/aem-experimentation.git v2
+git subtree pull --squash --prefix plugins/experimentation git@github.com:adobe/aem-experimentation.git main
 ```
 
 If you prefer using `https` links you'd replace `git@github.com:adobe/aem-experimentation.git` in the above commands by `https://github.com/adobe/aem-experimentation.git`.
@@ -221,6 +221,9 @@ const experimentationConfig = {
   // See more details on the dedicated Experiments page linked below
   experimentsMetaTagPrefix: 'experiment',
   experimentsQueryParameter: 'experiment',
+  // Optional `(config) => variantName` (sync or async) to pin the visitor to a variant
+  // instead of the random allocation. See "Pinning visitors to a variant" on the Experiments page.
+  selectVariant: null,
 
   /* Fragment experiment needs redecoration */
   // See more details below
