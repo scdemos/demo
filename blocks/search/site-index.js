@@ -137,8 +137,10 @@ export function loadSiteIndex(config) {
 }
 
 /**
- * Search results for a query: every query word has to match (or, when loose, at least half of
- * them, for natural-language questions).
+ * Search results for a query: every query word has to match. When loose, for natural-language
+ * questions, results match as many words as the best match does, less one for every four words
+ * of a long question, and never fewer than half of them: a common word ("content") alone doesn't
+ * bring in pages when other pages match the whole query.
  * @param {SearchIndex} index
  * @param {string} query
  * @param {boolean} loose
@@ -146,8 +148,10 @@ export function loadSiteIndex(config) {
 export function searchIndex(index, query, loose = false) {
   const words = index.queryWords(query).length;
   if (!words) return [];
-  const needed = loose ? Math.ceil(words / 2) : words;
-  return index.search(query).filter((result) => result.matched >= needed);
+  const results = index.search(query);
+  const best = Math.max(0, ...results.map((result) => result.matched));
+  const needed = loose ? Math.max(Math.ceil(words / 2), best - Math.floor(words / 4)) : words;
+  return results.filter((result) => result.matched >= needed);
 }
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
