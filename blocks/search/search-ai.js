@@ -56,6 +56,9 @@ const ANSWER_PASSAGES = 3;
 const MIN_PASSAGE_LENGTH = 40;
 const PASSAGE_LENGTH = 320;
 const PAGE_TIMEOUT_MS = 5000;
+// the on-device model gets this long to say it's ready and to write; after that the passages stay
+const MODEL_CHECK_MS = 2000;
+const MODEL_ANSWER_MS = 10000;
 // languages Chrome's on-device model reads and writes
 const MODEL_LANGUAGES = ['en', 'es', 'ja', 'de', 'fr'];
 const MODEL_INSTRUCTIONS = 'You answer questions about a website from numbered passages of its pages. '
@@ -529,18 +532,25 @@ export default async function decorate(block, config, { keywordSearch, tabs: wit
     })));
     showAnswer(passages.length, false);
 
-    const options = passages.length ? await model : null;
+    const options = passages.length ? await withTimeout(model, MODEL_CHECK_MS) : null;
     if (!options || run !== answerRun) return;
-    controller = new AbortController();
+    const writer = new AbortController();
+    controller = writer;
     writing.hidden = false;
     try {
-      const written = await writeAnswer(options, text, passages, controller.signal);
+      const written = await withTimeout(
+        writeAnswer(options, text, passages, writer.signal),
+        MODEL_ANSWER_MS,
+        '',
+      );
       if (run !== answerRun || !written) return;
       answerText.innerHTML = renderAnswer(written);
       showAnswer(written, true);
     } catch {
       // the passages stay
     } finally {
+      // a model that took too long stops working on it
+      writer.abort();
       if (run === answerRun) writing.hidden = true;
     }
   }
