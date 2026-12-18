@@ -985,9 +985,29 @@ export async function loadPage() {
   loadDelayed();
 }
 
+// The Sources Sidekick plugin. Visitors load nothing: the loader is imported before
+// loadPage() only when this tab is recording, otherwise when the palette says hello.
+function sourceOverlay() {
+  const load = () => import('./source-overlay.js').then(({ default: start }) => start({
+    // the plugin runs from its branch until it is on main of adobe-rnd/aem-apps
+    origins: [/^https:\/\/(main|source-overlay)--aem-apps--adobe-rnd\.aem\.(page|live)$/],
+  }));
+  try {
+    if (sessionStorage.getItem('aem-source-overlay')) return load();
+  } catch (e) {
+    // no storage, so no recording
+  }
+  window.addEventListener('message', function hello({ data }) {
+    if (!data || data.ns !== 'aem-source-overlay' || data.type !== 'hello') return;
+    window.removeEventListener('message', hello);
+    load().catch(() => window.addEventListener('message', hello));
+  });
+  return Promise.resolve();
+}
+
 if (!window.hlx?.suppressLoadPage) {
   if (IS_PREFLIGHT_HOST) registerPreflight();
-  loadPage();
+  sourceOverlay().then(loadPage, loadPage);
   initSidekick();
   if (IS_QUICK_EDIT) loadQuickEdit();
   if (DA_PREVIEW) {
