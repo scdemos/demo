@@ -3,7 +3,8 @@
   "steps": [
     {
       "do": "openSchema",
-      "schema": "frescopa-app"
+      "schema": "frescopa-app",
+      "pick": false
     },
     {
       "do": "titleCard",
@@ -17,21 +18,21 @@
       ]
     },
     {
-      "do": "caption",
+      "do": "openSchema",
+      "schema": "frescopa-app",
       "n": 1,
-      "hold": 2500,
-      "caption": "In the **Schema Editor**, pick the **Frescopa app** schema"
+      "caption": "In the **Schema Editor**, open the **Frescopa app** schema"
     },
     {
       "do": "scroll",
-      "x": 740,
+      "x": 480,
       "y": 620,
       "by": [
         700,
         700
       ],
       "n": 1,
-      "caption": "It lists every field: types, required fields and allowed values"
+      "caption": "It shows every field as a tree: types, required fields and allowed values"
     },
     {
       "do": "openForm",
