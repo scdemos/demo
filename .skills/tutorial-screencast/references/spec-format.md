@@ -73,7 +73,7 @@ Spec option `headed: true` records in a visible browser window: needed for exper
 | `signIn` | `text` (sign-in link), `name` (`Alex Rivera`) | clicks the link, fills the demo login's **Display name**, **Continue**, checks `/auth/session` |
 | `publish` | | Send › **Preview & Publish** › **Publish** for the open page or fragment, then waits until the admin status API reports the new publish (90 s); fails the take if Preflight blocks it. In test takes it points at Publish and stops |
 | `preview` | `confirm` (`Update`) | Send › Preview › Update, then shows the preview page in the same tab. In `--test` takes it stops before Update. |
-| `openSchema` | `schema` (id, e.g. `frescopa-app`) | Schema Editor app for the site, with that schema picked |
+| `openSchema` | `schema` (id, e.g. `frescopa-app`), `pick` (default `true`) | Schema Editor app for the site: opens its list of schemas, then that schema's field tree. `pick: false` stops at the list (e.g. behind the title card) |
 | `openForm` | `path` | a structured content document in DA's form editor (`da.live/form#…`) |
 | `openStudio` | `path` | Frescopa Studio on that document; clicks **Continue** on DA's "trust this app" prompt |
 | `studioEdit` | `field` (JSON pointer, e.g. `/data/actions/0/label`), `value`, `shows` | replaces the field's value by typing; waits until the app beside the form shows it (or shows `shows`, for fields like a fragment path, and scrolls the phone to it). Autosaves to DA, also in test takes: list the document in `restoreAfterTest` |

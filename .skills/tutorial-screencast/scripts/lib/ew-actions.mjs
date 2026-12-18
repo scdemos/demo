@@ -1229,18 +1229,26 @@ export const actions = {
   },
 
   // Schema Editor app for this site, with one schema picked from its dropdown.
-  async openSchema({ page, t, spec }, { schema }) {
+  async openSchema({ page, t, spec }, { schema, pick = true }) {
     if (!/^[a-z0-9-]+$/.test(schema || '')) throw new Error('openSchema: give the schema id, e.g. "frescopa-app"');
-    await page.goto(`https://da.live/apps/schema#/${spec.org}/${spec.site}`);
-    const pick = page.locator('select').first();
-    await pick.waitFor({ timeout: 40000 });
-    await t.restoreCursor();
-    await t.wait(1200);
-    const ids = await pick.evaluate((s) => [...s.options].map((o) => o.value));
-    if (!ids.includes(schema)) throw new Error(`openSchema: no schema "${schema}" (have ${ids.join(', ')})`);
-    await t.click(pick, { pause: 300 }).catch(() => {}); // native dropdowns don't render in the video
-    await t.press('Escape');
-    await pick.selectOption(schema);
+    // The Schema Editor (an app in an iframe) opens on a list of the site's schemas; each row
+    // links to #/{org}/{site}/schemas/{id}, which shows that schema's fields as a tree.
+    const editor = () => page.frameLocator('iframe').first();
+    const row = () => editor().locator(`a[href$="/schemas/${schema}"]`).first();
+    const fields = () => editor().getByRole('treeitem').first();
+    if (!(await row().isVisible().catch(() => false))) {
+      await page.goto(`https://da.live/apps/schema#/${spec.org}/${spec.site}`);
+      await row().waitFor({ timeout: 40000 });
+      await t.restoreCursor();
+      await t.wait(1200);
+    }
+    if (!pick) return;
+    await t.click(row(), { pause: 300 });
+    if (!(await fields().waitFor({ timeout: 8000 }).then(() => true, () => false))) {
+      await page.goto(`https://da.live/apps/schema#/${spec.org}/${spec.site}/schemas/${schema}`);
+      await fields().waitFor({ timeout: 40000 });
+      await t.restoreCursor();
+    }
     await t.wait(1800);
   },
 

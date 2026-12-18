@@ -18,6 +18,10 @@ Things that cost time the first time. Add new ones here.
 - **Blocks panel:** clicking a block expands its variants; clicking a variant only reveals its
   "Add <variant> to page" button. The "Search blocks" box filters and expands matches. `addBlock`
   does search › variant › Add.
+- **The Schema Editor opens on a list of schemas** (since December 2026), not a dropdown. Each row links
+  to `#/{org}/{site}/schemas/{id}`, which shows the fields as a tree. `openSchema` clicks the row and
+  falls back to that address. It flags `format: "fragment"` as unsupported; Frescopa Studio still uses it
+  for its **Choose** picker, so leave it.
 - The editor remembers the last view (Layout/Content/Split) per browser profile. Specs should set
   the view explicitly after `createPage`.
 
