@@ -3,16 +3,25 @@
  * it used; "Search (Tabs)" puts the keyword results and the AI answer in tabs under one box.
  * Based on https://github.com/Apoorv-R98/content-ai-search-block (Apache-2.0).
  *
- * The answer comes from `base-url` with the Content AI proxy contract:
+ * Without a `base-url` row the answer is made in the browser: the passages of the best
+ * matching pages that answer the question best, quoted with their page. When Chrome's
+ * on-device model (Prompt API) is ready on the visitor's device, it writes the answer from
+ * those passages instead. The model is never downloaded for this; visitors without it get the
+ * passages.
+ * With `base-url` the answer comes from a service with the Content AI proxy contract:
  *   POST {base-url}/gensearch  generated answer + the pages it used
- * That is either a Content AI proxy or workers/content_search (query index + Workers AI).
  *
- * Rows: base-url, content-source, content-source-type, placeholder, disclaimer,
+ * Rows: base-url, content-source, content-source-type, placeholder, disclaimer (shown with
+ * written answers),
  * suggestions (link to a sheet with `label` and optional `query` columns), suggestions-count;
  * any key of LABELS overrides that text. A `?q=` URL parameter runs a search when the page opens.
  */
-import { createTag } from '../../scripts/shared.js';
+import { createTag, withTimeout } from '../../scripts/shared.js';
 import { LABELS as KEYWORD_LABELS } from './search.js';
+import {
+  loadSiteIndex, searchIndex, highlight, matchedWords,
+} from './site-index.js';
+import { SearchIndex } from './search-index.js';
 
 const LABELS = {
   placeholder: 'Ask anything…',
@@ -21,6 +30,8 @@ const LABELS = {
   'results-tab': 'Results',
   'answer-tab': 'AI answer',
   'answer-title': 'AI answer',
+  'extract-tab': 'Answer',
+  'extract-title': 'From the pages',
   generating: 'Writing an answer…',
   sources: 'Sources',
   'no-answer': 'No answer found for that. Try other words or one of the suggestions.',
@@ -39,6 +50,21 @@ const EXCERPT_LENGTH = 160;
 const MIN_EXCERPT_LINE = 40;
 const SKIP_ANCHORS = ['#main-content', '#main', '#content', '#maincontent', '#skip-to-content'];
 const DOCUMENT_EXT = /\.(pdf|docx?|pptx?|xlsx?)$/i;
+// in-browser answers: passages from the best few pages
+const ANSWER_PAGES = 3;
+const ANSWER_PASSAGES = 3;
+const MIN_PASSAGE_LENGTH = 40;
+const PASSAGE_LENGTH = 320;
+const PAGE_TIMEOUT_MS = 5000;
+// the on-device model gets this long to say it's ready and to write; after that the passages stay
+const MODEL_CHECK_MS = 2000;
+const MODEL_ANSWER_MS = 10000;
+// languages Chrome's on-device model reads and writes
+const MODEL_LANGUAGES = ['en', 'es', 'ja', 'de', 'fr'];
+const MODEL_INSTRUCTIONS = 'You answer questions about a website from numbered passages of its pages. '
+  + 'Use only the passages. Answer in two to four short sentences, or a short bullet list for '
+  + 'steps. If the passages do not answer the question, say so in one sentence. Do not invent '
+  + 'facts, pages or links, and do not write links.';
 
 /* ---- backend ---- */
 
@@ -54,6 +80,94 @@ async function post(url, body) {
 
 function fetchAnswer(cfg, query) {
   return post(`${cfg.baseUrl}/gensearch`, { contentSource: cfg.contentSource, query });
+}
+
+/* ---- in-browser answer ---- */
+
+const pageLanguage = () => (document.documentElement.lang || 'en').split('-')[0].toLowerCase();
+
+/** Paragraphs and list items of a page, each with the heading it sits under. */
+async function pagePassages(row) {
+  const url = new URL(row.path, window.location.origin);
+  if (url.origin !== window.location.origin) return [];
+  url.pathname = `${url.pathname.endsWith('/') ? `${url.pathname}index` : url.pathname}.plain.html`;
+  const resp = await fetch(url);
+  if (!resp.ok) return [];
+  const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+  doc.querySelectorAll('.metadata, .section-metadata').forEach((el) => el.remove());
+  const passages = [];
+  let heading = '';
+  doc.body.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li').forEach((el) => {
+    if (/^H\d$/.test(el.tagName)) {
+      heading = el.textContent.trim();
+      return;
+    }
+    // text in a list item counts once, with the innermost item
+    if (el.closest('li') !== (el.tagName === 'LI' ? el : null) || el.querySelector('li')) return;
+    const text = el.textContent.replace(/\s+/g, ' ').trim();
+    if (text.length >= MIN_PASSAGE_LENGTH) passages.push({ text, heading, row });
+  });
+  return passages;
+}
+
+/** The best pages for a question and their passages that answer it best. */
+async function findPassages(config, query) {
+  const { index } = await loadSiteIndex(config);
+  const pages = searchIndex(index, query, true).slice(0, ANSWER_PAGES);
+  if (!pages.length) return { pages, passages: [] };
+  const lists = await Promise.all(pages.map(({ document: row }) => (
+    withTimeout(pagePassages(row).catch(() => []), PAGE_TIMEOUT_MS, []))));
+  const passageIndex = await SearchIndex.create({
+    fields: [{ name: 'text' }, { name: 'heading', weight: 0.5 }],
+    locale: document.documentElement.lang || 'en',
+  });
+  passageIndex.setSynonyms(index.synonymGroups);
+  lists.flat().forEach((passage) => passageIndex.add(passage));
+  return { pages, passages: searchIndex(passageIndex, query, true).slice(0, ANSWER_PASSAGES) };
+}
+
+/** Up to PASSAGE_LENGTH characters of a passage, around its first matched word. */
+function snippet(text, words) {
+  if (text.length <= PASSAGE_LENGTH) return text;
+  const lower = text.toLowerCase();
+  const at = Math.min(...words.map((w) => lower.indexOf(String(w).toLowerCase())).filter((i) => i >= 0));
+  let start = Number.isFinite(at) ? Math.max(0, at - 80) : 0;
+  if (start) start = text.indexOf(' ', start) + 1 || start;
+  let cut = text.slice(start, start + PASSAGE_LENGTH);
+  if (start + PASSAGE_LENGTH < text.length) cut = `${cut.slice(0, cut.lastIndexOf(' '))}…`;
+  return start ? `…${cut}` : cut;
+}
+
+/** Options for Chrome's on-device model when it is ready to use now, else null. */
+async function onDeviceModel() {
+  const { LanguageModel } = window;
+  const lang = pageLanguage();
+  if (!LanguageModel || !MODEL_LANGUAGES.includes(lang)) return null;
+  const options = {
+    expectedInputs: [{ type: 'text', languages: [...new Set(['en', lang])] }],
+    expectedOutputs: [{ type: 'text', languages: [lang] }],
+  };
+  try {
+    // 'downloadable' would start a download of several GB: only use a model already there
+    return (await LanguageModel.availability(options)) === 'available' ? options : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeAnswer(options, query, passages, signal) {
+  const session = await window.LanguageModel.create({
+    ...options,
+    signal,
+    initialPrompts: [{ role: 'system', content: MODEL_INSTRUCTIONS }],
+  });
+  try {
+    const sources = passages.map(({ document: p }, i) => (
+      `[${i + 1}] ${p.row.title}${p.heading ? ` — ${p.heading}` : ''}\n${p.text}`)).join('\n\n');
+    return String(await session.prompt(`Passages:\n\n${sources}\n\nQuestion: ${query}`, { signal })).trim();
+  } finally {
+    session.destroy();
+  }
 }
 
 /* ---- result data ---- */
@@ -213,10 +327,11 @@ async function loadSuggestions(href, count) {
     const resp = await fetch(href);
     if (!resp.ok) return [];
     const rows = (await resp.json())?.data || [];
-    const pills = rows.map((r) => ({
-      label: String(r.label || r.Label || '').trim(),
-      query: String(r.query || r.Query || r.label || r.Label || '').trim(),
-    })).filter((p) => p.label);
+    // label/query, or suggestion as written by the site-search configurator
+    const pills = rows.map((r) => {
+      const text = String(r.label || r.Label || r.suggestion || r.Suggestion || '').trim();
+      return { label: text, query: String(r.query || r.Query || text).trim() };
+    }).filter((p) => p.label);
     for (let i = pills.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
       [pills[i], pills[j]] = [pills[j], pills[i]];
@@ -274,12 +389,17 @@ export default async function decorate(block, config, { keywordSearch, tabs: wit
   const answerText = createTag('div', { class: 'search-ai-answer-text', 'aria-live': 'polite' });
   const sourcesLabel = createTag('p', { class: 'search-ai-sources-label' }, label('sources'));
   const sources = createTag('ul', { class: 'search-ai-sources' });
-  answer.append(answerHead, answerText, sourcesLabel, sources);
-  if (config.disclaimer) answer.append(createTag('p', { class: 'search-ai-disclaimer' }, config.disclaimer));
+  const writing = status(label('generating'));
+  answer.append(answerHead, writing, answerText, sourcesLabel, sources);
+  const disclaimer = config.disclaimer ? createTag('p', { class: 'search-ai-disclaimer' }, config.disclaimer) : null;
+  if (disclaimer) answer.append(disclaimer);
   const answerError = createTag('div', { class: 'search-ai-error', hidden: '' });
   const retry = createTag('button', { type: 'button', class: 'button secondary' }, label('retry'));
   answerError.append(createTag('p', {}, label('error')), retry);
   answerPanel.append(answerStatus, answer, answerError);
+
+  // without a service, Chrome's on-device model (if ready) writes the answer
+  const model = cfg.baseUrl ? Promise.resolve(null) : onDeviceModel();
 
   /* tabs: keyword results + AI answer */
   let tabs;
@@ -303,6 +423,10 @@ export default async function decorate(block, config, { keywordSearch, tabs: wit
       tabs.append(tab);
     });
     block.append(tabs, resultsPanel, answerPanel);
+    // passages only: the tab doesn't promise an AI answer
+    model.then((options) => {
+      if (!cfg.baseUrl && !options && !config['answer-tab']) tabs.lastElementChild.textContent = label('extract-tab');
+    });
     try {
       keyword = await keywordSearch(resultsPanel, config, {
         form: false,
@@ -324,13 +448,27 @@ export default async function decorate(block, config, { keywordSearch, tabs: wit
   let query = '';
   let answerRun = 0;
 
-  async function runAnswer(text) {
-    answerRun += 1;
-    const run = answerRun;
-    const start = Date.now();
-    answer.hidden = true;
-    answerError.hidden = true;
-    answerStatus.hidden = false;
+  let controller;
+
+  // keep the loading state up long enough not to flash
+  const settle = (start) => new Promise((r) => {
+    setTimeout(r, Math.max(0, LOADING_DISPLAY_DELAY - (Date.now() - start)));
+  });
+
+  function showSources(items) {
+    sources.textContent = '';
+    items.forEach((item) => sources.append(renderCard(item, 'search-ai-source')));
+    sourcesLabel.hidden = !items.length;
+  }
+
+  function showAnswer(result, written) {
+    answerHead.textContent = label(written ? 'answer-title' : 'extract-title');
+    if (disclaimer) disclaimer.hidden = !written;
+    answer.classList.toggle('is-empty', !result);
+    answer.hidden = false;
+  }
+
+  async function remoteAnswer(text, run, start) {
     let data;
     let failed = false;
     try {
@@ -338,8 +476,7 @@ export default async function decorate(block, config, { keywordSearch, tabs: wit
     } catch {
       failed = true;
     }
-    // keep the loading state up long enough not to flash
-    await new Promise((r) => { setTimeout(r, Math.max(0, LOADING_DISPLAY_DELAY - (Date.now() - start))); });
+    await settle(start);
     if (run !== answerRun) return;
     answerStatus.hidden = true;
     if (failed) {
@@ -357,15 +494,81 @@ export default async function decorate(block, config, { keywordSearch, tabs: wit
     });
     const result = String(data?.result || '').trim();
     answerText.innerHTML = result ? renderAnswer(result) : `<p>${escapeHtml(label('no-answer'))}</p>`;
-    sources.textContent = '';
-    hits.forEach((item) => sources.append(renderCard(item, 'search-ai-source')));
-    sourcesLabel.hidden = !hits.length;
-    answer.classList.toggle('is-empty', !result);
-    answer.hidden = false;
+    showSources(hits);
+    showAnswer(result, true);
+  }
+
+  async function localAnswer(text, run, start) {
+    let found;
+    try {
+      found = await findPassages(config, text);
+    } catch {
+      found = null;
+    }
+    await settle(start);
+    if (run !== answerRun) return;
+    answerStatus.hidden = true;
+    if (!found) {
+      answerError.hidden = false;
+      return;
+    }
+    const { pages, passages } = found;
+    answerText.textContent = '';
+    passages.forEach((result) => {
+      const { text: passage, heading, row } = result.document;
+      const words = matchedWords(result);
+      const quote = createTag('p', {}, snippet(passage, words));
+      highlight(quote, words);
+      const under = heading && !row.title.toLowerCase().includes(heading.toLowerCase()) ? heading : '';
+      const cite = createTag('a', { href: row.path }, under ? `${row.title} — ${under}` : row.title);
+      answerText.append(createTag('blockquote', { class: 'search-ai-passage' }, [quote, createTag('p', { class: 'search-ai-passage-source' }, cite)]));
+    });
+    if (!passages.length) answerText.innerHTML = `<p>${escapeHtml(label('no-answer'))}</p>`;
+    showSources(pages.map(({ document: row }) => toItem({
+      url: new URL(row.path, window.location.origin).href,
+      title: row.title,
+      description: row.description,
+      image: /default-meta-image/.test(row.image || '') ? '' : row.image,
+    })));
+    showAnswer(passages.length, false);
+
+    const options = passages.length ? await withTimeout(model, MODEL_CHECK_MS) : null;
+    if (!options || run !== answerRun) return;
+    const writer = new AbortController();
+    controller = writer;
+    writing.hidden = false;
+    try {
+      const written = await withTimeout(
+        writeAnswer(options, text, passages, writer.signal),
+        MODEL_ANSWER_MS,
+        '',
+      );
+      if (run !== answerRun || !written) return;
+      answerText.innerHTML = renderAnswer(written);
+      showAnswer(written, true);
+    } catch {
+      // the passages stay
+    } finally {
+      // a model that took too long stops working on it
+      writer.abort();
+      if (run === answerRun) writing.hidden = true;
+    }
+  }
+
+  function runAnswer(text) {
+    answerRun += 1;
+    controller?.abort();
+    answer.hidden = true;
+    writing.hidden = true;
+    answerError.hidden = true;
+    answerStatus.hidden = false;
+    if (cfg.baseUrl) remoteAnswer(text, answerRun, Date.now());
+    else localAnswer(text, answerRun, Date.now());
   }
 
   function reset() {
     answerRun += 1;
+    controller?.abort();
     query = '';
     block.classList.add('is-idle');
     if (tabs) {
@@ -385,7 +588,7 @@ export default async function decorate(block, config, { keywordSearch, tabs: wit
     block.classList.remove('is-idle');
     if (tabs) tabs.hidden = false;
     if (keyword) keyword.search(query);
-    if (cfg.baseUrl) runAnswer(query);
+    runAnswer(query);
   }
 
   /* events */
