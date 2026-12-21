@@ -250,12 +250,13 @@ curl https://demo.bbird.live/cloneit/clones -H "Authorization: Bearer $IMS_TOKEN
 { "clones": [{ "site": "acme", "template": "demo", "customerSite": "https://www.acme.com",
   "created": "2026-12-08T10:00:00.000Z", "previewUrl": "https://main--acme--scdemos.aem.page/",
   "liveUrl": "https://main--acme--scdemos.aem.live/", "daUrl": "https://da.live/#/scdemos/acme",
-  "repoUrl": "https://github.com/scdemos/acme" }] }
+  "repoUrl": "https://github.com/scdemos/acme", "shared": 2 }] }
 ```
 
 The demos the signed-in person created, newest first, from the demo registry (`demo-registry/demos.json`, a row
 per demo CloneIt created; a deleted one is dated `deleted` there and isn't listed). A demo appears once its
-create is `done`. Demo admins see every demo in Demo Admin.
+create is `done`. `shared` is how many people the demo is shared with (left out when the permissions sheet can't be
+read). Demo admins see every demo in Demo Admin.
 
 ## 6. Share a demo
 

@@ -1727,3 +1727,301 @@ body.cloneit-app {
   text-transform: uppercase;
   color: var(--text-dim);
 }
+
+/* ---------- tabs: New demo | Manage clones ---------- */
+.cloneit-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.85rem;
+}
+
+.cloneit-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cloneit-tabs [role="tab"]:hover {
+  color: var(--text);
+}
+
+.cloneit-tabs [role="tab"][aria-selected="true"] {
+  background: #fff;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.cloneit-tabs [role="tab"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cloneit-tab-count {
+  min-width: 1.4rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-dim);
+  color: var(--cta-from);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.cloneit-tab-count:empty {
+  display: none;
+}
+
+/* ---------- Manage clones ---------- */
+.btn.btn-sm {
+  width: auto;
+  padding: 0.45rem 0.85rem;
+  border-radius: 9px;
+  font-size: 0.8125rem;
+}
+
+.btn-danger-outline {
+  background: #fff;
+  color: var(--danger);
+  border: 1px solid rgb(180 35 26 / 40%);
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn-danger-outline:focus-visible,
+.btn-danger:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+
+.btn-danger-outline:not(:disabled):hover {
+  background: rgb(180 35 26 / 6%);
+}
+
+.my-demos {
+  padding-top: 1.25rem;
+}
+
+.my-demos-status {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.my-demos-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-demo {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  box-shadow: var(--shadow);
+}
+
+.my-demo.is-deleting {
+  opacity: 0.7;
+}
+
+.my-demo-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.my-demo-title {
+  min-width: 0;
+}
+
+.my-demo-title h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.my-demo-meta {
+  margin: 0.15rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.my-demo-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.my-demo-share-btn.is-shared {
+  border-color: var(--accent);
+  color: var(--cta-from);
+}
+
+.my-demo-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.65rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.my-demo-links a {
+  color: var(--cta-from);
+}
+
+.my-demo-progress {
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.my-demo-progress:empty {
+  display: none;
+}
+
+.my-demo-share {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+
+.my-demo-share h4 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.my-demo-people {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-demo-person-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  font-size: 0.875rem;
+}
+
+.my-demo-role,
+.my-demo-note,
+.my-demo-hint {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.my-demo-note,
+.my-demo-hint {
+  margin: 0;
+}
+
+.my-demo-note:empty {
+  display: none;
+}
+
+.my-demo-person-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.my-demo-share-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: flex-end;
+}
+
+.my-demo-share-form p {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+}
+
+.my-demo-share-form label {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.my-demo-share-form input,
+.my-demo-share-form select,
+.my-demos-dialog input {
+  min-width: 11rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.my-demos-dialog {
+  width: min(440px, calc(100% - 2rem));
+  padding: 1.25rem 1.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.my-demos-dialog::backdrop {
+  background: rgb(21 19 37 / 40%);
+}
+
+.my-demos-dialog-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.my-demos-dialog h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.my-demos-dialog p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.my-demos-dialog label {
+  font-size: 0.875rem;
+}
+
+.my-demos-dialog-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+@media (width >= 600px) {
+  .my-demo-share-form input {
+    min-width: 13rem;
+  }
+}
+
+.my-demo-share-form .btn[hidden] {
+  display: none;
+}

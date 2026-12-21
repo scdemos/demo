@@ -1,4 +1,5 @@
 /* eslint-disable no-console */
+import myDemos from './my-demos.js';
 
 // CloneIt: create a demo. The worker does the whole clone (POST /clones, see workers/cloneit_token/clone.js):
 // its own repo scdemos/<site> (created from the template's repo, e.g. scdemos/demo, and added to AEM Code Sync) and its own DA folder
@@ -487,6 +488,45 @@ async function workerPost(path, body) {
   return data;
 }
 
+/** GET, PUT or DELETE on the worker (Manage clones); throws Error(code) on a failed answer. */
+async function workerCall(path, method = 'GET', body = undefined) {
+  const response = await fetch(`${CLONEIT_WORKER_URL}${path}`, {
+    method,
+    headers: authHeaders(body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(data.error || `${path}: ${response.status}`), { status: response.status, data });
+  return data;
+}
+
+/** Tabs: New demo and Manage clones (arrow keys move between them, as in a tab list). */
+function setupTabs(manage) {
+  const tabs = [document.getElementById('tab-new'), document.getElementById('tab-mine')];
+  const sub = document.getElementById('toolbar-sub');
+  const subs = [sub.textContent, 'Open, share or delete the demos you made.'];
+  const select = (tab) => {
+    tabs.forEach((t, i) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      if (on) sub.textContent = subs[i];
+    });
+    if (tab === tabs[1] && app.signedIn) manage.load();
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      select(next);
+    });
+  });
+}
+
 /** Site name text → slug: "Acme Investments, Inc." → "acme-investments-inc". */
 function slugFromName(name) {
   return String(name || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -880,6 +920,11 @@ function setupEventListeners() {
 
 async function init() {
   setupEventListeners();
+  const manage = myDemos({
+    call: workerCall,
+    templateTitle: (site) => app.templates.find((t) => t.site === site)?.title || site,
+  });
+  setupTabs(manage);
 
   const customerInput = document.getElementById('customer-site-input');
   const cloneBtn = document.getElementById('clone-btn');
@@ -894,6 +939,8 @@ async function init() {
   await initDaSdk();
   try {
     await ensureWorkerReady();
+    // the demos you made can be managed even when the templates can't be read
+    app.signedIn = true;
     await loadTemplates();
     app.workerReady = true;
   } catch (error) {
@@ -906,6 +953,8 @@ async function init() {
       ? UI.toastSignIn
       : 'CloneIt worker unavailable. Check ALLOWED_ORIGINS and deployment.', 'error');
   }
+  if (app.signedIn) manage.load();
+  else manage.unavailable(UI.toastSignIn);
   if (!app.sdkReady) showToast(UI.toastSdkFailed, 'error');
   applyAvailability();
   updateCloneButtonState();
