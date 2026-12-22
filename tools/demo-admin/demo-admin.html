@@ -13,9 +13,9 @@
   <body class="appear">
     <main class="admin">
       <h1>Demo admin</h1>
-      <p class="admin-status" id="status" role="status">Checking your Adobe sign-in…</p>
+      <p class="admin-status" id="status" role="status" hidden></p>
 
-      <div id="tools" hidden>
+      <div id="tools">
         <p class="admin-meta">Every backup, reset and delete is recorded in the <a href="https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations" target="_blank" rel="noopener">operations log</a>.</p>
 
         <div class="admin-tabs" role="tablist" aria-label="Demo admin">
@@ -36,7 +36,7 @@
               <label for="template">Template site</label>
               <select id="template"></select>
             </p>
-            <p class="admin-meta" id="backup-info"></p>
+            <p class="admin-meta" id="backup-info" role="status">Loading…</p>
             <p class="admin-meta">Backup folder: <code id="backup-folder"></code></p>
           </div>
 
