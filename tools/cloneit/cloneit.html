@@ -63,7 +63,11 @@
         <header class="cloneit-toolbar">
           <div class="cloneit-toolbar-titles">
             <h2 class="cloneit-toolbar-h">Workspace</h2>
-            <p class="cloneit-toolbar-sub">Name your site, run the clone, then open preview or DA.</p>
+            <p class="cloneit-toolbar-sub" id="toolbar-sub">Name your site, run the clone, then open preview or DA.</p>
+            <div class="cloneit-tabs" role="tablist" aria-label="CloneIt">
+              <button type="button" role="tab" id="tab-new" aria-controls="cloneit-main" aria-selected="true">New demo</button>
+              <button type="button" role="tab" id="tab-mine" aria-controls="my-demos" aria-selected="false" tabindex="-1">Manage clones <span class="cloneit-tab-count" id="my-demos-count"></span></button>
+            </div>
           </div>
           <button class="help-btn" type="button" aria-label="Help" id="help-btn" title="Help">
             <img
@@ -76,7 +80,7 @@
           </button>
         </header>
 
-        <main class="cloneit-canvas" id="cloneit-main" data-step="1">
+        <main class="cloneit-canvas" id="cloneit-main" data-step="1" role="tabpanel" aria-labelledby="tab-new">
           <nav class="cloneit-steps" id="cloneit-stepper" data-step="1" aria-label="Clone progress">
             <div class="cloneit-steps-rail" role="list">
               <div class="cloneit-steps-step" role="listitem" data-step-index="1">
@@ -362,6 +366,24 @@
               </div>
           </section>
         </main>
+
+        <section class="cloneit-canvas my-demos" id="my-demos" role="tabpanel" aria-labelledby="tab-mine" hidden>
+          <p class="my-demos-status" id="my-demos-status" role="status">Loading…</p>
+          <ul class="my-demos-list" id="my-demos-list"></ul>
+        </section>
+
+        <dialog class="my-demos-dialog" id="delete-dialog" aria-labelledby="delete-dialog-title">
+          <form method="dialog" class="my-demos-dialog-form">
+            <h2 id="delete-dialog-title">Delete <span id="delete-dialog-site"></span>?</h2>
+            <p>This unpublishes the demo, deletes its content, site and GitHub repo, and takes away everyone's access to it. It can't be undone.</p>
+            <label for="delete-dialog-input">Type <strong id="delete-dialog-typed"></strong> to confirm</label>
+            <input id="delete-dialog-input" type="text" autocomplete="off" spellcheck="false">
+            <div class="my-demos-dialog-actions">
+              <button class="btn btn-secondary" type="submit" value="cancel">Cancel</button>
+              <button class="btn btn-danger" type="submit" value="delete" id="delete-dialog-confirm" disabled>Delete demo</button>
+            </div>
+          </form>
+        </dialog>
       </div>
     </div>
 

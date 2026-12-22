@@ -28,7 +28,7 @@ const registry = [
  * (with its topics and description).
  */
 function stubNetwork({
-  configs = {}, content = {}, repos = {}, templates = [{ site: 'demo' }, { site: 'demo2', status: 'test' }],
+  configs = {}, content = {}, repos = {}, templates = [{ site: 'demo' }, { site: 'demo2', status: 'test' }], permissions = null,
 } = {}) {
   vi.stubGlobal('fetch', async (url) => {
     const u = String(url);
@@ -38,6 +38,7 @@ function stubNetwork({
     if (u.endsWith('/source/scdemos/demo-registry/templates.json')) return Response.json({ data: templates });
     if (u === 'https://admin.da.live/list/scdemos') return new Response('[]', { headers: { 'x-da-actions': '/=read' } });
     if (u.endsWith('/source/scdemos/demo-registry/demos.json')) return Response.json({ data: registry });
+    if (u === 'https://admin.da.live/config/scdemos/' && permissions) return Response.json({ permissions: { data: permissions } });
     let m = /^https:\/\/admin\.hlx\.page\/config\/scdemos\/sites\/([^/]+)\.json$/.exec(u);
     if (m) return configs[m[1]] ? Response.json(configs[m[1]]) : new Response('', { status: 404 });
     m = /^https:\/\/admin\.da\.live\/list\/scdemos\/([^/]+)$/.exec(u);
@@ -76,6 +77,18 @@ describe('GET /clones', () => {
       daUrl: 'https://da.live/#/scdemos/mine-new',
       repoUrl: 'https://github.com/scdemos/mine-new',
     });
+  });
+  it('says how many people each is shared with, the caller left out', async () => {
+    stubNetwork({
+      permissions: [
+        { path: '/mine-new/CONFIG', groups: 'sc@adobe.com, ann@adobe.com', actions: 'write' },
+        { path: '/mine-new/**', groups: 'sc@adobe.com, ann@adobe.com', actions: 'write' },
+        { path: '/mine-new/**', groups: 'bob@adobe.com', actions: 'read' },
+        { path: '/mine-old/**', groups: 'sc@adobe.com', actions: 'write' },
+      ],
+    });
+    const { clones } = await (await get(env(), '/clones')).json();
+    expect(clones.map((c) => `${c.site}:${c.shared}`)).toEqual(['mine-new:2', 'mine-old:0']);
   });
 });
 

@@ -658,6 +658,12 @@ async function myClones(env, user, cors) {
       repoUrl: `https://github.com/${org}/${site}`,
     }))
     .sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  // how many people each is shared with, from one read of the permissions sheet; left out when DA can't say
+  if (clones.length) {
+    const res = await techFetch(env)('da', `/config/${org}/`).catch(() => null);
+    const config = res?.ok ? await res.json().catch(() => null) : null;
+    if (config?.permissions) clones.forEach((c) => { c.shared = listShares(config, c.site, user.email).length; });
+  }
   return jsonResponse(cors, { clones });
 }
 
