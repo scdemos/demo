@@ -72,7 +72,6 @@ const MESSAGES = {
   content_not_deleted: 'The demo\'s content is taking long to delete. Try the delete again.',
   repo_changed: 'The demo\'s GitHub repo was replaced while it was being deleted, so the delete stopped. Check the demo before deleting it again.',
   invalid_email: 'Enter one email address.',
-  email_domain_not_allowed: 'Demos can only be shared with Adobe people and partners CloneIt lets in.',
   cannot_share_with_requester: 'That\'s the person who made the demo: they have it already.',
   github_user_only_for_editors: 'Only editors get GitHub access: pick Editor, or leave GitHub username empty.',
   invalid_github_user: 'That isn\'t a valid GitHub username.',
@@ -1204,7 +1203,7 @@ function toggleShare(c, tr, button) {
     return p;
   };
   const email = Object.assign(document.createElement('input'), {
-    type: 'email', required: true, autocomplete: 'off', placeholder: 'name@adobe.com',
+    type: 'email', required: true, autocomplete: 'off', placeholder: 'name@company.com',
   });
   const role = document.createElement('select');
   role.append(new Option('Editor', 'editor'), new Option('Viewer', 'viewer'));
@@ -1215,8 +1214,19 @@ function toggleShare(c, tr, button) {
   });
   const syncGithub = () => { gh.disabled = role.value !== 'editor'; if (gh.disabled) gh.value = ''; };
   role.addEventListener('change', syncGithub);
+  // an address outside Adobe takes a second click, in case it's a typo
+  let confirmed = '';
+  let askedAt = 0;
+  const unconfirm = () => {
+    if (!confirmed) return;
+    confirmed = '';
+    submit.textContent = 'Share';
+    note.textContent = '';
+  };
+  email.addEventListener('input', unconfirm);
   // editing a share: the same form, its email fixed; saving it again sets their role (and GitHub user)
   const endEdit = () => {
+    confirmed = '';
     form.reset();
     email.readOnly = false;
     submit.textContent = 'Share';
@@ -1224,6 +1234,7 @@ function toggleShare(c, tr, button) {
     syncGithub();
   };
   startEdit = (sh) => {
+    unconfirm();
     email.value = sh.email;
     email.readOnly = true;
     role.value = sh.role;
@@ -1237,6 +1248,16 @@ function toggleShare(c, tr, button) {
   form.append(field('Email', email), field('Role', role), field('GitHub username', gh), submit, cancel);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    // the second click of a double-click doesn't count: the warning has to be seen
+    if (confirmed && Date.now() - askedAt < 800) return;
+    const who = email.value.trim().toLowerCase();
+    if (!email.readOnly && !who.endsWith('@adobe.com') && confirmed !== who) {
+      confirmed = who;
+      askedAt = Date.now();
+      submit.textContent = 'Share anyway';
+      note.textContent = `${who} is outside Adobe. Check the address, then click Share anyway.`;
+      return;
+    }
     submit.disabled = true;
     note.textContent = `${email.readOnly ? 'Saving' : 'Sharing with'} ${email.value.trim()}…`;
     try {

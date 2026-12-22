@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { Buffer } from 'node:buffer';
 import {
-  audienceOf, isInternal, isPartner, mayShareWith, publicMode,
+  audienceOf, isInternal, isPartner, publicMode,
 } from '../audience.js';
 import { resetTemplatesCache, visibleTemplates } from '../templates.js';
 import { parsePartners, resetPartnersCache } from '../partners.js';
@@ -47,13 +47,6 @@ describe('audience rules', () => {
     const env = { PUBLIC_ACCESS: 'on' };
     expect(audienceOf('jane@gmail.com', VERIFIED, env)).toBe('external');
     expect(() => audienceOf('jane@gmail.com', {}, env)).toThrow(expect.objectContaining({ message: 'email_not_verified', status: 403 }));
-  });
-  it('shares go to people who could sign in', () => {
-    expect(mayShareWith('ann@adobe.com', {})).toBe(true);
-    expect(mayShareWith('jane@gmail.com', {})).toBe(false);
-    expect(mayShareWith('jane@gmail.com', { PUBLIC_ACCESS: 'partners' }, ['jane@gmail.com'])).toBe(true);
-    expect(mayShareWith('bob@gmail.com', { PUBLIC_ACCESS: 'partners' }, ['jane@gmail.com'])).toBe(false);
-    expect(mayShareWith('bob@gmail.com', { PUBLIC_ACCESS: 'on' })).toBe(true);
   });
   it('external callers see the live templates, never the ones in test', () => {
     const t = [

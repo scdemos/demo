@@ -49,6 +49,3 @@ export function audienceOf(email, profile, env, partners = []) {
   if (!verified(profile)) throw fail('email_not_verified');
   return 'external';
 }
-
-/** Whether a demo may be shared with this email: someone who could sign in and use it under PUBLIC_ACCESS. */
-export const mayShareWith = (email, env, partners = []) => isInternal(email, env) || externalAllowed(email, env, partners);

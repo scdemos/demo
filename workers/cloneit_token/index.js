@@ -33,7 +33,7 @@ import { openDemos, readRegistry } from './registry.js';
 import {
   applyShare, assertNoJobRunning, listShares, shareRequest,
 } from './share.js';
-import { audienceOf, mayShareWith, needsPartners } from './audience.js';
+import { audienceOf, needsPartners } from './audience.js';
 import { loadPartners } from './partners.js';
 
 const IMS_TOKEN_URL = 'https://ims-na1.adobelogin.com/ims/token/v3';
@@ -794,11 +794,9 @@ async function share(site, email, request, env, user, cors) {
   }
   const parsed = request.method === 'PUT' ? await request.json().catch(() => null) : null;
   const body = parsed && typeof parsed === 'object' ? parsed : {};
-  const target = String(request.method === 'PUT' ? body.email || '' : email).trim().toLowerCase();
-  const partners = request.method === 'PUT' && needsPartners(target, env) ? await loadPartners(env, techFetch(env)) : [];
   const wanted = shareRequest(request.method === 'PUT'
     ? { email: body.email, role: body.role ?? '', githubUser: body.githubUser }
-    : { email }, { requester, mayShareWith: (e) => mayShareWith(e, env, partners) });
+    : { email }, { requester });
   await assertNoJobRunning(env, site);
   const args = { site, requester, ...wanted };
   const result = env.ORG_CONFIG
