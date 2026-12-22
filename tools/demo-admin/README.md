@@ -9,9 +9,13 @@ https://da.live/app/scdemos/demo/tools/demo-admin/demo-admin
 ## Who can use it
 
 Demo admins only: people with `write` on `/` in the scdemos DA permissions sheet
-(`da.live/config#/scdemos/`, tab `permissions`). Demo Admin asks DA what you may do with the org
-(`GET /list/scdemos`, the `x-da-actions` header). Anyone else sees "demo admins only". The worker checks
-the same thing again for test templates and for deleting someone else's demo.
+(`da.live/config#/scdemos/`, tab `permissions`). Anyone else sees "demo admins only". The check is DA's answer
+to what you may do with the org (`GET /list/scdemos`, the `x-da-actions` header): the worker makes it to list the
+demo clones, for test templates and for sharing or deleting someone else's demo, and Demo Admin makes it when
+you open **Backup and reset**, which works with your own token.
+
+The tabs show right away. The dashboard and the demo clones load side by side, and **Backup and reset** loads
+when you open it.
 
 ## Tabs
 

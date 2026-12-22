@@ -35,19 +35,36 @@ export function isProtected(site, env, templates) {
   return site === 'demo-registry' || templates.some((t) => t.site === site) || list(env.PROTECTED_SITES).includes(site) || outsidePrefix(site, env);
 }
 
-/** Throws unless DA says the caller can write the whole org (x-da-actions: /=read,write on the org listing). */
 /** True when DA says the caller can write the whole org. */
 export async function isDemoAdmin(userToken, env, fetchImpl = fetch) {
   return assertDemoAdmin(userToken, env, fetchImpl).then(() => true, () => false);
 }
 
+/**
+ * Throws unless DA says the caller can write the whole org (x-da-actions: /=read,write on the org listing):
+ * demo_admins_only when it says they can't, da_read_failed_<status> when it can't answer.
+ */
 export async function assertDemoAdmin(userToken, env, fetchImpl = fetch) {
   const res = await fetchImpl(`${DA_ORIGIN}/list/${orgOf(env)}`, { headers: { Authorization: `Bearer ${userToken}` } });
+  if (res.status === 429 || res.status >= 500) throw fail(`da_read_failed_${res.status}`, 502);
   const [path, actions = ''] = String(res.headers.get('x-da-actions') || '').split('=');
   if (!res.ok || path !== '/' || !actions.split(',').includes('write')) throw fail('demo_admins_only', 403);
 }
 
 const requesterOf = (description) => /\(requested by ([^()\s]+)\)$/.exec(String(description || '').trim())?.[1] || '';
+
+/** Every scdemos repo tagged customer-demo, from GitHub's search. */
+async function searchDemoRepos(org, gh) {
+  const repos = [];
+  for (let page = 1; page <= 10; page += 1) {
+    const res = await gh(`/search/repositories?q=${encodeURIComponent(`org:${org} topic:${DEMO_TOPIC}`)}&per_page=100&page=${page}`);
+    if (!res.ok) throw fail(`github_search_failed_${res.status}`, 502);
+    const items = res.json?.items || [];
+    repos.push(...items);
+    if (items.length < 100) break;
+  }
+  return repos;
+}
 
 /**
  * CloneIt demos: scdemos repos tagged customer-demo, newest first, protected sites left out; `shared`: how many
@@ -55,31 +72,31 @@ const requesterOf = (description) => /\(requested by ([^()\s]+)\)$/.exec(String(
  */
 export async function listClones(env, gh, adminFetch) {
   const org = orgOf(env);
-  const templates = await loadTemplates(env, adminFetch);
+  // read side by side: none needs another. The permissions sheet is only for the share counts, so it may fail
+  const [templates, repos, registry, config] = await Promise.all([
+    loadTemplates(env, adminFetch),
+    searchDemoRepos(org, gh),
+    readRegistry(platformFor({ org, adminFetch })),
+    adminFetch('da', `/config/${org}/`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
   const clones = [];
-  for (let page = 1; page <= 10; page += 1) {
-    const res = await gh(`/search/repositories?q=${encodeURIComponent(`org:${org} topic:${DEMO_TOPIC}`)}&per_page=100&page=${page}`);
-    if (!res.ok) throw fail(`github_search_failed_${res.status}`, 502);
-    const items = res.json?.items || [];
-    items.forEach((r) => {
-      const site = String(r.name || '').toLowerCase();
-      if (!SITE_RE.test(site) || isProtected(site, env, templates)) return;
-      clones.push({
-        site,
-        requester: requesterOf(r.description),
-        created: r.created_at,
-        updated: r.pushed_at,
-        repoUrl: r.html_url,
-        liveUrl: `https://main--${site}--${org}.aem.live/`,
-      });
+  repos.forEach((r) => {
+    const site = String(r.name || '').toLowerCase();
+    if (!SITE_RE.test(site) || isProtected(site, env, templates)) return;
+    clones.push({
+      site,
+      requester: requesterOf(r.description),
+      created: r.created_at,
+      updated: r.pushed_at,
+      repoUrl: r.html_url,
+      liveUrl: `https://main--${site}--${org}.aem.live/`,
     });
-    if (items.length < 100) break;
-  }
+  });
   // demos the registry still has that the search didn't find: their repo is gone (deleted by hand, or a delete
   // that stopped after it), so they're listed for what's left of them to be deleted too. Search can lag or
   // stop short, so each one's repo is looked up before it's called gone.
   const listed = new Set(clones.map((c) => c.site));
-  const unlisted = [...openDemos(await readRegistry(platformFor({ org, adminFetch })))]
+  const unlisted = [...openDemos(registry)]
     .filter(([site]) => !listed.has(site) && SITE_RE.test(site) && !isProtected(site, env, templates));
   const looked = await Promise.all(unlisted.map(async ([site, row]) => {
     const res = await gh(`/repos/${org}/${site}`);
@@ -102,7 +119,6 @@ export async function listClones(env, gh, adminFetch) {
   }));
   clones.push(...looked.filter(Boolean));
   // how many people each demo is shared with, from one read of the permissions sheet; left out when DA can't say
-  const config = await adminFetch('da', `/config/${org}/`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (config?.permissions) {
     clones.forEach((c) => { c.shared = c.requester ? listShares(config, c.site, c.requester).length : 0; });
   }

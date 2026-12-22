@@ -105,6 +105,10 @@ const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 let token = '';
 let email = '';
 let busy = false;
+// the Backup and reset tab loads when it's first opened; its controls stay locked until then
+let backupLoaded = false;
+// how many demos are live, once the clones are listed
+let live = '…';
 
 /* ---------- small UI helpers ---------- */
 
@@ -113,6 +117,12 @@ function setStatus(text, error = false) {
   el.hidden = !text;
   el.textContent = text || '';
   el.classList.toggle('error', error);
+}
+
+/** Not signed in, or not a demo admin: nothing here is for them. */
+function deny(error) {
+  $('tools').hidden = true;
+  setStatus(say(error.message), true);
 }
 
 /** A progress list: step(text) adds a line and returns a function that updates it. */
@@ -166,7 +176,9 @@ const CONTROLS = '#tools button:not([role="tab"]), #tools select';
 
 function lock(on) {
   busy = on;
-  document.querySelectorAll(CONTROLS).forEach((b) => { b.disabled = on; });
+  document.querySelectorAll(CONTROLS).forEach((b) => {
+    b.disabled = on || (!backupLoaded && !!b.closest('#panel-templates'));
+  });
 }
 
 /** Points backup and reset at a template site; a Helix 6 site (the Admin API's ping says so) uses the Helix 6 API. */
@@ -1293,8 +1305,9 @@ async function loadClones() {
   const status = $('clones-status');
   const table = $('clones');
   try {
-    const { clones } = await worker('admin/clones');
-    loadDashboard(clones);
+    // the operations log needs to know who deletes, so the account comes first
+    const [{ clones }] = await Promise.all([worker('admin/clones'), account]);
+    showLive(clones.length);
     const rows = clones.map((c) => {
       const tr = document.createElement('tr');
       const del = document.createElement('button');
@@ -1315,6 +1328,7 @@ async function loadClones() {
         if (!yes) return;
         await run('clone-log', (step, notes) => deleteClone(c.site, step, notes), { action: 'delete demo', target: c.site });
         loadClones();
+        loadDashboard();
       });
       const shareButton = Object.assign(document.createElement('button'), {
         type: 'button', className: 'secondary small admin-share-button',
@@ -1342,18 +1356,26 @@ async function loadClones() {
     $('clones-count').textContent = rows.length || '';
     filterClones();
   } catch (e) {
+    if (e.message === 'demo_admins_only') deny(e);
     status.textContent = `Couldn't load the demos: ${say(e.message)}`;
-    $('dashboard-status').textContent = `Couldn't load the dashboard: ${say(e.message)}`;
-    $('dashboard-status').hidden = false;
+    showLive('—');
   }
 }
 
-/** The dashboard, from the demo registry and the partners sheet next to it; `live`: the live demos (Demo clones). */
-async function loadDashboard(live) {
+/** The dashboard's live demos: known once the clones are listed, before or after the rest of it. */
+function showLive(value) {
+  live = value;
+  if ($('dash-live')) $('dash-live').textContent = value;
+}
+
+/** The dashboard, from the demo registry and the partners sheet next to it. */
+async function loadDashboard() {
   const status = $('dashboard-status');
   const sheet = async (name) => {
     const res = await da(`/source/${ORG}/demo-registry/${name}.json`);
     if (res.status === 404) return [];
+    // only demo admins can read demo-registry
+    if (res.status === 403) throw new Error('demo_admins_only');
     if (!res.ok) throw new Error(`da_read_failed_${res.status}`);
     const json = await res.json();
     // a single sheet, or several (the first one, as the worker reads them)
@@ -1361,9 +1383,10 @@ async function loadDashboard(live) {
   };
   try {
     const [registry, partners] = await Promise.all([sheet('demos'), sheet('partners')]);
-    renderDashboard($('dashboard'), summarize({ registry, partners, live: live.length }));
+    renderDashboard($('dashboard'), summarize({ registry, partners, live }));
     status.hidden = true;
   } catch (e) {
+    if (e.message === 'demo_admins_only') deny(e);
     status.textContent = `Couldn't load the dashboard: ${say(e.message)}`;
     status.hidden = false;
   }
@@ -1397,6 +1420,7 @@ function setupTabs() {
       t.tabIndex = on ? 0 : -1;
       $(t.getAttribute('aria-controls')).hidden = !on;
     });
+    if (tab.id === 'tab-templates') loadBackup();
   };
   tabs.forEach((tab, i) => {
     tab.addEventListener('click', () => select(tab));
@@ -1417,25 +1441,47 @@ setupTabs();
 
 async function isDemoAdmin() {
   const res = await da(`/list/${ORG}`);
+  // DA couldn't answer: that's not a no
+  if (res.status === 429 || res.status >= 500) throw new Error(`da_read_failed_${res.status}`);
   const [path, actions = ''] = String(res.headers.get('x-da-actions') || '').split('=');
   return res.ok && path === '/' && actions.split(',').includes('write');
 }
 
-async function init() {
+/** The signed-in admin's token, from da.live. */
+async function signIn() {
+  const { default: DA_SDK } = await import(DA_SDK_URL);
+  const sdk = await Promise.race([DA_SDK, new Promise((_, no) => { setTimeout(() => no(new Error('sign_in_required')), 8000); })]);
+  token = sdk.token || '';
+  if (!token) throw new Error('sign_in_required');
+}
+
+// everything that needs the token waits for signedIn, then loads side by side. DA and the worker decide on
+// every call what the caller may do; one that isn't a demo admin's is refused, and deny() closes the page
+const signedIn = signIn();
+const account = signedIn.then(() => worker('whoami')).then((me) => { email = me.email; });
+let backupLoading = false;
+
+/** Backup and reset: the templates and the last backup, loaded when the tab is opened (again after an error). */
+async function loadBackup() {
+  if (backupLoaded || backupLoading) return;
+  backupLoading = true;
+  $('backup-info').textContent = 'Loading…';
   try {
-    const { default: DA_SDK } = await import(DA_SDK_URL);
-    const sdk = await Promise.race([DA_SDK, new Promise((_, no) => { setTimeout(() => no(new Error('sign_in_required')), 8000); })]);
-    token = sdk.token || '';
-    if (!token) throw new Error('sign_in_required');
-    if (!await isDemoAdmin()) throw new Error('demo_admins_only');
-    ({ email } = await worker('whoami'));
+    await signedIn;
+    // a backup or reset runs with the admin's own token, not through the worker: check here that they are one
+    const [admin] = await Promise.all([isDemoAdmin(), account]);
+    if (!admin) throw new Error('demo_admins_only');
+    // only now: it sets the site backup and reset work on, and a load that failed must not change that later
     await loadTemplates();
     showBackupInfo(await readBackupInfo());
-    setStatus('');
-    $('tools').hidden = false;
-    loadClones();
+    backupLoaded = true;
+    // not while a delete runs: it unlocks them when it's done
+    document.querySelectorAll('#panel-templates button, #panel-templates select').forEach((b) => { b.disabled = busy; });
   } catch (e) {
-    setStatus(say(e.message), true);
+    if (e.message === 'demo_admins_only') deny(e);
+    $('backup-info').textContent = say(e.message);
+  } finally {
+    backupLoading = false;
   }
 }
 
@@ -1515,4 +1561,9 @@ $('republish').addEventListener('click', pinned(async () => {
   if (yes) run('reset-log', republishAll, { action: 'republish all', target: SITE });
 }));
 
-init();
+lock(false);
+account.catch(deny);
+signedIn.then(() => {
+  loadDashboard();
+  loadClones();
+}, () => {});

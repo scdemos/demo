@@ -923,6 +923,7 @@ async function init() {
   const manage = myDemos({
     call: workerCall,
     templateTitle: (site) => app.templates.find((t) => t.site === site)?.title || site,
+    templatesReady: () => app.templatesReady,
   });
   setupTabs(manage);
 
@@ -937,11 +938,16 @@ async function init() {
 
   // the DA SDK provides the signed-in user's IMS token, which the worker needs on every call
   await initDaSdk();
+  // your account, the templates and your demos load side by side
+  const account = ensureWorkerReady();
+  const templates = loadTemplates();
+  // the demos you made can be managed even when the templates can't be read; that error is shown below
+  app.templatesReady = templates.catch(() => {});
+  if (app.sdkReady) manage.load();
   try {
-    await ensureWorkerReady();
-    // the demos you made can be managed even when the templates can't be read
+    await account;
     app.signedIn = true;
-    await loadTemplates();
+    await templates;
     app.workerReady = true;
   } catch (error) {
     console.error('Init failed:', error);
@@ -953,8 +959,7 @@ async function init() {
       ? UI.toastSignIn
       : 'CloneIt worker unavailable. Check ALLOWED_ORIGINS and deployment.', 'error');
   }
-  if (app.signedIn) manage.load();
-  else manage.unavailable(UI.toastSignIn);
+  if (!app.signedIn) manage.unavailable(UI.toastSignIn);
   if (!app.sdkReady) showToast(UI.toastSdkFailed, 'error');
   applyAvailability();
   updateCloneButtonState();

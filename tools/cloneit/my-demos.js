@@ -35,9 +35,9 @@ const plainHost = (url) => String(url || '').replace(/^https?:\/\//, '').replace
 
 /**
  * Sets up the Manage clones tab. `call(path, method, body)` calls the worker with the caller's token and throws
- * Error(code) on a failed answer; `templateTitle(site)` names a template.
+ * Error(code) on a failed answer; `templateTitle(site)` names a template, once `templatesReady()` resolves.
  */
-export default function myDemos({ call, templateTitle }) {
+export default function myDemos({ call, templateTitle, templatesReady }) {
   const list = document.getElementById('my-demos-list');
   const status = document.getElementById('my-demos-status');
   const count = document.getElementById('my-demos-count');
@@ -309,6 +309,11 @@ export default function myDemos({ call, templateTitle }) {
   return {
     /** Says why the demos can't be listed (not signed in, not allowed). */
     unavailable(text) {
+      // a list still on its way is dropped, one already drawn is taken away
+      version += 1;
+      demos = [];
+      list.replaceChildren();
+      showCount();
       status.hidden = false;
       status.textContent = text;
     },
@@ -320,12 +325,13 @@ export default function myDemos({ call, templateTitle }) {
       status.hidden = false;
       status.textContent = 'Loading…';
       try {
-        const { clones } = await call('clones', 'GET');
+        const [{ clones }] = await Promise.all([call('clones', 'GET'), templatesReady()]);
         if (deleting || asked !== version) return;
         demos = clones;
         list.replaceChildren(...demos.map(row));
         showCount();
       } catch (e) {
+        if (asked !== version) return;
         status.textContent = `Couldn't load your demos: ${say(e.message)}`;
       }
     },
