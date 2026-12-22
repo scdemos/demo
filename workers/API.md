@@ -70,7 +70,7 @@ For people outside Adobe (`"audience": "external"` in
   `POST /cloneit/browse`, which gives them read on every live template (`{ "audience", "templates", "joined" }`;
   `joined` has the paths and `<template>: view` for a Helix 6 template's `view` role; nothing for Adobe people)
   before they clone.
-- Demos can be shared with them (`PUT …/share`) once they're let in.
+- This is about using CloneIt. A demo can be shared (`PUT …/share`) with anyone, let in or not.
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
 `token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`
@@ -283,8 +283,9 @@ curl -X PUT https://demo.bbird.live/cloneit/clones/acme/share -H "Authorization:
   their GitHub access (and an invite they haven't accepted), and `github` says `removed` for that user. Access they
   have through the scdemos org or a team (members of the demo's GitHub team have push on every demo repo) isn't
   the share's: `github` then says `team_access_kept`.
-- Only one person's email (no wildcards), not the requester's own: `adobe.com`, or someone `PUBLIC_ACCESS`
-  lets in. Taking a share away always works. There's no limit on how many people
+- One person's email at a time (no wildcards or whole domains), not the requester's own. It can be anyone's, in or
+  outside Adobe, whatever `PUBLIC_ACCESS` says: they get this demo only, and can't use CloneIt or share it on
+  because of it. They need an Adobe account with that email to open it in DA. There's no limit on how many people
   a demo is shared with. A GitHub account can be given to one person per demo.
 - Taking GitHub access away comes first: if GitHub doesn't confirm it, the call answers `502
   github_access_not_removed_<status>` and changes nothing, and the same call again finishes it.
@@ -316,6 +317,6 @@ The shares are rows in the org's DA permissions sheet, kept together: editors ar
 with the site and the repo.
 
 Errors: `400` `invalid_email`, `invalid_role`, `github_user_only_for_editors`, `invalid_github_user`,
-`cannot_share_with_requester`; `403` `not_demo_requester`, `email_domain_not_allowed`, `site_is_protected`,
+`cannot_share_with_requester`; `403` `not_demo_requester`, `site_is_protected`,
 `not_a_cloneit_demo`; `409` `repo_gone`, `site_config_gone`, `github_user_shared_with_someone_else`,
 `content_source_not_the_demo_folder`, `code_not_the_demo_repo`; `502` `github_access_not_removed_<status>`.
