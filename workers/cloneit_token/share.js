@@ -12,6 +12,9 @@ import { platformOf } from './platform.js';
 const ROLES = ['editor', 'viewer'];
 // one person's address: no wildcards (*@adobe.com would be everyone), no lists, no org/group form (a slash)
 const EMAIL_RE = /^[^@\s,*/]+@[^@\s,*/]+\.[^@\s,*/]+$/;
+// who can be added: plain addresses only, since the rows' comments (githubOf) use ; : ( as separators. Removing
+// goes by EMAIL_RE, so any older address in the sheet can still be taken out
+const NEW_EMAIL_RE = /^[a-z\d._%+'&-]+@[a-z\d-]+(\.[a-z\d-]+)+$/;
 const GH_USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 const SITE_ROLES = ['author', 'publish'];
 const VIEW_ROLE = 'view';
@@ -52,14 +55,12 @@ export async function assertNoJobRunning(env, site) {
 }
 
 /**
- * Checks a share request; returns it cleaned up: { email, role, githubUser }. `mayShareWith(email)`: whether
- * that person could sign in and use the demo (audience.js).
+ * Checks a share request; returns it cleaned up: { email, role, githubUser }. Any one person's email will
+ * do, in or outside Adobe: a share gives them this demo only, it doesn't let them use CloneIt (audience.js).
  */
-export function shareRequest({ email, role, githubUser }, { requester, mayShareWith }) {
+export function shareRequest({ email, role, githubUser }, { requester }) {
   const who = String(email || '').trim().toLowerCase();
-  if (!EMAIL_RE.test(who)) throw fail('invalid_email');
-  // removing a share is always allowed (PUBLIC_ACCESS may have been turned off since it was made)
-  if (role !== undefined && !mayShareWith(who)) throw fail('email_domain_not_allowed', 403);
+  if (!(role === undefined ? EMAIL_RE : NEW_EMAIL_RE).test(who)) throw fail('invalid_email');
   if (same(who, requester)) throw fail('cannot_share_with_requester');
   if (role === undefined) return { email: who, role: null, githubUser: '' };
   if (!ROLES.includes(role)) throw fail('invalid_role');

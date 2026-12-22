@@ -14,7 +14,7 @@ registry (`da.live/#/scdemos/demo-registry`, sheet `demos.json`).
 
 The **Manage clones** tab lists the demos you made (`GET /clones`), newest first, with their template, customer
 site, date and links to preview, live, DA and GitHub. **Share** (or **Shared (X)**) lists who has the demo, and
-lets you add someone as Editor or Viewer, change their role or remove them (`/clones/<site>/share`). **Delete**
+lets you add anyone as Editor or Viewer (it asks again for an address outside Adobe), change their role or remove them (`/clones/<site>/share`). **Delete**
 asks you to type the demo's name, then deletes it and shows each step (`DELETE /clones/<site>`). See
 [`workers/API.md`](../../workers/API.md).
 

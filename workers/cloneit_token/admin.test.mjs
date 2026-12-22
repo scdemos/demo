@@ -20,6 +20,7 @@ await assertDemoAdmin('t', env, daList('/=read,write')).then(() => ok('org write
 await rejects('org reader is not admin', () => assertDemoAdmin('t', env, daList('/=read')), 'demo_admins_only');
 await rejects('site writer is not admin', () => assertDemoAdmin('t', env, daList('/demo=read,write')), 'demo_admins_only');
 await rejects('failed listing is not admin', () => assertDemoAdmin('t', env, daList('/=read,write', 401)), 'demo_admins_only');
+await rejects('DA down: refused, but not called a non-admin', () => assertDemoAdmin('t', env, daList('/=read,write', 503)), 'da_read_failed_503');
 
 ok('template is protected', isProtected('demo', env, templates));
 ok('listed site is protected', isProtected('keepme', env, templates));

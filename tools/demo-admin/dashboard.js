@@ -36,7 +36,7 @@ export function customerUrl(value) {
 
 /**
  * Everything the dashboard shows. `registry`: the demos.json rows (date, site, template, customer, requester,
- * repo, deleted); `live`: how many demos are live; `partners`: the partners sheet rows.
+ * repo, deleted); `live`: how many demos are live, or a placeholder until that's known; `partners`: the partners sheet rows.
  */
 export function summarize({
   registry = [], live = 0, partners = [], now = Date.now(),
@@ -99,9 +99,9 @@ const svgEl = (tag, attrs = {}, text = '') => {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const sum = (counts) => [...counts.values()].reduce((a, b) => a + b, 0);
 
-function stat(value, label, note = '') {
+function stat(value, label, note = '', id = '') {
   const box = el('div', { class: 'dash-stat' });
-  box.append(el('p', { class: 'dash-stat-value' }, String(value)), el('p', { class: 'dash-stat-label' }, label));
+  box.append(el('p', { class: 'dash-stat-value', ...(id && { id }) }, String(value)), el('p', { class: 'dash-stat-label' }, label));
   if (note) box.append(el('p', { class: 'dash-stat-note' }, note));
   return box;
 }
@@ -181,7 +181,7 @@ export function renderDashboard(root, s) {
   const stats = el('div', { class: 'dash-stats' });
   stats.append(
     stat(s.totals.created, 'demos made'),
-    stat(s.totals.live, 'live demos'),
+    stat(s.totals.live, 'live demos', '', 'dash-live'),
     stat(s.totals.people, 'people cloning', `${s.totals.adobePeople} Adobe · ${s.totals.external} external`),
     stat(s.totals.external, 'external people cloning', `${plural(s.totals.partnerEntries, 'entry', 'entries')} on the partners list`),
   );

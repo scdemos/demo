@@ -16,7 +16,7 @@ const ownRows = [
 const orgConfig = (rows) => ({ ':type': 'multi-sheet', permissions: { total: rows.length, data: rows } });
 
 describe('shareRequest', () => {
-  const ctx = { requester: REQ, mayShareWith: (e) => e.endsWith('@adobe.com') };
+  const ctx = { requester: REQ };
   it('cleans up a valid request', () => {
     expect(shareRequest({ email: ' Ann@Adobe.com ', role: 'editor', githubUser: 'ann-gh' }, ctx))
       .toEqual({ email: 'ann@adobe.com', role: 'editor', githubUser: 'ann-gh' });
@@ -29,7 +29,12 @@ describe('shareRequest', () => {
     [{ email: 'a*@adobe.com', role: 'viewer' }, 'invalid_email'],
     [{ email: 'ann/foo@adobe.com', role: 'viewer' }, 'invalid_email'],
     [{ email: 'ORG123/ann@adobe.com', role: 'editor' }, 'invalid_email'],
-    [{ email: 'ann@gmail.com', role: 'editor' }, 'email_domain_not_allowed'],
+    [{ email: '@gmail.com', role: 'viewer' }, 'invalid_email'],
+    // separators in the rows' comments: the editor's GitHub user couldn't be read back
+    [{ email: 'a;b@gmail.com', role: 'editor' }, 'invalid_email'],
+    [{ email: 'a:b@gmail.com', role: 'editor' }, 'invalid_email'],
+    [{ email: 'ann@g(mail.com', role: 'editor' }, 'invalid_email'],
+    [{ email: '=ann@gmail.com', role: 'viewer' }, 'invalid_email'],
     [{ email: 'SC@adobe.com', role: 'editor' }, 'cannot_share_with_requester'],
     [{ email: 'ann@adobe.com', role: 'owner' }, 'invalid_role'],
     [{ email: 'ann@adobe.com', role: '' }, 'invalid_role'],
@@ -38,6 +43,10 @@ describe('shareRequest', () => {
   ])('refuses %j', (body, error) => {
     expect(() => shareRequest(body, ctx)).toThrow(error);
   });
+});
+
+it('still removes an older share whose address could not be added today', () => {
+  expect(shareRequest({ email: 'a;b@gmail.com' }, { requester: REQ }).email).toBe('a;b@gmail.com');
 });
 
 describe('setShareRows and listShares', () => {
@@ -205,7 +214,7 @@ function stubNetwork({
     const u = String(url);
     const method = init.method || 'GET';
     if (u.includes('/ims/validate_token')) return Response.json({ valid: true });
-    if (u.includes('/ims/profile')) return Response.json({ email: caller });
+    if (u.includes('/ims/profile')) return Response.json({ email: caller, emailVerified: true });
     if (u.includes('/ims/token')) return Response.json({ access_token: 'tech', expires_in: 3600 });
     // the caller's own DA listing of the org: write on / makes them a demo admin
     if (u === 'https://admin.da.live/list/scdemos') {
@@ -378,11 +387,22 @@ describe('PUT /clones/<site>/share', () => {
     expect((await res.json()).error).toBe('invalid_email');
     expect(state.writes).toEqual([]);
   });
-  it('refuses emails outside the allowed domains', async () => {
+  it.each(['off', 'partners', 'on'])('shares with someone outside Adobe whatever PUBLIC_ACCESS is (%s)', async (mode) => {
     const { state, env } = stubNetwork();
-    const res = await call(env, 'PUT', '/clones/acme/share', { email: 'ann@gmail.com', role: 'viewer' });
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe('email_domain_not_allowed');
+    const res = await call({ ...env, PUBLIC_ACCESS: mode }, 'PUT', '/clones/acme/share', {
+      email: 'ann@gmail.com', role: 'editor', githubUser: 'ann-gh',
+    });
+    expect(res.status).toBe(200);
+    expect(listShares(state.org, 'acme', REQ)).toEqual([{ email: 'ann@gmail.com', role: 'editor', githubUser: 'ann-gh' }]);
+  });
+  it("lets someone it's shared with neither use CloneIt nor, when CloneIt lets them in, share it on", async () => {
+    const { state, env } = stubNetwork({ caller: 'ann@gmail.com' });
+    state.org = setShareRows(state.org, 'acme', { email: 'ann@gmail.com', role: 'editor', requester: REQ }).config;
+    const bob = { email: 'bob@gmail.com', role: 'viewer' };
+    const out = await call({ ...env, PUBLIC_ACCESS: 'off' }, 'PUT', '/clones/acme/share', bob);
+    expect([out.status, (await out.json()).error]).toEqual([403, 'user_not_allowed']);
+    const letIn = await call({ ...env, PUBLIC_ACCESS: 'on' }, 'PUT', '/clones/acme/share', bob);
+    expect([letIn.status, (await letIn.json()).error]).toEqual([403, 'not_demo_requester']);
     expect(state.writes).toEqual([]);
   });
 });

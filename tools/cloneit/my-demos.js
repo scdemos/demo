@@ -3,7 +3,6 @@
 
 const MESSAGES = {
   invalid_email: 'Enter one email address.',
-  email_domain_not_allowed: 'Demos can only be shared with Adobe people and partners CloneIt lets in.',
   cannot_share_with_requester: 'That\'s you: you have the demo already.',
   github_user_only_for_editors: 'Only editors get GitHub access: pick Editor, or leave the GitHub username empty.',
   invalid_github_user: 'That isn\'t a valid GitHub username.',
@@ -36,9 +35,9 @@ const plainHost = (url) => String(url || '').replace(/^https?:\/\//, '').replace
 
 /**
  * Sets up the Manage clones tab. `call(path, method, body)` calls the worker with the caller's token and throws
- * Error(code) on a failed answer; `templateTitle(site)` names a template.
+ * Error(code) on a failed answer; `templateTitle(site)` names a template, once `templatesReady()` resolves.
  */
-export default function myDemos({ call, templateTitle }) {
+export default function myDemos({ call, templateTitle, templatesReady }) {
   const list = document.getElementById('my-demos-list');
   const status = document.getElementById('my-demos-status');
   const count = document.getElementById('my-demos-count');
@@ -78,7 +77,7 @@ export default function myDemos({ call, templateTitle }) {
     let shares = [];
 
     const email = el('input', {
-      type: 'email', required: true, autocomplete: 'off', placeholder: 'name@adobe.com', id: `share-email-${demo.site}`,
+      type: 'email', required: true, autocomplete: 'off', placeholder: 'name@company.com', id: `share-email-${demo.site}`,
     });
     const role = el('select', { id: `share-role-${demo.site}` }, new Option('Editor', 'editor'), new Option('Viewer', 'viewer'));
     const gh = el('input', {
@@ -92,7 +91,18 @@ export default function myDemos({ call, templateTitle }) {
 
     const syncGithub = () => { gh.disabled = role.value !== 'editor'; if (gh.disabled) gh.value = ''; };
     role.addEventListener('change', syncGithub);
+    // an address outside Adobe takes a second click, in case it's a typo
+    let confirmed = '';
+    let askedAt = 0;
+    const unconfirm = () => {
+      if (!confirmed) return;
+      confirmed = '';
+      submit.textContent = 'Share';
+      note.textContent = '';
+    };
+    email.addEventListener('input', unconfirm);
     const endEdit = () => {
+      confirmed = '';
       form.reset();
       email.readOnly = false;
       submit.textContent = 'Share';
@@ -110,6 +120,7 @@ export default function myDemos({ call, templateTitle }) {
         const edit = button('Edit', 'btn btn-secondary btn-sm', `Change ${sh.email}'s access`);
         const remove = button('Remove', 'btn btn-secondary btn-sm', `Stop sharing with ${sh.email}`);
         edit.addEventListener('click', () => {
+          unconfirm();
           email.value = sh.email;
           email.readOnly = true;
           role.value = sh.role;
@@ -147,6 +158,16 @@ export default function myDemos({ call, templateTitle }) {
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      // the second click of a double-click doesn't count: the warning has to be seen
+      if (confirmed && Date.now() - askedAt < 800) return;
+      const who = email.value.trim().toLowerCase();
+      if (!email.readOnly && !who.endsWith('@adobe.com') && confirmed !== who) {
+        confirmed = who;
+        askedAt = Date.now();
+        submit.textContent = 'Share anyway';
+        note.textContent = `${who} is outside Adobe. Check the address, then click Share anyway.`;
+        return;
+      }
       submit.disabled = true;
       note.textContent = `${email.readOnly ? 'Saving' : 'Sharing with'} ${email.value.trim()}…`;
       try {
@@ -288,6 +309,11 @@ export default function myDemos({ call, templateTitle }) {
   return {
     /** Says why the demos can't be listed (not signed in, not allowed). */
     unavailable(text) {
+      // a list still on its way is dropped, one already drawn is taken away
+      version += 1;
+      demos = [];
+      list.replaceChildren();
+      showCount();
       status.hidden = false;
       status.textContent = text;
     },
@@ -299,12 +325,13 @@ export default function myDemos({ call, templateTitle }) {
       status.hidden = false;
       status.textContent = 'Loading…';
       try {
-        const { clones } = await call('clones', 'GET');
+        const [{ clones }] = await Promise.all([call('clones', 'GET'), templatesReady()]);
         if (deleting || asked !== version) return;
         demos = clones;
         list.replaceChildren(...demos.map(row));
         showCount();
       } catch (e) {
+        if (asked !== version) return;
         status.textContent = `Couldn't load your demos: ${say(e.message)}`;
       }
     },
