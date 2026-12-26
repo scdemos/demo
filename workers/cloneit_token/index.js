@@ -569,7 +569,7 @@ async function findLeft(env, adminFetch) {
   const reads = (x, t) => String(x.path).startsWith(`/${t}/`) || /^\/\+?\*\*$/.test(String(x.path).replace(/ /g, ''));
   left.forEach(({ access, missing, templates: theirs }, email) => templates.forEach((t, i) => {
     if (!theirs.has(t)) return;
-    if (!configs[i] && access.some((path) => path.startsWith(`/${t}/`))) missing.push(t);
+    if (!configs[i] && access.some((path) => path.split('/')[1] === t)) missing.push(t);
     if (platformOf(configs[i]) !== 'hlx6') return;
     const inView = (configs[i].access?.admin?.role?.[BROWSE_ROLE] || []).some((m) => sameEmail(m, email));
     const otherwise = rows.some((x) => !isBrowseRow(x) && reads(x, t) && groupsOf(x).includes(email));
