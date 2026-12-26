@@ -20,6 +20,8 @@ Base URL: `https://demo.bbird.live`
 | `GET /cloneit/clones/<site>/share` | Who a demo is shared with | The person who requested it, or a demo admin |
 | `PUT /cloneit/clones/<site>/share` | Share a demo as editor or viewer, or change someone's role | The person who requested it, or a demo admin |
 | `DELETE /cloneit/clones/<site>/share/<email>` | Stop sharing a demo with someone | The person who requested it, or a demo admin |
+| `GET /cloneit/admin/partners` | Who left the partners sheet and can still read a template | Demo admins |
+| `DELETE /cloneit/admin/partners/<email>` | Take that access back | Demo admins |
 
 ## Signing in
 
@@ -63,7 +65,8 @@ For people outside Adobe (`"audience": "external"` in
 - They write their demo only (`/<site>/CONFIG` and `/<site>/**`), never the template. They can read the
   template they cloned, its content and its config (`/<template>/+**`, `/<template>/CONFIG`), to see how it's
   built: one shared read row per path in the permissions sheet, marked as CloneIt's, lists them. On a Helix 6
-  template (`demo-hlx6`) its site config's `view` role does that instead. They keep it after deleting their demo.
+  template (`demo-hlx6`) its site config's `view` role does that instead. They keep it after deleting their demo,
+  until a demo admin [takes it back](#taking-a-partners-access-back) once they're off the partners sheet.
   Adobe people get exactly the same when they clone: cloning never gives write on the template.
 - Demo access (`/access/*`, the GitHub team and Admin Console) stays `adobe.com` only; they don't need it to clone.
   The Access app is still their first step: it asks CloneIt who they are and, for them, calls
@@ -71,6 +74,27 @@ For people outside Adobe (`"audience": "external"` in
   `joined` has the paths and `<template>: view` for a Helix 6 template's `view` role; nothing for Adobe people)
   before they clone.
 - This is about using CloneIt. A demo can be shared (`PUT …/share`) with anyone, let in or not.
+
+#### Taking a partner's access back
+
+Taking someone off the partners sheet keeps them out of CloneIt within a minute, but not out of the templates they
+could read already. A demo admin takes that back, in Demo Admin's dashboard or with two calls:
+
+- `GET /cloneit/admin/partners` answers `{ "left": [{ "email", "access" }] }`: everyone outside Adobe who isn't on the
+  sheet anymore, by email or domain, and has template access CloneIt gave them. `access` has what will go: the
+  paths of the shared read rows, and `<template>: view` for a Helix 6 template's `view` role.
+- `DELETE /cloneit/admin/partners/<email>` removes that person's entries and answers `{ "email", "removed" }`. A call
+  that failed halfway can be sent again: it does the rest.
+
+CloneIt's access is what its own read rows list, and a `view` entry of someone those rows or the demo registry name for
+that template. Other entries stay: `*@adobe.com` and Adobe people, groups, other rows and roles, demos they made, and
+shares. A role doesn't record who added an entry, so a `view` entry someone had by hand before they looked around as a
+partner counts as CloneIt's.
+
+Nothing is removed while `PUBLIC_ACCESS` isn't `partners` (`409` `partners_sheet_not_used`), for a current partner (`409`
+`still_a_partner`), or when the sheet can't say who is one (`503`): `partners_read_failed_<status>`, or
+`partners_sheet_missing`, `partners_sheet_unreadable`, `partners_sheet_incomplete`, `partners_sheet_empty` and
+`partners_sheet_invalid_row` (a row with something in it but no valid email or `@domain` in `partner`).
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
 `token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`

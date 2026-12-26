@@ -12,6 +12,8 @@
 //   POST /permissions   → give the requester write on /<site>/CONFIG and /<site>/** in the org's DA permissions sheet
 //   POST /browse        → someone outside Adobe: read on the live templates (their content and config)
 //   POST /admin/clones  → demo admins: the CloneIt demos (see admin.js)
+//   GET  /admin/partners → demo admins: who left the partners sheet and still has read on a template from here
+//   DELETE /admin/partners/<email> → demo admins: takes that access back
 //   GET  /products/<org>/<site>/…/index.json → public: a site's Edge Commerce product index, with CORS
 //   POST /              → readiness ping (never returns a token)
 // Every route but /products requires the caller's own Adobe IMS access token (Authorization: Bearer …, as
@@ -31,10 +33,12 @@ import { checkNameFree, normalizeCustomerUrl, siteNameError } from './clone.js';
 import { platformFor, platformOf } from './platform.js';
 import { openDemos, readRegistry } from './registry.js';
 import {
-  applyShare, assertNoJobRunning, listShares, shareRequest,
+  applyShare, assertNoJobRunning, listShares, shareRequest, updateOrgConfig,
 } from './share.js';
-import { audienceOf, needsPartners } from './audience.js';
-import { loadPartners } from './partners.js';
+import {
+  audienceOf, isInternal, isPartner, needsPartners, publicMode,
+} from './audience.js';
+import { currentPartners, loadPartners } from './partners.js';
 
 const IMS_TOKEN_URL = 'https://ims-na1.adobelogin.com/ims/token/v3';
 const IMS_ORIGIN = 'https://ims-na1.adobelogin.com';
@@ -340,6 +344,7 @@ export function permissionRows(site, email) {
 export const BROWSE_COMMENT = 'CloneIt: people who cloned this template can browse it (read only)';
 // the same rows, made before Adobe people joined them too
 const BROWSE_COMMENTS = [BROWSE_COMMENT, 'CloneIt: people outside Adobe who cloned this template can browse it (read only)'];
+const isBrowseRow = (x) => x.actions === 'read' && BROWSE_COMMENTS.includes(x.comments);
 
 /**
  * Appends the rows missing from the org config's permissions sheet, and adds `join.email` to the existing rows
@@ -357,7 +362,7 @@ export function addPermissionRows(orgConfig, rows, join = { email: '', paths: []
   const joined = [];
   const browse = join.actions === 'read';
   const joins = (x) => join.paths.includes(x.path)
-    && (browse ? x.actions === 'read' && BROWSE_COMMENTS.includes(x.comments) : x.actions === 'write');
+    && (browse ? isBrowseRow(x) : x.actions === 'write');
   const data = sheet.data.map((x) => {
     if (!join.email || !joins(x) || listed(x, join.email)) return x;
     joined.push(x.path);
@@ -414,26 +419,36 @@ function roleTakesIn(members, email) {
 }
 
 /**
- * Helix 6: the site config's roles decide who reads the template, not DA's permissions sheet. Adds `email` to the
- * template's view role unless an entry takes them in already (demo-hlx6 has *@adobe.com), and re-reads to check it
- * stuck. Returns the roles it joined: ['view'] or [].
+ * Changes a Helix 6 template's view role with `change(members)` (null: nothing to change), and re-reads to check it
+ * stuck. Returns whether it changed anything.
  */
-async function joinTemplateView(template, email, env, adminFetch, wait) {
+async function updateTemplateView(template, change, env, adminFetch, wait) {
   const path = `/config/${env.ORG || DEFAULT_ORG}/sites/${template}/access/admin/role.json`;
-  let joined = [];
+  let changed = false;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const res = await adminFetch('helix', path);
     if (!res.ok) throw Object.assign(new Error(`template_roles_read_failed_${res.status}`), { status: 502 });
     const role = await res.json();
-    if (roleTakesIn(role[BROWSE_ROLE], email)) return joined;
+    const members = change(role[BROWSE_ROLE] || []);
+    if (!members) return changed;
     if (attempt === 3) break;
-    joined = [BROWSE_ROLE];
-    role[BROWSE_ROLE] = [...(role[BROWSE_ROLE] || []), email];
+    changed = true;
+    role[BROWSE_ROLE] = members;
     const post = await adminFetch('helix', path, { method: 'POST', body: JSON.stringify(role), headers: { 'Content-Type': 'application/json' } });
     if (!post.ok) throw Object.assign(new Error(`template_roles_write_failed_${post.status}`), { status: 502 });
     await wait(500);
   }
   throw Object.assign(new Error('template_roles_write_not_confirmed'), { status: 502 });
+}
+
+/**
+ * Helix 6: the site config's roles decide who reads the template, not DA's permissions sheet. Adds `email` to the
+ * template's view role unless an entry takes them in already (demo-hlx6 has *@adobe.com). Returns the roles it
+ * joined: ['view'] or [].
+ */
+async function joinTemplateView(template, email, env, adminFetch, wait) {
+  const joined = await updateTemplateView(template, (members) => (roleTakesIn(members, email) ? null : [...members, email]), env, adminFetch, wait);
+  return joined ? [BROWSE_ROLE] : [];
 }
 
 /**
@@ -508,6 +523,91 @@ export async function grantBrowse({ email, templates }, env, adminFetch, wait = 
   const views = await Promise.all(hlx6Templates.map((t) => joinTemplateView(t, email, env, adminFetch, wait)));
   hlx6Templates.forEach((t, i) => { if (views[i].length) joined.push(`${t}: ${BROWSE_ROLE}`); });
   return { email, joined };
+}
+
+const groupsOf = (row) => String(row.groups || '').split(',').map((g) => g.trim().toLowerCase()).filter(Boolean);
+// one person outside Adobe: never a wildcard, or an org or team (a slash)
+const isOutsider = (g, env) => /^[^@\s*/]+@[^@\s*/]+$/.test(g) && !isInternal(g, env);
+
+/**
+ * Who left the partners sheet and still has the read on a template they got here (grantBrowse, or a clone):
+ * [{ email, access }], access as grantBrowse's `joined`. Only access recorded as CloneIt's counts: the shared browse
+ * rows, and a Helix 6 template's view entry when those rows or the demo registry say the person got it here. The
+ * role itself doesn't say who added an entry, so any other one is someone's own and isn't listed; neither is one of
+ * someone the permissions sheet also lets read the site another way (a share).
+ */
+export async function leftPartners(env, adminFetch) {
+  // only then does the sheet decide who may come in
+  if (publicMode(env) !== 'partners') throw Object.assign(new Error('partners_sheet_not_used'), { status: 409 });
+  const org = env.ORG || DEFAULT_ORG;
+  const partners = await currentPartners(env, adminFetch);
+  const registry = await readRegistry(platformFor({ org, adminFetch }));
+  const res = await adminFetch('da', `/config/${org}/`);
+  if (!res.ok) throw Object.assign(new Error(`org_config_read_failed_${res.status}`), { status: 502 });
+  const rows = (await res.json()).permissions?.data;
+  if (!Array.isArray(rows)) throw Object.assign(new Error('org_config_has_no_permissions_sheet'), { status: 502 });
+
+  const left = new Map(); // email → { access, templates: the ones they may be in the view role of }
+  const person = (email) => {
+    if (!left.has(email)) left.set(email, { access: [], templates: new Set() });
+    return left.get(email);
+  };
+  const isGone = (email) => isOutsider(email, env) && !isPartner(email, partners);
+  rows.filter(isBrowseRow).forEach((row) => groupsOf(row).filter(isGone).forEach((email) => {
+    person(email).access.push(row.path);
+    person(email).templates.add(row.path.split('/')[1]);
+  }));
+  registry.data.forEach((row) => {
+    const email = String(row?.requester || '').trim().toLowerCase();
+    if (isGone(email) && SITE_RE.test(row.template || '')) person(email).templates.add(row.template);
+  });
+
+  const templates = [...new Set([...left.values()].flatMap((p) => [...p.templates]))];
+  const configs = await Promise.all(templates.map((t) => templateConfig(t, org, adminFetch)));
+  left.forEach(({ access, templates: theirs }, email) => templates.forEach((t, i) => {
+    if (!theirs.has(t) || platformOf(configs[i]) !== 'hlx6') return;
+    const inView = (configs[i].access?.admin?.role?.[BROWSE_ROLE] || []).some((m) => sameEmail(m, email));
+    const otherwise = rows.some((x) => !isBrowseRow(x) && String(x.path).startsWith(`/${t}/`) && groupsOf(x).includes(email));
+    if (inView && !otherwise) access.push(`${t}: ${BROWSE_ROLE}`);
+  }));
+  return [...left].filter(([, { access }]) => access.length)
+    .map(([email, { access }]) => ({ email, access })).sort((a, b) => a.email.localeCompare(b.email));
+}
+
+/** The org config without `email` in the shared browse rows, a row left without anyone dropped; config null when unchanged. */
+function withoutBrowser(orgConfig, email) {
+  const sheet = orgConfig?.permissions;
+  if (!Array.isArray(sheet?.data)) throw Object.assign(new Error('org_config_has_no_permissions_sheet'), { status: 502 });
+  const listed = (x) => isBrowseRow(x) && groupsOf(x).includes(email);
+  if (!sheet.data.some(listed)) return { config: null };
+  const data = sheet.data.flatMap((x) => {
+    if (!listed(x)) return [x];
+    const groups = x.groups.split(',').filter((g) => !sameEmail(g, email)).join(',').trim();
+    return groups ? [{ ...x, groups }] : [];
+  });
+  return { config: { ...orgConfig, permissions: { ...sheet, data, total: data.length, limit: data.length } } };
+}
+
+/**
+ * Takes back the template access of one person who left the partners sheet (leftPartners); a partner's is refused.
+ * The view roles go first: the browse rows are the record that the access came from here, so while anything is
+ * left the person stays listed, and the same call again finishes it. Returns { email, removed }.
+ */
+export async function takeBackAccess({ email: asked }, env, adminFetch, wait = sleep) {
+  const email = String(asked).trim().toLowerCase();
+  // a branch Preview changes the same rows and roles as production: only test addresses, as with sites
+  if (outsidePrefix(email, env)) throw Object.assign(new Error('email_needs_prefix'), { status: 403 });
+  if (isPartner(email, await currentPartners(env, adminFetch))) throw Object.assign(new Error('still_a_partner'), { status: 409 });
+  const removed = (await leftPartners(env, adminFetch)).find((p) => p.email === email)?.access || [];
+  const suffix = `: ${BROWSE_ROLE}`;
+  for (const template of removed.filter((x) => x.endsWith(suffix)).map((x) => x.slice(0, -suffix.length))) {
+    await updateTemplateView(template, (members) => (members.some((m) => sameEmail(m, email))
+      ? members.filter((m) => !sameEmail(m, email)) : null), env, adminFetch, wait);
+  }
+  if (removed.some((x) => !x.endsWith(suffix))) {
+    await updateOrgConfig(adminFetch, env.ORG || DEFAULT_ORG, (config) => withoutBrowser(config, email), wait);
+  }
+  return { email, removed };
 }
 
 /**
@@ -748,12 +848,27 @@ async function startDelete(site, request, env, user, cors) {
  */
 async function browse(env, user, cors) {
   if (user.audience !== 'external') return jsonResponse(cors, { audience: user.audience, templates: [], joined: [] });
+  // the copy of the partners sheet that let them in can be a minute old: someone who just left must not get back
+  // the access a demo admin is taking away
+  if (needsPartners(user.email, env) && !isPartner(user.email, await loadPartners(env, techFetch(env), { fresh: true }))) {
+    return workerErr(cors, 'user_not_allowed', 403);
+  }
   const templates = visibleTemplates(await loadTemplates(env, techFetch(env)), false, true).map((t) => t.site);
   const args = { email: user.email, templates };
   const result = env.ORG_CONFIG
     ? fromResult(await env.ORG_CONFIG.getByName(env.ORG || DEFAULT_ORG).browse(args))
     : await grantBrowse(args, env, techFetch(env));
   return jsonResponse(cors, { audience: user.audience, templates, joined: result.joined });
+}
+
+/** DELETE /admin/partners/<email>: a demo admin takes back the template access of someone who left the partners sheet. */
+async function removePartner(email, env, user, cors) {
+  const args = { email: email.trim().toLowerCase() };
+  const result = env.ORG_CONFIG
+    ? fromResult(await env.ORG_CONFIG.getByName(env.ORG || DEFAULT_ORG).takeBack(args))
+    : await takeBackAccess(args, env, techFetch(env));
+  console.log(JSON.stringify({ takeBack: result.email, by: user.email, removed: result.removed }));
+  return jsonResponse(cors, result);
 }
 
 /* ---------- sharing a demo (share.js) ---------- */
@@ -826,7 +941,9 @@ export default {
     const nameMatch = request.method === 'GET' ? /^\/names\/([^/]+)$/.exec(pathname) : null;
     const shareMatch = ['GET', 'PUT'].includes(request.method) ? /^\/clones\/([^/]+)\/share$/.exec(pathname)
       : request.method === 'DELETE' && /^\/clones\/([^/]+)\/share\/([^/]+)$/.exec(pathname);
-    if (request.method !== 'POST' && !isStatus && !isDelete && !isTemplates && !isMine && !nameMatch && !shareMatch) return new Response('Method not allowed', { status: 405, headers: cors });
+    const isPartners = request.method === 'GET' && pathname === '/admin/partners';
+    const partnerMatch = request.method === 'DELETE' ? /^\/admin\/partners\/([^/]+)$/.exec(pathname) : null;
+    if (request.method !== 'POST' && !isStatus && !isDelete && !isTemplates && !isMine && !nameMatch && !shareMatch && !isPartners && !partnerMatch) return new Response('Method not allowed', { status: 405, headers: cors });
     if (!isOriginAllowed(request, env)) return workerErr(cors, 'origin_not_allowed', 403);
     if (!env.ADOBE_CLIENT_ID || !env.ADOBE_CLIENT_SECRET) return workerErr(cors, 'Worker not configured', 500);
 
@@ -898,6 +1015,8 @@ export default {
         if (!env.GITHUB_PROVISION_TOKEN) return workerErr(cors, 'standalone_not_configured', 501);
         await assertDemoAdmin(request.headers.get('Authorization').slice(7).trim(), env);
         if (pathname === '/admin/clones') return jsonResponse(cors, { clones: await listClones(env, githubClient(env), techFetch(env)) });
+        if (isPartners) return jsonResponse(cors, { left: await leftPartners(env, techFetch(env)) });
+        if (partnerMatch) return await removePartner(decodeURIComponent(partnerMatch[1]), env, user, cors);
         return workerErr(cors, 'not_found', 404);
       }
       if (pathname === '/') {

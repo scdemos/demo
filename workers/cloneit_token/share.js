@@ -188,7 +188,7 @@ export function setSiteRoles(siteConfig, email, role) {
  * conditional write: it re-reads just before writing and starts over when the config changed in between, and a
  * write that still crossed another one is seen on the next read and done again.
  */
-async function updateOrgConfig(adminFetch, org, change, wait) {
+export async function updateOrgConfig(adminFetch, org, change, wait) {
   const path = `/config/${org}/`;
   const read = async () => {
     const res = await adminFetch('da', path);

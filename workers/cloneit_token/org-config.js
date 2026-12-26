@@ -6,7 +6,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import {
-  techFetch, githubClient, grantDemoPermissions, grantBrowse,
+  techFetch, githubClient, grantDemoPermissions, grantBrowse, takeBackAccess,
 } from './index.js';
 import { removePermissions } from './admin.js';
 import { asResult } from './queue-result.js';
@@ -47,6 +47,12 @@ export class OrgConfig extends DurableObject {
   browse(args) {
     const { env } = this;
     return this.serial(() => grantBrowse(args, env, techFetch(env), sleep));
+  }
+
+  /** Takes back the template access of someone who left the partners sheet (takeBackAccess). */
+  takeBack(args) {
+    const { env } = this;
+    return this.serial(() => takeBackAccess(args, env, techFetch(env), sleep));
   }
 
   /** Sets one person's share of a demo (applyShare): its permissions rows, site roles and GitHub access. */

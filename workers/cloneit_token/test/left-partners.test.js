@@ -224,6 +224,11 @@ describe('takeBackAccess', () => {
     expect(aem.rows().at(-1).path).toBe('/new/**');
     expect(aem.rows().some((r) => r.path === '/hx/CONFIG')).toBe(false);
   });
+  it('leaves other rows as they are, also an empty one of its own', async () => {
+    const aem = fakeAdmin({ rows: [row('/demo/CONFIG', JANE), row('/demo/+**', '')] });
+    await takeBack(aem, JANE);
+    expect(aem.rows()).toEqual([row('/demo/+**', '')]);
+  });
   it('on a branch Preview, only touches test addresses with its prefix', async () => {
     const preview = { ...env, SITE_PREFIX: 'ci-' };
     const aem = fakeAdmin(browsed());

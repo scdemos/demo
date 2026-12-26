@@ -10,37 +10,68 @@ const DOMAIN_RE = /^@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 
 let cache = null; // { at, partners }
 
-/** The partner entries of a sheet (single or the first sheet of a multi-sheet file): lower case, valid ones only. */
-export function parsePartners(text) {
+/** The rows sheet of a file (single or the first sheet of a multi-sheet file); null when it isn't one. */
+function rowsSheet(text) {
   let json = null;
-  try { json = JSON.parse(text); } catch { return []; }
-  const first = json?.[':names']?.[0];
-  const rows = Array.isArray(json?.data) ? json.data : json?.[first]?.data;
-  if (!Array.isArray(rows)) return [];
-  return [...new Set(rows.map((row) => String(Object.entries(row || {})
-    .find(([k]) => k.toLowerCase() === 'partner')?.[1] ?? '').trim().toLowerCase())
-    .filter((p) => EMAIL_RE.test(p) || DOMAIN_RE.test(p)))];
+  try { json = JSON.parse(text); } catch { return null; }
+  const sheet = Array.isArray(json?.data) ? json : json?.[json?.[':names']?.[0]];
+  return Array.isArray(sheet?.data) ? sheet : null;
 }
 
-/** The partners, read from DA and kept for a minute. No sheet: none. A sheet DA can't read: 503. */
-export async function loadPartners(env, adminFetch, now = Date.now()) {
-  if (cache && now - cache.at < CACHE_MS) return cache.partners;
-  const org = env.ORG || 'scdemos';
-  const unavailable = (why) => Object.assign(new Error(`partners_read_failed_${why}`), { status: 503 });
+const partnerOf = (row) => String(Object.entries(row || {})
+  .find(([k]) => k.toLowerCase() === 'partner')?.[1] ?? '').trim().toLowerCase();
+const isValid = (p) => EMAIL_RE.test(p) || DOMAIN_RE.test(p);
+
+/** The partner entries of a sheet: lower case, valid ones only. */
+export function parsePartners(text) {
+  return [...new Set((rowsSheet(text)?.data || []).map(partnerOf).filter(isValid))];
+}
+
+const fail = (message) => Object.assign(new Error(message), { status: 503 });
+
+/** DA's answer for the sheet: 200 or 404; anything else throws 503. */
+async function readSheet(env, adminFetch) {
   let res;
   try {
-    res = await adminFetch('da', `/source/${org}/${PARTNERS.site}/${PARTNERS.path}`);
+    res = await adminFetch('da', `/source/${env.ORG || 'scdemos'}/${PARTNERS.site}/${PARTNERS.path}`);
   } catch {
-    throw unavailable('network');
+    throw fail('partners_read_failed_network');
   }
+  if (!res.ok && res.status !== 404) throw fail(`partners_read_failed_${res.status}`);
+  return res;
+}
+
+/**
+ * The partners, read from DA and kept for a minute (`fresh`: read again now). No sheet: none. A sheet DA can't
+ * read: 503.
+ */
+export async function loadPartners(env, adminFetch, { now = Date.now(), fresh = false } = {}) {
+  if (!fresh && cache && now - cache.at < CACHE_MS) return cache.partners;
+  const res = await readSheet(env, adminFetch);
   if (res.status === 404) {
     cache = { at: now, partners: [] };
     return [];
   }
-  if (!res.ok) throw unavailable(res.status);
   const partners = parsePartners(await res.text());
   cache = { at: now, partners };
   return partners;
+}
+
+/**
+ * The partners as the sheet lists them now, for deciding who left: throws unless every row that has something in it
+ * is a partner. A sheet that's missing, empty, cut short or has a typo would make partners look gone.
+ */
+export async function currentPartners(env, adminFetch) {
+  const res = await readSheet(env, adminFetch);
+  if (res.status === 404) throw fail('partners_sheet_missing');
+  const sheet = rowsSheet(await res.text());
+  if (!sheet) throw fail('partners_sheet_unreadable');
+  if (Number(sheet.total) > sheet.data.length) throw fail('partners_sheet_incomplete');
+  const filled = sheet.data.filter((row) => !row || typeof row !== 'object' || Object.values(row).some((v) => String(v ?? '').trim()));
+  if (!filled.length) throw fail('partners_sheet_empty');
+  const partners = filled.map(partnerOf);
+  if (!partners.every(isValid)) throw fail('partners_sheet_invalid_row');
+  return [...new Set(partners)];
 }
 
 /** For tests. */

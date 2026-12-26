@@ -77,12 +77,20 @@ const MESSAGES = {
   invalid_github_user: 'That isn\'t a valid GitHub username.',
   github_user_shared_with_someone_else: 'That GitHub account is already shared with someone else on this demo.',
   not_demo_requester: 'This demo can\'t be shared from here.',
+  still_a_partner: 'They\'re on the partners list again, so they keep their access.',
+  partners_sheet_missing: 'The partners list is missing, so nobody\'s access was changed.',
+  partners_sheet_unreadable: 'The partners list can\'t be read as a sheet, so nobody\'s access was changed.',
+  partners_sheet_incomplete: 'The partners list has fewer rows than it says, so nobody\'s access was changed. Open and save it.',
+  partners_sheet_empty: 'The partners list is empty, so nobody\'s access was changed.',
+  partners_sheet_invalid_row: 'The partners list has a row without a valid email or @domain, so nobody\'s access was changed. Fix that row first.',
 };
 // errors without their own message, by prefix
 const KINDS = [
   ['github_repo_delete', 'Couldn\'t delete the GitHub repo.'],
   ['github_', 'Couldn\'t reach GitHub.'],
   ['org_config_', 'Couldn\'t update the permissions.'],
+  ['template_roles_', 'Couldn\'t update the template\'s roles.'],
+  ['partners_read_failed', 'Couldn\'t read the partners list.'],
   ['content_delete', 'Couldn\'t delete the demo\'s content.'],
   ['site_config', 'Couldn\'t update the site settings.'],
   ['bulk_job', 'Couldn\'t start publishing changes.'],
@@ -1392,6 +1400,57 @@ async function loadDashboard() {
   }
 }
 
+/**
+ * People who left the partners sheet and can still read a template (the worker's /admin/partners), each with a
+ * button that takes it back. Hidden when there's nobody.
+ */
+async function loadLeft() {
+  const status = $('left-status');
+  let left = [];
+  const templatesOf = (access) => [...new Set(access.map((a) => (a.startsWith('/') ? a.split('/')[1] : a.split(':')[0])))].join(', ');
+  // as with shares, the list is updated from what the worker says it did, not read again
+  const draw = () => {
+    $('left-list').replaceChildren(...left.map((p) => {
+      const li = document.createElement('li');
+      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary small', textContent: 'Remove access', disabled: busy });
+      remove.setAttribute('aria-label', `Remove ${p.email}'s template access`);
+      remove.addEventListener('click', async () => {
+        const yes = await confirmAction({
+          title: `Remove ${p.email}'s template access?`,
+          text: `They can't read ${templatesOf(p.access)} anymore. Demos they made and demos shared with them stay as they are.`,
+          action: 'Remove access',
+        });
+        if (!yes) return;
+        await run('left-log', async (step) => {
+          const line = step(`Removing ${p.email}'s template access…`);
+          const { removed } = await worker(`admin/partners/${encodeURIComponent(p.email)}`, {}, 'DELETE');
+          line(`Removed ${p.email}'s template access`, 'done');
+          left = left.filter((x) => x.email !== p.email);
+          return { comments: removed.join(', ') };
+        }, { action: 'remove template access', target: p.email });
+        draw();
+      });
+      li.append(
+        Object.assign(document.createElement('span'), { textContent: p.email }),
+        Object.assign(document.createElement('span'), { className: 'admin-meta', textContent: `Can read ${templatesOf(p.access)}` }),
+        remove,
+      );
+      return li;
+    }));
+    status.textContent = left.length ? 'These people aren\'t partners anymore but can still read templates.' : 'Everyone who left the partners list has lost their template access.';
+  };
+  try {
+    ({ left } = await worker('admin/partners', {}, 'GET'));
+    draw();
+    $('left').hidden = !left.length;
+  } catch (e) {
+    // the partners sheet doesn't decide who may come in; and whoever isn't an admin is told by the rest of the page
+    if (['partners_sheet_not_used', 'demo_admins_only'].includes(e.message)) return;
+    status.textContent = `Couldn't check who left the partners list: ${say(e.message)}`;
+    $('left').hidden = false;
+  }
+}
+
 /** Shows only the demos whose name or requester contains what's typed in Find a demo. */
 function filterClones() {
   const query = $('clones-filter').value.trim().toLowerCase();
@@ -1565,5 +1624,6 @@ lock(false);
 account.catch(deny);
 signedIn.then(() => {
   loadDashboard();
+  loadLeft();
   loadClones();
 }, () => {});

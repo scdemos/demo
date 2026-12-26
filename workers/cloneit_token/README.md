@@ -109,6 +109,7 @@ The worker makes these calls during a clone, with the technical account:
 | CloneIt worker | `POST …/whoami` | Verifies the signed-in user; tells the UI whether demo creation is enabled |
 | CloneIt worker | `POST …/clones`, `GET …/clones/<site>`, `DELETE …/clones/<site>` | Starts a clone or delete and reports its progress (see [`workers/API.md`](../API.md)) |
 | CloneIt worker | `POST …/admin/clones` | Demo admins: the CloneIt demos and how many people each is shared with, for Demo Admin |
+| CloneIt worker | `GET …/admin/partners`, `DELETE …/admin/partners/<email>` | Demo admins: who left the partners sheet with read on a template, and taking it back (see [`workers/API.md`](../API.md#taking-a-partners-access-back)) |
 | CloneIt worker | `POST …/standalone` | Own repo: create `scdemos/<site>` from the default template's repo, add it to the AEM Code Sync installation (auto-discovered), make the requester's GitHub user admin, grant `GITHUB_TEAM` push (if set) |
 | CloneIt worker | `POST …/permissions` | Appends `/<site>/CONFIG` and `/<site>/**` (`write`, the caller's email from their IMS token) to the org's DA permissions sheet, and adds the email to the template's shared `read` rows for `/<template>/CONFIG` and `/<template>/+**` (made by the first requester, comment `CloneIt: people who cloned this template can browse it (read only)`), for everyone, Adobe or not: nobody gets write on the template by cloning it. Never to the org's `CONFIG` row: whoever can write that can rewrite every permission. Only for a demo the caller requested: the repo `scdemos/<site>` that `/standalone` created (topic `customer-demo`, description ending `(requested by <email>)`); never the template. Needs `GITHUB_PROVISION_TOKEN`. Appends at the end of the sheet and re-reads to check (if two writes overlap, the last one wins); rows already there aren't duplicated |
 | CloneIt worker | `POST …/` | Readiness ping (the technical account's token never leaves the worker) |
@@ -152,6 +153,8 @@ Every push to a branch that changes `workers/cloneit_token/` runs `.github/workf
 
 - Open CloneIt or Demo Admin with `?worker=<branch>` (e.g. `https://<branch>--demo--scdemos.aem.page/tools/cloneit/cloneit.html?worker=<branch>`, or from DA with `?ref=<branch>&worker=<branch>`).
 - A Preview only creates, grants and deletes sites whose name starts with `ci-` (`SITE_PREFIX` in `[previews.vars]`). It works on the real scdemos org with production's technical account and GitHub token: delete test demos with Demo Admin (`?worker=<branch>`).
+- A Preview takes back template access (`DELETE …/admin/partners/<email>`) only from addresses that start with `ci-`: the read
+  rows and roles it changes are production's.
 - `[previews.vars]` in `wrangler.toml` is a copy of `[vars]` plus `SITE_PREFIX`: Previews don't inherit `[vars]`, so change both.
 - Previews get their secrets from the Preview base config, set once by an admin with the production values:
 
