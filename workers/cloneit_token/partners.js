@@ -57,6 +57,9 @@ export async function loadPartners(env, adminFetch, { now = Date.now(), fresh = 
   return partners;
 }
 
+// EMAIL_RE takes "jane@gmail.com;" for an address nobody has, so Jane would look gone
+const PLAIN_EMAIL_RE = /^[a-z\d][a-z\d._%+'&-]*@[a-z\d-]+(\.[a-z\d-]+)+$/;
+
 /**
  * The partners as the sheet lists them now, for deciding who left: throws unless every row that has something in it
  * is a partner. A sheet that's missing, empty, cut short or has a typo would make partners look gone.
@@ -70,7 +73,7 @@ export async function currentPartners(env, adminFetch) {
   const filled = sheet.data.filter((row) => !row || typeof row !== 'object' || Object.values(row).some((v) => String(v ?? '').trim()));
   if (!filled.length) throw fail('partners_sheet_empty');
   const partners = filled.map(partnerOf);
-  if (!partners.every(isValid)) throw fail('partners_sheet_invalid_row');
+  if (!partners.every((p) => PLAIN_EMAIL_RE.test(p) || DOMAIN_RE.test(p))) throw fail('partners_sheet_invalid_row');
   return [...new Set(partners)];
 }
 

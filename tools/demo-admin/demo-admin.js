@@ -90,6 +90,7 @@ const KINDS = [
   ['github_', 'Couldn\'t reach GitHub.'],
   ['org_config_', 'Couldn\'t update the permissions.'],
   ['template_roles_', 'Couldn\'t update the template\'s roles.'],
+  ['template_config_', 'Couldn\'t read a template\'s settings.'],
   ['partners_read_failed', 'Couldn\'t read the partners list.'],
   ['content_delete', 'Couldn\'t delete the demo\'s content.'],
   ['site_config', 'Couldn\'t update the site settings.'],
@@ -1417,16 +1418,16 @@ async function loadLeft() {
       remove.addEventListener('click', async () => {
         const yes = await confirmAction({
           title: `Remove ${p.email}'s template access?`,
-          text: `They can't read ${templatesOf(p.access)} anymore. Demos they made and demos shared with them stay as they are.`,
+          text: `This removes the read access CloneIt gave them on ${templatesOf(p.access)}. Demos they made and demos shared with them stay as they are.`,
           action: 'Remove access',
         });
         if (!yes) return;
         await run('left-log', async (step) => {
           const line = step(`Removing ${p.email}'s template access…`);
           const { removed } = await worker(`admin/partners/${encodeURIComponent(p.email)}`, {}, 'DELETE');
-          line(`Removed ${p.email}'s template access`, 'done');
+          line(removed.length ? `Removed ${p.email}'s template access` : `${p.email} had no template access left`, 'done');
           left = left.filter((x) => x.email !== p.email);
-          return { comments: removed.join(', ') };
+          return { comments: removed.join(', ') || 'Nothing left to remove' };
         }, { action: 'remove template access', target: p.email });
         draw();
       });
@@ -1444,8 +1445,9 @@ async function loadLeft() {
     draw();
     $('left').hidden = !left.length;
   } catch (e) {
-    // the partners sheet doesn't decide who may come in; and whoever isn't an admin is told by the rest of the page
-    if (['partners_sheet_not_used', 'demo_admins_only'].includes(e.message)) return;
+    // the partners sheet doesn't decide who may come in; the worker is older than this page; and whoever isn't an
+    // admin is told by the rest of the page
+    if (['partners_sheet_not_used', 'http_405', 'demo_admins_only'].includes(e.message)) return;
     status.textContent = `Couldn't check who left the partners list: ${say(e.message)}`;
     $('left').hidden = false;
   }

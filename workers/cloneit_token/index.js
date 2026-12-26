@@ -526,17 +526,18 @@ export async function grantBrowse({ email, templates }, env, adminFetch, wait = 
 }
 
 const groupsOf = (row) => String(row.groups || '').split(',').map((g) => g.trim().toLowerCase()).filter(Boolean);
-// one person outside Adobe: never a wildcard, or an org or team (a slash)
-const isOutsider = (g, env) => /^[^@\s*/]+@[^@\s*/]+$/.test(g) && !isInternal(g, env);
+// one person outside Adobe: never a wildcard, an org or team, or a technical account
+const isOutsider = (g, env) => /^[^@\s*/]+@[^@\s*/]+\.[^@\s*/]+$/.test(g) && !g.endsWith('.adobe.com') && !isInternal(g, env);
 
 /**
  * Who left the partners sheet and still has the read on a template they got here (grantBrowse, or a clone):
- * [{ email, access }], access as grantBrowse's `joined`. Only access recorded as CloneIt's counts: the shared browse
+ * [{ email, access, missing }], access as grantBrowse's `joined`, missing the templates among them without a site
+ * config, whose view role can't be read. Only access recorded as CloneIt's counts: the shared browse
  * rows, and a Helix 6 template's view entry when those rows or the demo registry say the person got it here. The
  * role itself doesn't say who added an entry, so any other one is someone's own and isn't listed; neither is one of
  * someone the permissions sheet also lets read the site another way (a share).
  */
-export async function leftPartners(env, adminFetch) {
+async function findLeft(env, adminFetch) {
   // only then does the sheet decide who may come in
   if (publicMode(env) !== 'partners') throw Object.assign(new Error('partners_sheet_not_used'), { status: 409 });
   const org = env.ORG || DEFAULT_ORG;
@@ -549,7 +550,7 @@ export async function leftPartners(env, adminFetch) {
 
   const left = new Map(); // email → { access, templates: the ones they may be in the view role of }
   const person = (email) => {
-    if (!left.has(email)) left.set(email, { access: [], templates: new Set() });
+    if (!left.has(email)) left.set(email, { access: [], missing: [], templates: new Set() });
     return left.get(email);
   };
   const isGone = (email) => isOutsider(email, env) && !isPartner(email, partners);
@@ -564,14 +565,23 @@ export async function leftPartners(env, adminFetch) {
 
   const templates = [...new Set([...left.values()].flatMap((p) => [...p.templates]))];
   const configs = await Promise.all(templates.map((t) => templateConfig(t, org, adminFetch)));
-  left.forEach(({ access, templates: theirs }, email) => templates.forEach((t, i) => {
-    if (!theirs.has(t) || platformOf(configs[i]) !== 'hlx6') return;
+  // the rows that let someone read a template: its own, or the whole org's
+  const reads = (x, t) => String(x.path).startsWith(`/${t}/`) || /^\/\+?\*\*$/.test(String(x.path).replace(/ /g, ''));
+  left.forEach(({ access, missing, templates: theirs }, email) => templates.forEach((t, i) => {
+    if (!theirs.has(t)) return;
+    if (!configs[i]) missing.push(t);
+    if (platformOf(configs[i]) !== 'hlx6') return;
     const inView = (configs[i].access?.admin?.role?.[BROWSE_ROLE] || []).some((m) => sameEmail(m, email));
-    const otherwise = rows.some((x) => !isBrowseRow(x) && String(x.path).startsWith(`/${t}/`) && groupsOf(x).includes(email));
+    const otherwise = rows.some((x) => !isBrowseRow(x) && reads(x, t) && groupsOf(x).includes(email));
     if (inView && !otherwise) access.push(`${t}: ${BROWSE_ROLE}`);
   }));
   return [...left].filter(([, { access }]) => access.length)
-    .map(([email, { access }]) => ({ email, access })).sort((a, b) => a.email.localeCompare(b.email));
+    .map(([email, { access, missing }]) => ({ email, access, missing })).sort((a, b) => a.email.localeCompare(b.email));
+}
+
+/** GET /admin/partners: who left the partners sheet and still has template access from here (findLeft). */
+export async function leftPartners(env, adminFetch) {
+  return (await findLeft(env, adminFetch)).map(({ email, access }) => ({ email, access }));
 }
 
 /** The org config without `email` in the shared browse rows, a row left without anyone dropped; config null when unchanged. */
@@ -589,7 +599,7 @@ function withoutBrowser(orgConfig, email) {
 }
 
 /**
- * Takes back the template access of one person who left the partners sheet (leftPartners); a partner's is refused.
+ * Takes back the template access of one person who left the partners sheet (findLeft); a partner's is refused.
  * The view roles go first: the browse rows are the record that the access came from here, so while anything is
  * left the person stays listed, and the same call again finishes it. Returns { email, removed }.
  */
@@ -597,8 +607,14 @@ export async function takeBackAccess({ email: asked }, env, adminFetch, wait = s
   const email = String(asked).trim().toLowerCase();
   // a branch Preview changes the same rows and roles as production: only test addresses, as with sites
   if (outsidePrefix(email, env)) throw Object.assign(new Error('email_needs_prefix'), { status: 403 });
-  if (isPartner(email, await currentPartners(env, adminFetch))) throw Object.assign(new Error('still_a_partner'), { status: 409 });
-  const removed = (await leftPartners(env, adminFetch)).find((p) => p.email === email)?.access || [];
+  const person = (await findLeft(env, adminFetch)).find((p) => p.email === email);
+  if (!person) {
+    if (isPartner(email, await currentPartners(env, adminFetch))) throw Object.assign(new Error('still_a_partner'), { status: 409 });
+    return { email, removed: [] };
+  }
+  const { access: removed, missing } = person;
+  // without the rows, a view entry left there would go unnoticed
+  if (missing.length) throw Object.assign(new Error(`template_config_missing: ${missing.join(', ')}`), { status: 502 });
   const suffix = `: ${BROWSE_ROLE}`;
   for (const template of removed.filter((x) => x.endsWith(suffix)).map((x) => x.slice(0, -suffix.length))) {
     await updateTemplateView(template, (members) => (members.some((m) => sameEmail(m, email))
