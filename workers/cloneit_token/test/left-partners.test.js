@@ -196,6 +196,7 @@ describe('takeBackAccess', () => {
     ['permissions sheet down', { fail: (c) => (c === 'da GET /config/scdemos/' ? new Response('', { status: 500 }) : null) }],
     ['permissions sheet empty', { fail: (c) => (c === 'da GET /config/scdemos/' ? json({}) : null) }],
     ['site config gone', { fail: (c) => (c.endsWith('/sites/hx.json') ? new Response('', { status: 404 }) : null) }],
+    ['site config gone, and its row edited by hand', { rows: [row('/hx', JANE)], fail: (c) => (c.endsWith('/sites/hx.json') ? new Response('', { status: 404 }) : null) }],
     ['site config down', { fail: (c) => (c.endsWith('/sites/hx.json') ? new Response('', { status: 500 }) : null) }],
   ])('writes nothing with the %s', async (what, broken) => {
     const aem = fakeAdmin({ ...browsed(), ...broken });
