@@ -19,6 +19,10 @@ when you open it.
 
 ## Tabs
 
+- **Dashboard**: what's happening on the demo platform. When someone was taken off the partners sheet but can still read
+  a template through CloneIt, they're listed under **Left the partners list**. **Remove access** takes back that access, one
+  person at a time; demos they made or were given stay. See
+  [Taking a partner's access back](../../workers/API.md#taking-a-partners-access-back).
 - **Template sites**: pick a template, then **Backup** (an incremental copy of its content, including the `.da` folder but not the
   top-level `drafts` folder) or **Reset** (puts that content back to its last backup; `drafts` is left as it is). Where the backup
   is depends on where the template's content is:
@@ -36,7 +40,7 @@ when you open it.
   hand is skipped. A demo whose GitHub repo is gone is still listed (from the demo registry), marked
   "(repo already deleted)", so Delete can remove what's left of it.
 
-When a backup, reset or delete finishes, Demo Admin adds it to the
+When a backup, reset, delete or access removal finishes, Demo Admin adds it to the
 [operations log](https://da.live/sheet#/scdemos/demo-registry/demo-admin-operations). Keep the tab open until
 then: a delete goes on in the worker if you close it, but isn't logged.
 

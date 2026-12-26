@@ -26,6 +26,12 @@
 
         <section class="admin-panel" role="tabpanel" id="panel-dashboard" aria-labelledby="tab-dashboard">
           <h2 class="admin-sr">Dashboard</h2>
+          <section class="dash-card admin-left" id="left" aria-labelledby="left-title" hidden>
+            <h3 id="left-title">Left the partners list</h3>
+            <p id="left-status" role="status"></p>
+            <ul class="admin-share-list" id="left-list"></ul>
+            <ol class="admin-log" id="left-log" aria-live="polite" hidden></ol>
+          </section>
           <p class="admin-meta" id="dashboard-status" role="status">Loading…</p>
           <div class="dash" id="dashboard"></div>
         </section>
