@@ -154,7 +154,8 @@ Every push to a branch that changes `workers/cloneit_token/` runs `.github/workf
 - Open CloneIt or Demo Admin with `?worker=<branch>` (e.g. `https://<branch>--demo--scdemos.aem.page/tools/cloneit/cloneit.html?worker=<branch>`, or from DA with `?ref=<branch>&worker=<branch>`).
 - A Preview only creates, grants and deletes sites whose name starts with `ci-` (`SITE_PREFIX` in `[previews.vars]`). It works on the real scdemos org with production's technical account and GitHub token: delete test demos with Demo Admin (`?worker=<branch>`).
 - A Preview takes back template access (`DELETE …/admin/partners/<email>`) only from addresses that start with `ci-`: the read
-  rows and roles it changes are production's.
+  rows and roles it changes are production's. Someone outside Adobe who opens CloneIt with a Preview does get the read on the live
+  templates (`POST …/browse`), whatever their address.
 - `[previews.vars]` in `wrangler.toml` is a copy of `[vars]` plus `SITE_PREFIX`: Previews don't inherit `[vars]`, so change both.
 - Previews get their secrets from the Preview base config, set once by an admin with the production values:
 

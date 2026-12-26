@@ -86,21 +86,22 @@ could read already. A demo admin takes that back, in Demo Admin's dashboard or w
 - `DELETE /cloneit/admin/partners/<email>` removes that person's entries and answers `{ "email", "removed" }`. A call
   that failed halfway can be sent again: it does the rest.
 
-CloneIt's access is what its own read rows list, and a `view` entry of someone those rows or the demo registry name for
-that template. Other entries stay: `*@adobe.com`, Adobe people and technical accounts, groups, other rows and roles, demos
-they made, and shares. A `view` entry also stays while a row that isn't CloneIt's lets the person read that template or
-the whole org. A role doesn't record who added an entry, so a `view` entry someone had by hand before they looked around
-as a partner counts as CloneIt's, and one from a clone that couldn't write its registry row isn't recognized.
+CloneIt's access is what its own read rows list, and a `view` entry of someone those rows or the demo registry name
+for that template. Other entries stay: `*@adobe.com`, Adobe people and technical accounts, groups, other rows and
+roles, demos they made, and shares. A `view` entry also stays when a row that isn't CloneIt's lets the person read
+that template or the whole org; if that row goes later, take the entry out by hand. A role doesn't record who added an
+entry, so a `view` entry someone had by hand before they looked around as a partner counts as CloneIt's, and one from
+a clone that couldn't write its registry row isn't recognized.
 
 A clone that was already running when its requester left still gives them the read on its template when it finishes: they
 are listed again then.
 
-Nothing is removed while `PUBLIC_ACCESS` isn't `partners` (`409` `partners_sheet_not_used`), for a current partner (`409`
-`still_a_partner`), or when the sheet can't say who is one (`503`): `partners_read_failed_<status>`, or
+Nothing is removed while `PUBLIC_ACCESS` isn't `partners` (`409` `partners_sheet_not_used`), for a current partner
+(`409` `still_a_partner`), or when the sheet can't say who is one (`503`): `partners_read_failed_<status>`, or
 `partners_sheet_missing`, `partners_sheet_unreadable`, `partners_sheet_incomplete`, `partners_sheet_empty` and
-`partners_sheet_invalid_row` (a row with something in it but no valid email or `@domain` in `partner`). A template of
-theirs without a site config stops the removal too (`502` `template_config_missing: <template>`). A branch Preview only
-takes `ci-` addresses (`403` `email_needs_prefix`).
+`partners_sheet_invalid_row` (a row with something in it but no valid email or `@domain` in `partner`). A template in
+their read rows without a site config stops the removal too (`502` `template_config_missing: <template>`). A branch
+Preview only takes `ci-` addresses (`403` `email_needs_prefix`).
 
 Errors are always `{ "error": "<code>" }`. On every call: `401` `sign_in_required` (no token),
 `token_not_accepted` (the app's client id isn't listed), `token_invalid` (expired); `403` `user_not_allowed`

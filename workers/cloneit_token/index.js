@@ -531,7 +531,7 @@ const isOutsider = (g, env) => /^[^@\s*/]+@[^@\s*/]+\.[^@\s*/]+$/.test(g) && !g.
 
 /**
  * Who left the partners sheet and still has the read on a template they got here (grantBrowse, or a clone):
- * [{ email, access, missing }], access as grantBrowse's `joined`, missing the templates among them without a site
+ * [{ email, access, missing }], access as grantBrowse's `joined`, missing the templates of those rows without a site
  * config, whose view role can't be read. Only access recorded as CloneIt's counts: the shared browse
  * rows, and a Helix 6 template's view entry when those rows or the demo registry say the person got it here. The
  * role itself doesn't say who added an entry, so any other one is someone's own and isn't listed; neither is one of
@@ -569,7 +569,7 @@ async function findLeft(env, adminFetch) {
   const reads = (x, t) => String(x.path).startsWith(`/${t}/`) || /^\/\+?\*\*$/.test(String(x.path).replace(/ /g, ''));
   left.forEach(({ access, missing, templates: theirs }, email) => templates.forEach((t, i) => {
     if (!theirs.has(t)) return;
-    if (!configs[i]) missing.push(t);
+    if (!configs[i] && access.some((path) => path.startsWith(`/${t}/`))) missing.push(t);
     if (platformOf(configs[i]) !== 'hlx6') return;
     const inView = (configs[i].access?.admin?.role?.[BROWSE_ROLE] || []).some((m) => sameEmail(m, email));
     const otherwise = rows.some((x) => !isBrowseRow(x) && reads(x, t) && groupsOf(x).includes(email));

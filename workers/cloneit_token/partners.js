@@ -73,7 +73,7 @@ export async function currentPartners(env, adminFetch) {
   const filled = sheet.data.filter((row) => !row || typeof row !== 'object' || Object.values(row).some((v) => String(v ?? '').trim()));
   if (!filled.length) throw fail('partners_sheet_empty');
   const partners = filled.map(partnerOf);
-  if (!partners.every((p) => PLAIN_EMAIL_RE.test(p) || DOMAIN_RE.test(p))) throw fail('partners_sheet_invalid_row');
+  if (!partners.every((p) => !p.endsWith('-') && (PLAIN_EMAIL_RE.test(p) || DOMAIN_RE.test(p)))) throw fail('partners_sheet_invalid_row');
   return [...new Set(partners)];
 }
 
