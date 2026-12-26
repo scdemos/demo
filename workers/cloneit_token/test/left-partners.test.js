@@ -104,7 +104,7 @@ describe('currentPartners', () => {
     ['no rows', sheet(), 'partners_sheet_empty'],
     ['only blank rows', { data: [{ partner: '' }, { partner: ' ', note: '' }] }, 'partners_sheet_empty'],
     ['a row that is not a partner', sheet(BOB, 'jane at gmail.com'), 'partners_sheet_invalid_row'],
-    ...['jane@gmail.com;', '<jane@gmail.com>', 'mailto:jane@gmail.com', 'jane@gmail.com.', "'jane@gmail.com", 'jane@gmail.com\u200b']
+    ...['jane@gmail.com;', '<jane@gmail.com>', 'mailto:jane@gmail.com', 'jane@gmail.com.', 'jane@gmail.com-', '@gmail.com-', "'jane@gmail.com", 'jane@gmail.com\u200b']
       .map((typo) => [`the typo ${JSON.stringify(typo)}`, sheet(BOB, typo), 'partners_sheet_invalid_row']),
     ['a note without a partner', { data: [{ partner: BOB }, { partner: '', note: 'jane, soon' }] }, 'partners_sheet_invalid_row'],
     ['a row that is no object', { data: [{ partner: BOB }, 'x'] }, 'partners_sheet_invalid_row'],
@@ -218,6 +218,11 @@ describe('takeBackAccess', () => {
     expect(await left(aem)).toEqual([{ email: JANE, access: ['/demo/CONFIG', '/demo/+**', '/hx/CONFIG', '/hx/+**'] }]);
     expect((await takeBack(aem, JANE)).removed).toEqual(['/demo/CONFIG', '/demo/+**', '/hx/CONFIG', '/hx/+**']);
     expect((await takeBack(aem, JANE)).removed).toEqual([]);
+  });
+  it('is not stopped by a deleted template only the registry names: they are listed again if it comes back', async () => {
+    const aem = fakeAdmin({ rows: [row('/demo/+**', JANE)], registry: [{ requester: JANE, template: 'retired' }, { requester: JANE, template: 'hx' }], view: [JANE] });
+    expect((await takeBack(aem, JANE)).removed).toEqual(['/demo/+**', 'hx: view']);
+    expect([aem.rows(), aem.role.view]).toEqual([[], []]);
   });
   it("keeps someone else's change made while it runs", async () => {
     const aem = fakeAdmin(browsed());
