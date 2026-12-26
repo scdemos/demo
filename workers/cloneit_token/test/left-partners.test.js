@@ -104,6 +104,8 @@ describe('currentPartners', () => {
     ['no rows', sheet(), 'partners_sheet_empty'],
     ['only blank rows', { data: [{ partner: '' }, { partner: ' ', note: '' }] }, 'partners_sheet_empty'],
     ['a row that is not a partner', sheet(BOB, 'jane at gmail.com'), 'partners_sheet_invalid_row'],
+    ...['jane@gmail.com;', '<jane@gmail.com>', 'mailto:jane@gmail.com', 'jane@gmail.com.', "'jane@gmail.com", 'jane@gmail.com\u200b']
+      .map((typo) => [`the typo ${JSON.stringify(typo)}`, sheet(BOB, typo), 'partners_sheet_invalid_row']),
     ['a note without a partner', { data: [{ partner: BOB }, { partner: '', note: 'jane, soon' }] }, 'partners_sheet_invalid_row'],
     ['a row that is no object', { data: [{ partner: BOB }, 'x'] }, 'partners_sheet_invalid_row'],
     ['fewer rows than it says', { total: 3, data: [{ partner: BOB }] }, 'partners_sheet_incomplete'],
@@ -128,8 +130,8 @@ describe('leftPartners', () => {
   });
   it('never lists Adobe people, groups, or people Clone it did not add', async () => {
     const aem = fakeAdmin({
-      rows: [row('/hx/CONFIG', '*@adobe.com, *@agency.com, ORG/team, ORG/ann@agency.com, sc@adobe.com, @agency.com')],
-      view: ['*@adobe.com', 'byhand@agency.com', '*@agency.com', 'sc@adobe.com'],
+      rows: [row('/hx/CONFIG', '*@adobe.com, *@agency.com, ORG/team, ORG/ann@agency.com, sc@adobe.com, @agency.com, a1@techacct.adobe.com, 13A@AdobeOrg')],
+      view: ['*@adobe.com', 'byhand@agency.com', '*@agency.com', 'sc@adobe.com', 'a1@techacct.adobe.com'],
     });
     expect(await left(aem)).toEqual([]);
   });
@@ -137,10 +139,15 @@ describe('leftPartners', () => {
     const aem = fakeAdmin({ view: ['*@adobe.com', JANE, 'byhand@agency.com'], registry: [{ site: 'x', template: 'hx', requester: 'Jane@Gmail.com', deleted: 'yes' }] });
     expect(await left(aem)).toEqual([{ email: JANE, access: ['hx: view'] }]);
   });
-  it('leaves the view role alone for someone who can read the site another way too', async () => {
+  it.each(['/hx/**', '/hx/CONFIG', '/+**', '/ + **'])('leaves the view role alone for someone another %s row lets read the site too', async (path) => {
     const { rows, view } = browsed();
-    const aem = fakeAdmin({ rows: [...rows, row('/hx/**', JANE, { comments: "CloneIt: viewers of sc@adobe.com's demo" })], view });
+    const aem = fakeAdmin({ rows: [...rows, row(path, JANE, { comments: "CloneIt: viewers of sc@adobe.com's demo" })], view });
     expect((await left(aem))[0].access).toEqual(['/demo/CONFIG', '/demo/+**', '/hx/CONFIG', '/hx/+**']);
+  });
+  it.each(['on', 'off'])('takes nothing back from a partner either while PUBLIC_ACCESS is "%s"', async (mode) => {
+    const aem = fakeAdmin(browsed());
+    await expect(takeBack(aem, BOB, { ...env, PUBLIC_ACCESS: mode })).rejects.toMatchObject({ message: 'partners_sheet_not_used', status: 409 });
+    expect(aem.writes()).toEqual([]);
   });
   it.each(['on', 'off', ''])('refuses while PUBLIC_ACCESS is "%s": the sheet does not decide who may come in', async (mode) => {
     const aem = fakeAdmin(browsed());
@@ -188,6 +195,7 @@ describe('takeBackAccess', () => {
     ['registry down', { fail: (c) => (c.endsWith('/demos.json') ? new Response('', { status: 500 }) : null) }],
     ['permissions sheet down', { fail: (c) => (c === 'da GET /config/scdemos/' ? new Response('', { status: 500 }) : null) }],
     ['permissions sheet empty', { fail: (c) => (c === 'da GET /config/scdemos/' ? json({}) : null) }],
+    ['site config gone', { fail: (c) => (c.endsWith('/sites/hx.json') ? new Response('', { status: 404 }) : null) }],
     ['site config down', { fail: (c) => (c.endsWith('/sites/hx.json') ? new Response('', { status: 500 }) : null) }],
   ])('writes nothing with the %s', async (what, broken) => {
     const aem = fakeAdmin({ ...browsed(), ...broken });
