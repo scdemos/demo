@@ -109,7 +109,13 @@ export function rowsOf(report) {
 }
 
 const exact = (fieldName, value) => ({ filter: { fieldName, stringFilter: { matchType: 'EXACT', value } } });
+const contains = (fieldName, value) => ({ filter: { fieldName, stringFilter: { matchType: 'CONTAINS', value } } });
 const all = (...expressions) => ({ andGroup: { expressions } });
+
+/** Filters for the hostnames a report covers: those with `only` in them, or none of `except`. */
+const hostFilters = ({ only, except = [] } = {}) => (only
+  ? [contains('hostName', only)]
+  : except.map((part) => ({ notExpression: contains('hostName', part) })));
 
 /** Dates (YYYYMMDD) of the last `days` calendar days in the property's time zone, oldest first. */
 export function lastDays(days, timeZone, now = Date.now()) {
@@ -133,14 +139,15 @@ const summaryOf = (row = {}) => ({
 const section = (promise) => promise.then((value) => ({ value }), (error) => ({ error: error.message }));
 
 /**
- * The reports a page and the whole site share, over the last `days` days (`filter` limits them to
- * a page). Sections fail on their own, so one missing piece doesn't hide the others.
+ * The reports a page and the whole site share, over the last `days` days (`filters` limit them to
+ * a site's hostnames and a page). Sections fail on their own, so one missing piece doesn't hide the others.
  */
-function sharedSections(env, { days, filter }, fetchImpl, now) {
+function sharedSections(env, { days, filters }, fetchImpl, now) {
   const range = { startDate: `${days - 1}daysAgo`, endDate: 'today' };
   const withFilter = (body) => {
-    if (!filter) return body;
-    return { ...body, dimensionFilter: body.dimensionFilter ? all(filter, body.dimensionFilter) : filter };
+    const parts = [...filters, body.dimensionFilter].filter(Boolean);
+    if (!parts.length) return body;
+    return { ...body, dimensionFilter: parts.length > 1 ? all(...parts) : parts[0] };
   };
   const report = (body) => call(env, 'runReport', withFilter(body), fetchImpl);
   return {
@@ -189,13 +196,16 @@ const allSections = async (sections) => Object.fromEntries(await Promise.all(
   Object.entries(sections).map(async ([name, promise]) => [name, await promise]),
 ));
 
-/** One page over the last `days` days, compared with the days before, and what was clicked on it. */
-export async function pageReport(env, { path, days }, fetchImpl = fetch, now = Date.now()) {
+/**
+ * One page over the last `days` days, compared with the days before, and what was clicked on it,
+ * on the site's `hosts`.
+ */
+export async function pageReport(env, { path, days, hosts }, fetchImpl = fetch, now = Date.now()) {
   // sign in first: without Google access no section can load, so the whole source fails
   await googleToken(serviceAccount(env), fetchImpl);
   const {
     range, report, summary, trend, conversions, channels,
-  } = sharedSections(env, { days, filter: exact('pagePath', path) }, fetchImpl, now);
+  } = sharedSections(env, { days, filters: [...hostFilters(hosts), exact('pagePath', path)] }, fetchImpl, now);
   const ctas = section(report({
     dateRanges: [range],
     dimensions: [{ name: 'customEvent:block_name' }, { name: 'customEvent:link_text' }],
@@ -213,12 +223,12 @@ export async function pageReport(env, { path, days }, fetchImpl = fetch, now = D
 }
 
 /** The whole site over the last `days` days: the same numbers, plus its top pages and events. */
-export async function siteReport(env, { days }, fetchImpl = fetch, now = Date.now()) {
+export async function siteReport(env, { days, hosts }, fetchImpl = fetch, now = Date.now()) {
   // sign in first: without Google access no section can load, so the whole source fails
   await googleToken(serviceAccount(env), fetchImpl);
   const {
     range, report, summary, trend, conversions, channels,
-  } = sharedSections(env, { days }, fetchImpl, now);
+  } = sharedSections(env, { days, filters: hostFilters(hosts) }, fetchImpl, now);
   const pages = section(report({
     dateRanges: [range],
     dimensions: [{ name: 'pagePath' }],

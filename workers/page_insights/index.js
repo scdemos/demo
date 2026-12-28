@@ -2,11 +2,14 @@
 //   POST /page-insights/page {path, days: 7|30} → per analytics source: summary vs the days before,
 //        conversions, daily views, clicks by block and button, traffic sources
 //   POST /page-insights/site {days: 7|30} → the same for the whole site, plus top pages and events
-// Callers are DA authors of SITE: their DA token (the DA SDK session of the app) must list the site in
-// DA. Every source (provider) answers in the same shape, so the app shows one section per source.
+// Callers are authors of the site the app runs on, SITE or one of OTHER_SITES: their DA token (the DA SDK
+// session of the app) must be able to write it. Every source (provider) answers in the same shape, so the
+// app shows one section per source.
 import { ga4 } from './ga4.js';
 
 const DA_ADMIN = 'https://admin.da.live';
+const AEM_API = 'https://api.aem.live';
+const PING = 'https://admin.hlx.page/ping';
 const PROVIDERS = [ga4];
 const PAGE_TTL = 5 * 60 * 1000;
 const AUTH_TTL = 5 * 60 * 1000;
@@ -37,6 +40,20 @@ export function originAllowed(origin, env) {
   });
 }
 
+/** What the hostnames of a site (`org/site`) have in common: `--demo--scdemos.` */
+const hostPart = (site) => `--${site.split('/').reverse().join('--')}.`;
+
+/** The site a request is about: the one of OTHER_SITES its origin belongs to, else SITE. */
+function siteOf(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  return list(env.OTHER_SITES).find((site) => origin.includes(hostPart(site))) || env.SITE;
+}
+
+/** The hostnames a site's report covers: its own for one of OTHER_SITES, all but theirs for SITE. */
+const hostsOf = (site, env) => (site === env.SITE
+  ? { except: list(env.OTHER_SITES).map(hostPart) }
+  : { only: hostPart(site) });
+
 function cors(request, env) {
   const origin = request.headers.get('Origin') || '';
   return {
@@ -65,7 +82,17 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Whether DA lets the caller write SITE: its X-da-actions header (`/key=read,write`) names `write`. */
+/** Whether a site is on Helix 6, from the AEM admin's ping. Any other answer than yes or no throws. */
+async function isHelix6(site, fetchImpl, retry = true) {
+  const res = await fetchImpl(`${PING}/${site}`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (res?.headers.has('x-api-upgrade-available')) return true;
+  if (res?.ok || res?.status === 404) return false;
+  if (!retry) throw fail('access_check_failed', 502);
+  await new Promise((resolve) => { setTimeout(resolve, 1000); });
+  return isHelix6(site, fetchImpl, false);
+}
+
+/** Whether DA lets the caller write a site: its X-da-actions header (`/key=read,write`) names `write`. */
 function canWrite(res) {
   const actions = res.headers.get('X-da-actions');
   // DA sends it when the org has a permissions sheet; without one, every signed-in user can write
@@ -73,7 +100,13 @@ function canWrite(res) {
   return actions.slice(actions.indexOf('=') + 1).split(',').map((a) => a.trim()).includes('write');
 }
 
-/** Passes when the caller's DA token can write SITE in DA (so they author it). */
+/** Whether the Helix 6 API lets the caller write a site: the status of its root names the rights. */
+async function canWriteHelix6(res) {
+  const { preview } = await res.json().catch(() => ({}));
+  return Array.isArray(preview?.permissions) && preview.permissions.includes('write');
+}
+
+/** Passes when the caller's DA token can write the site (so they author it). */
 export async function verifyAuthor(request, env, fetchImpl = fetch, now = Date.now()) {
   const auth = request.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
@@ -83,11 +116,15 @@ export async function verifyAuthor(request, env, fetchImpl = fetch, now = Date.n
   // IMS access tokens carry created_at and expires_in (milliseconds)
   const expires = Number(claims.created_at) + Number(claims.expires_in);
   if (Number.isFinite(expires) && expires <= now) throw fail('token_invalid', 401);
-  const key = await sha256(token);
+  const site = siteOf(request, env);
+  const key = `${site}:${await sha256(token)}`;
   if ((authCache.get(key) || 0) > now) return;
-  const res = await fetchImpl(`${DA_ADMIN}/list/${env.SITE}`, { headers: { Authorization: `Bearer ${token}` } });
+  const helix6 = await isHelix6(site, fetchImpl);
+  const url = helix6 ? `${AEM_API}/${site.replace('/', '/sites/')}/status/` : `${DA_ADMIN}/list/${site}`;
+  const res = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 401) throw fail('token_invalid', 401);
-  if (!res.ok || !canWrite(res)) throw fail('not_an_author', 403);
+  if (helix6 && !res.ok && res.status !== 403) throw fail('access_check_failed', 502);
+  if (!res.ok || !(helix6 ? await canWriteHelix6(res) : canWrite(res))) throw fail('not_an_author', 403);
   authCache.set(key, Math.min(now + AUTH_TTL, Number.isFinite(expires) ? expires : Infinity));
 }
 
@@ -145,18 +182,20 @@ export async function handle(request, env, fetchImpl = fetch) {
   const route = stripPrefix(new URL(request.url).pathname.replace(/\/$/, '') || '/', env);
   try {
     await verifyAuthor(request, env, fetchImpl);
+    const site = siteOf(request, env);
+    const hosts = hostsOf(site, env);
     if (route === '/page') {
       const parsed = await request.json().catch(() => null);
       const body = parsed && typeof parsed === 'object' ? parsed : {};
       const path = pagePath(body.path);
       const days = periodOf(body);
-      const sources = await cached(`page:${path}:${days}`, PAGE_TTL, () => fromSources(env, (p) => p.page(env, { path, days }, fetchImpl)));
+      const sources = await cached(`page:${site}:${path}:${days}`, PAGE_TTL, () => fromSources(env, (p) => p.page(env, { path, days, hosts }, fetchImpl)));
       return json(headers, { path, days, sources });
     }
     if (route === '/site') {
       const parsed = await request.json().catch(() => null);
       const days = periodOf(parsed && typeof parsed === 'object' ? parsed : {});
-      const sources = await cached(`site:${days}`, PAGE_TTL, () => fromSources(env, (p) => p.site(env, { days }, fetchImpl)));
+      const sources = await cached(`site:${site}:${days}`, PAGE_TTL, () => fromSources(env, (p) => p.site(env, { days, hosts }, fetchImpl)));
       return json(headers, { days, sources });
     }
     return json(headers, { error: 'not_found' }, 404);
