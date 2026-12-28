@@ -11,10 +11,13 @@ routes = [
 
 [vars]
 PATH_PREFIX = "page-insights"
-# Callers must be able to list this DA site with their own DA token.
+# The site the reports are about. Callers must be able to write it with their own DA token.
 SITE = "scdemos/demo"
+# Other sites that run the app and send to the same GA4 property. Their authors get reports of their own
+# hostnames, which SITE's reports leave out. Their origins go into ALLOWED_ORIGINS too.
+OTHER_SITES = "scdemos/demo-hlx6"
 # Origins of the app (served from the demo site, opened from da.live).
-ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.preview.da.live,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://*--demo--scdemos.preview.da.live"
+ALLOWED_ORIGINS = "https://main--demo--scdemos.aem.live,https://main--demo--scdemos.aem.page,https://main--demo--scdemos.preview.da.live,https://demo.bbird.live,http://localhost:3000,https://*--demo--scdemos.aem.page,https://*--demo--scdemos.aem.live,https://*--demo--scdemos.preview.da.live,https://*--demo-hlx6--scdemos.aem.page,https://*--demo-hlx6--scdemos.aem.live,https://*--demo-hlx6--scdemos.preview.da.live"
 # IMS client ids whose user tokens are accepted (DA = darkalley).
 IMS_CLIENT_IDS = "darkalley"
 # GA4 property (Admin > Property details > Property ID: a number, not the G- measurement ID)

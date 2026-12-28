@@ -1,5 +1,5 @@
 import {
-  describe, it, expect, beforeEach,
+  describe, it, expect, beforeEach, afterEach, vi,
 } from 'vitest';
 import {
   handle, originAllowed, pagePath, resetCaches, verifyAuthor,
@@ -46,9 +46,10 @@ const report = (dims, metrics, rows) => ({
   })),
 });
 
-/** Fake DA and Google APIs, recording every call. */
+/** Fake DA, AEM and Google APIs, recording every call. `helix6` lists the sites that are on Helix 6. */
 function fakeServices({
   daStatus = 200, daActions = '/demo=read,write', customDims = true, failReports = 0,
+  helix6 = [], pings = [], apiStatus = 200, permissions = ['list', 'read', 'write'],
 } = {}) {
   const calls = [];
   let failing = failReports;
@@ -56,6 +57,18 @@ function fakeServices({
     const u = String(url);
     const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
     calls.push({ url: u, body, headers: init.headers });
+    if (u.startsWith('https://admin.hlx.page/ping/')) {
+      const status = pings.shift() ?? 200;
+      if (status === 'offline') throw new TypeError('fetch failed');
+      const upgraded = status === 200 && helix6.some((site) => u.endsWith(`/${site}`));
+      return new Response(null, { status, headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
+    }
+    if (u.startsWith('https://api.aem.live/')) {
+      if (apiStatus === 'offline') throw new TypeError('fetch failed');
+      // a caller without a role gets a 200 whose preview says 403 and has no permissions
+      const preview = permissions ? { status: 200, permissions } : { status: 403, error: 'forbidden' };
+      return Response.json({ preview }, { status: apiStatus });
+    }
     if (u.startsWith('https://admin.da.live/list/')) {
       return new Response('[]', { status: daStatus, headers: daActions ? { 'X-da-actions': daActions } : {} });
     }
@@ -128,8 +141,9 @@ describe('requests', () => {
     const res = await handle(req('site'), env, readOnly.fetchImpl);
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('not_an_author');
-    const noAcl = fakeServices({ daActions: null });
-    expect((await handle(req('site'), env, noAcl.fetchImpl)).status).toBe(200);
+    // DA names the rights on every list; only its answers for a Helix 6 site don't
+    const noRights = fakeServices({ daActions: null });
+    expect((await handle(req('site'), env, noRights.fetchImpl)).status).toBe(403);
   });
 
   it('rejects an expired token and stops trusting a cached one when it expires', async () => {
@@ -169,6 +183,120 @@ describe('requests', () => {
     const da = calls.find((c) => c.url.startsWith('https://admin.da.live/'));
     expect(da.url).toBe('https://admin.da.live/list/scdemos/demo');
     expect(da.headers.Authorization).toBe(`Bearer ${token}`);
+  });
+});
+
+describe('a second site', () => {
+  const DEMO = 'https://main--demo--scdemos.aem.live';
+  const HLX6 = 'https://main--demo-hlx6--scdemos.aem.page';
+  const both = {
+    ...env,
+    OTHER_SITES: 'scdemos/demo-hlx6',
+    ALLOWED_ORIGINS: `${env.ALLOWED_ORIGINS},https://*--demo-hlx6--scdemos.aem.page`,
+  };
+  const helix6 = ['scdemos/demo-hlx6'];
+  const errorOf = async (res) => [res.status, (await res.json()).error];
+  const hosts = (calls) => [...new Set(calls.map((c) => new URL(c.url).host))];
+  const reports = (calls) => calls.filter((c) => c.url.endsWith(':runReport'));
+
+  beforeEach(() => {
+    // the pause before the second ping
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn) => { fn(); });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('asks the Helix 6 API whether the caller can write a Helix 6 site, and never DA', async () => {
+    const { fetchImpl, calls } = fakeServices({ helix6 });
+    const token = daToken();
+    expect((await handle(req('site', { token, origin: HLX6 }), both, fetchImpl)).status).toBe(200);
+    expect(calls[0].url).toBe('https://admin.hlx.page/ping/scdemos/demo-hlx6');
+    expect(calls[0].headers).toBe(undefined);
+    expect(calls[1].url).toBe('https://api.aem.live/scdemos/sites/demo-hlx6/status/');
+    expect(calls[1].headers.Authorization).toBe(`Bearer ${token}`);
+    expect(hosts(calls)).not.toContain('admin.da.live');
+  });
+
+  it('rejects Helix 6 users who can only read the site or have no role on it', async () => {
+    const reader = fakeServices({ helix6, permissions: ['list', 'read'] });
+    const token = daToken();
+    expect(await errorOf(await handle(req('site', { token, origin: HLX6 }), both, reader.fetchImpl))).toEqual([403, 'not_an_author']);
+    expect(await errorOf(await handle(req('site', { token, origin: HLX6 }), both, reader.fetchImpl))).toEqual([403, 'not_an_author']);
+    const noRole = fakeServices({ helix6, permissions: null });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, noRole.fetchImpl))).toEqual([403, 'not_an_author']);
+    expect(hosts([...reader.calls, ...noRole.calls])).toEqual(['admin.hlx.page', 'api.aem.live']);
+  });
+
+  it('checks the main site the same way once it is on Helix 6', async () => {
+    const { fetchImpl, calls } = fakeServices({ helix6: ['scdemos/demo'], permissions: ['list', 'read'], daActions: null });
+    expect(await errorOf(await handle(req('site', { origin: DEMO }), both, fetchImpl))).toEqual([403, 'not_an_author']);
+    expect(hosts(calls)).not.toContain('admin.da.live');
+  });
+
+  it('checks a site that isn\'t on Helix 6 in DA', async () => {
+    const { fetchImpl, calls } = fakeServices({ helix6 });
+    expect((await handle(req('site', { origin: DEMO }), both, fetchImpl)).status).toBe(200);
+    expect(calls[1].url).toBe('https://admin.da.live/list/scdemos/demo');
+    expect(hosts(calls)).not.toContain('api.aem.live');
+  });
+
+  it('asks neither DA nor the Helix 6 API when the ping fails twice', async () => {
+    const down = fakeServices({ helix6, pings: [503, 429] });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, down.fetchImpl))).toEqual([502, 'access_check_failed']);
+    const offline = fakeServices({ helix6, pings: ['offline', 'offline'] });
+    expect(await errorOf(await handle(req('site', { origin: DEMO }), both, offline.fetchImpl))).toEqual([502, 'access_check_failed']);
+    // the ping also answers 404 when it can't read the site's config
+    const unknown = fakeServices({ helix6, pings: [404, 404], daActions: null });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, unknown.fetchImpl))).toEqual([502, 'access_check_failed']);
+    expect(hosts([...down.calls, ...offline.calls, ...unknown.calls])).toEqual(['admin.hlx.page']);
+    const once = fakeServices({ helix6, pings: [503] });
+    expect((await handle(req('site', { origin: HLX6 }), both, once.fetchImpl)).status).toBe(200);
+    expect(setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 1000);
+  });
+
+  it('tells an expired token and a busy Helix 6 API from a missing right', async () => {
+    const expired = fakeServices({ helix6, apiStatus: 401 });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, expired.fetchImpl))).toEqual([401, 'token_invalid']);
+    const busy = fakeServices({ helix6, apiStatus: 429 });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, busy.fetchImpl))).toEqual([502, 'access_check_failed']);
+    const offline = fakeServices({ helix6, apiStatus: 'offline' });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, offline.fetchImpl))).toEqual([502, 'access_check_failed']);
+    const forbidden = fakeServices({ helix6, apiStatus: 403 });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, forbidden.fetchImpl))).toEqual([403, 'not_an_author']);
+  });
+
+  it('checks every site on its own for the same token', async () => {
+    const { fetchImpl } = fakeServices({ helix6, permissions: ['list', 'read'] });
+    const token = daToken();
+    expect((await handle(req('site', { token, origin: DEMO }), both, fetchImpl)).status).toBe(200);
+    expect((await handle(req('site', { token, origin: HLX6 }), both, fetchImpl)).status).toBe(403);
+  });
+
+  it('keeps the cached reports of the sites apart', async () => {
+    const { fetchImpl, calls } = fakeServices({ helix6 });
+    await handle(req('site', { origin: DEMO }), both, fetchImpl);
+    await handle(req('site', { origin: HLX6 }), both, fetchImpl);
+    expect(reports(calls)).toHaveLength(12);
+    await handle(req('page', { origin: DEMO, body: { path: '/en/' } }), both, fetchImpl);
+    await handle(req('page', { origin: HLX6, body: { path: '/en/' } }), both, fetchImpl);
+    expect(reports(calls)).toHaveLength(22);
+  });
+
+  it('reports the second site by its own hostnames, and the main site without them', async () => {
+    const own = { filter: { fieldName: 'hostName', stringFilter: { matchType: 'CONTAINS', value: '--demo-hlx6--scdemos.' } } };
+    const filtersOf = (c) => c.body.dimensionFilter?.andGroup?.expressions || [c.body.dimensionFilter];
+    const hlx6 = fakeServices({ helix6 });
+    await handle(req('site', { origin: HLX6 }), both, hlx6.fetchImpl);
+    await handle(req('page', { origin: HLX6, body: { path: '/en/' } }), both, hlx6.fetchImpl);
+    expect(reports(hlx6.calls)).toHaveLength(11);
+    reports(hlx6.calls).forEach((c) => expect(filtersOf(c)).toContainEqual(own));
+
+    const demo = fakeServices({ helix6 });
+    await handle(req('site', { origin: DEMO }), both, demo.fetchImpl);
+    await handle(req('page', { origin: DEMO, body: { path: '/en/' } }), both, demo.fetchImpl);
+    expect(reports(demo.calls)).toHaveLength(11);
+    reports(demo.calls).forEach((c) => expect(filtersOf(c)).toContainEqual({ notExpression: own }));
   });
 });
 

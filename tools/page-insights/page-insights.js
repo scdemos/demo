@@ -12,6 +12,7 @@ const MESSAGES = {
   token_not_accepted: 'Open this page from da.live while signed in with your Adobe account.',
   token_invalid: 'Your Adobe sign-in expired. Reload the page.',
   not_an_author: 'Page insights is for authors of this site. Ask a demo admin for access.',
+  access_check_failed: 'Page insights couldn\'t check your access to this site. Try again in a minute.',
   invalid_path: 'That isn\'t a page path. Paths look like /en/products/duo.',
   not_configured: 'Not connected yet. Ask a demo admin to connect it.',
   custom_dimensions_missing: 'To see this, register block_name and link_text as event-scoped custom dimensions in Google Analytics (Admin → Custom definitions).',
