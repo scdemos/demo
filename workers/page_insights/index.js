@@ -82,28 +82,34 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Whether a site is on Helix 6, from the AEM admin's ping. Any other answer than yes or no throws. */
+/**
+ * Whether a site is on Helix 6, from the AEM admin's ping. Throws when the ping fails twice, 404
+ * included: the sites here exist, so the ping couldn't read the site's config.
+ */
 async function isHelix6(site, fetchImpl, retry = true) {
   const res = await fetchImpl(`${PING}/${site}`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
-  if (res?.headers.has('x-api-upgrade-available')) return true;
-  if (res?.ok || res?.status === 404) return false;
+  if (res?.ok) return res.headers.has('x-api-upgrade-available');
   if (!retry) throw fail('access_check_failed', 502);
   await new Promise((resolve) => { setTimeout(resolve, 1000); });
   return isHelix6(site, fetchImpl, false);
 }
 
 /** Whether DA lets the caller write a site: its X-da-actions header (`/key=read,write`) names `write`. */
-function canWrite(res) {
-  const actions = res.headers.get('X-da-actions');
-  // DA sends it when the org has a permissions sheet; without one, every signed-in user can write
-  if (actions === null) return true;
-  return actions.slice(actions.indexOf('=') + 1).split(',').map((a) => a.trim()).includes('write');
+async function writesInDa(site, headers, fetchImpl) {
+  const res = await fetchImpl(`${DA_ADMIN}/list/${site}`, { headers });
+  if (res.status === 401) throw fail('token_invalid', 401);
+  const actions = res.headers.get('X-da-actions') || '';
+  return res.ok && actions.slice(actions.indexOf('=') + 1).split(',').map((a) => a.trim()).includes('write');
 }
 
 /** Whether the Helix 6 API lets the caller write a site: the status of its root names the rights. */
-async function canWriteHelix6(res) {
-  const { preview } = await res.json().catch(() => ({}));
-  return Array.isArray(preview?.permissions) && preview.permissions.includes('write');
+async function writesOnHelix6(site, headers, fetchImpl) {
+  const res = await fetchImpl(`${AEM_API}/${site.replace('/', '/sites/')}/status/`, { headers }).catch(() => null);
+  if (res?.status === 401) throw fail('token_invalid', 401);
+  if (res?.status === 403) return false;
+  if (!res?.ok) throw fail('access_check_failed', 502);
+  const status = await res.json().catch(() => null);
+  return !!status?.preview?.permissions?.includes('write');
 }
 
 /** Passes when the caller's DA token can write the site (so they author it). */
@@ -119,12 +125,8 @@ export async function verifyAuthor(request, env, fetchImpl = fetch, now = Date.n
   const site = siteOf(request, env);
   const key = `${site}:${await sha256(token)}`;
   if ((authCache.get(key) || 0) > now) return;
-  const helix6 = await isHelix6(site, fetchImpl);
-  const url = helix6 ? `${AEM_API}/${site.replace('/', '/sites/')}/status/` : `${DA_ADMIN}/list/${site}`;
-  const res = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (res.status === 401) throw fail('token_invalid', 401);
-  if (helix6 && !res.ok && res.status !== 403) throw fail('access_check_failed', 502);
-  if (!res.ok || !(helix6 ? await canWriteHelix6(res) : canWrite(res))) throw fail('not_an_author', 403);
+  const writes = await isHelix6(site, fetchImpl) ? writesOnHelix6 : writesInDa;
+  if (!await writes(site, { Authorization: `Bearer ${token}` }, fetchImpl)) throw fail('not_an_author', 403);
   authCache.set(key, Math.min(now + AUTH_TTL, Number.isFinite(expires) ? expires : Infinity));
 }
 
