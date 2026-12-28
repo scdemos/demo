@@ -64,6 +64,7 @@ function fakeServices({
       return new Response(null, { status, headers: upgraded ? { 'x-api-upgrade-available': 'true' } : {} });
     }
     if (u.startsWith('https://api.aem.live/')) {
+      if (apiStatus === 'offline') throw new TypeError('fetch failed');
       // a caller without a role gets a 200 whose preview says 403 and has no permissions
       const preview = permissions ? { status: 200, permissions } : { status: 403, error: 'forbidden' };
       return Response.json({ preview }, { status: apiStatus });
@@ -140,8 +141,9 @@ describe('requests', () => {
     const res = await handle(req('site'), env, readOnly.fetchImpl);
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('not_an_author');
-    const noAcl = fakeServices({ daActions: null });
-    expect((await handle(req('site'), env, noAcl.fetchImpl)).status).toBe(200);
+    // DA names the rights on every list; only its answers for a Helix 6 site don't
+    const noRights = fakeServices({ daActions: null });
+    expect((await handle(req('site'), env, noRights.fetchImpl)).status).toBe(403);
   });
 
   it('rejects an expired token and stops trusting a cached one when it expires', async () => {
@@ -218,7 +220,9 @@ describe('a second site', () => {
 
   it('rejects Helix 6 users who can only read the site or have no role on it', async () => {
     const reader = fakeServices({ helix6, permissions: ['list', 'read'] });
-    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, reader.fetchImpl))).toEqual([403, 'not_an_author']);
+    const token = daToken();
+    expect(await errorOf(await handle(req('site', { token, origin: HLX6 }), both, reader.fetchImpl))).toEqual([403, 'not_an_author']);
+    expect(await errorOf(await handle(req('site', { token, origin: HLX6 }), both, reader.fetchImpl))).toEqual([403, 'not_an_author']);
     const noRole = fakeServices({ helix6, permissions: null });
     expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, noRole.fetchImpl))).toEqual([403, 'not_an_author']);
     expect(hosts([...reader.calls, ...noRole.calls])).toEqual(['admin.hlx.page', 'api.aem.live']);
@@ -231,7 +235,7 @@ describe('a second site', () => {
   });
 
   it('checks a site that isn\'t on Helix 6 in DA', async () => {
-    const { fetchImpl, calls } = fakeServices({ helix6, pings: [404] });
+    const { fetchImpl, calls } = fakeServices({ helix6 });
     expect((await handle(req('site', { origin: DEMO }), both, fetchImpl)).status).toBe(200);
     expect(calls[1].url).toBe('https://admin.da.live/list/scdemos/demo');
     expect(hosts(calls)).not.toContain('api.aem.live');
@@ -242,9 +246,13 @@ describe('a second site', () => {
     expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, down.fetchImpl))).toEqual([502, 'access_check_failed']);
     const offline = fakeServices({ helix6, pings: ['offline', 'offline'] });
     expect(await errorOf(await handle(req('site', { origin: DEMO }), both, offline.fetchImpl))).toEqual([502, 'access_check_failed']);
-    expect(hosts([...down.calls, ...offline.calls])).toEqual(['admin.hlx.page']);
+    // the ping also answers 404 when it can't read the site's config
+    const unknown = fakeServices({ helix6, pings: [404, 404], daActions: null });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, unknown.fetchImpl))).toEqual([502, 'access_check_failed']);
+    expect(hosts([...down.calls, ...offline.calls, ...unknown.calls])).toEqual(['admin.hlx.page']);
     const once = fakeServices({ helix6, pings: [503] });
     expect((await handle(req('site', { origin: HLX6 }), both, once.fetchImpl)).status).toBe(200);
+    expect(setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 1000);
   });
 
   it('tells an expired token and a busy Helix 6 API from a missing right', async () => {
@@ -252,6 +260,8 @@ describe('a second site', () => {
     expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, expired.fetchImpl))).toEqual([401, 'token_invalid']);
     const busy = fakeServices({ helix6, apiStatus: 429 });
     expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, busy.fetchImpl))).toEqual([502, 'access_check_failed']);
+    const offline = fakeServices({ helix6, apiStatus: 'offline' });
+    expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, offline.fetchImpl))).toEqual([502, 'access_check_failed']);
     const forbidden = fakeServices({ helix6, apiStatus: 403 });
     expect(await errorOf(await handle(req('site', { origin: HLX6 }), both, forbidden.fetchImpl))).toEqual([403, 'not_an_author']);
   });
